@@ -8,6 +8,10 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# `pdfcraft_fonts::testing`: font files derived from Inter for other crates' tests.
+testing = []
+
 [dependencies]
 # `EmbeddedFace`, the type of the generated `CRAFT_FONTS` table (and the manifest parser `tests/build_input.rs` runs).
 craft-fonts-build = { workspace = true }
@@ -18,6 +22,11 @@ skrifa = "0.44"
 # Arabic shaping for text written into PDFs; already in the tree via egui, on the same read-fonts.
 harfrust = "0.12"
 unicode-bidi = "0.3"
+# Grapheme clusters for the per-character fallback chain; already in the tree (crates/engine).
+unicode-segmentation = "1.13"
+# Subset embedding of a user's font (MIT OR Apache-2.0). No variable-font instancing: a variable
+# face is refused before it is subset, and leaving the feature out keeps skrifa 0.42 out of the tree.
+subsetter = { version = "0.2", default-features = false }
 
 [build-dependencies]
 # `build.rs` reads each craft-fonts manifest with its parser, so the table carries the face index and role.

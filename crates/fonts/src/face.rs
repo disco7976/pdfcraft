@@ -61,6 +61,19 @@ pub struct FaceKey {
     pub digest: [u8; 16],
 }
 
+impl FaceKey {
+    /// The key of `face`: its names and index, and the [`crate::digest::digest`] of its file.
+    /// Reads the whole file once; a caller that keeps faces keeps their keys too.
+    pub fn of(face: &FaceData) -> Self {
+        Self {
+            postscript: face.postscript.to_string(),
+            family: face.family.to_string(),
+            index: face.index,
+            digest: crate::digest::digest(face.bytes.as_ref()),
+        }
+    }
+}
+
 /// A face and what the fallback chain knows about it.
 #[derive(Clone, Debug)]
 pub struct FaceData {

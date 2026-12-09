@@ -57,6 +57,20 @@ impl Coverage {
         Self::build(font, checks_outline)
     }
 
+    /// The coverage of exactly `chars`: what a font the caller has checked otherwise draws (a
+    /// standard font's encoding, or a document font's codes).
+    pub fn from_chars(chars: impl IntoIterator<Item = char>) -> Self {
+        let mut pages: BTreeMap<u32, [u64; 4]> = BTreeMap::new();
+        for c in chars {
+            let cp = u32::from(c);
+            if let Some(word) = pages.entry(cp >> 8).or_default().get_mut(((cp & 0xFF) >> 6) as usize) {
+                *word |= 1 << (cp & 0x3F);
+            }
+        }
+        let (pages, bits) = pages.into_iter().unzip();
+        Self { pages, bits }
+    }
+
     /// [`Coverage::from_font`] of face `index` of `bytes` (a single font or a collection), refused
     /// when its `cmap` table is longer than `max_cmap` bytes or the face can't be read.
     pub fn of_face(bytes: &[u8], index: u32, max_cmap: usize) -> Result<Self, String> {

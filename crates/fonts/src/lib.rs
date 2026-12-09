@@ -13,6 +13,7 @@ mod cjk_scripts;
 pub mod class;
 pub mod coverage;
 mod craft;
+pub mod digest;
 pub mod embedding;
 pub mod face;
 pub mod fallback;
@@ -23,11 +24,16 @@ mod script;
 pub mod shaped_text;
 mod shaping;
 pub mod source_shaping;
+pub mod subset;
 pub mod summary;
 #[cfg(test)]
 mod test_fonts;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod vmetrics;
-pub use chain::{ChainRequest, FaceResolver};
+pub use chain::{
+    BundledOnly, Chain, ChainRequest, FaceResolver, FaceSlot, GlyphSubstitution, Primary, Segment, SubstReason, bundled_face, inter_face, segment,
+};
 pub use class::{CjkClass, HanRegion};
 pub use coverage::Coverage;
 pub use craft::{
