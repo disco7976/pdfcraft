@@ -510,8 +510,13 @@ fn use_installed(ctx: &egui::Context, app: &mut PdfCraftApp, page: usize, family
     } else {
         None
     };
+    // Edit text embeds whole fonts only; added text takes any face, as subsets or, where its
+    // licence forbids embedding, drawn with a similar font (said when picked).
+    let editing_text =
+        app.active_ids().and_then(|(i, _)| app.views.get(i)).and_then(|v| v.session.line_editor.as_ref()).is_some_and(|ed| ed.page == page);
     match refusal {
-        Some(refusal) => app.notify(font_refusal_message(refusal)),
+        Some(refusal) if editing_text => app.notify(font_refusal_message(refusal)),
+        Some(_) => app.use_installed_face(ctx, page, &font.path, font.index),
         None => app.use_paths(ctx, crate::files::FilePurpose::TextFont { page }, &[font.path]),
     }
 }
@@ -1214,5 +1219,41 @@ mod tests {
         assert_eq!(app.views[0].session.content.draft.as_ref().and_then(|d| d.style.font_resource.as_deref()), Some(armed_res.as_str()));
         assert_eq!(item(&app).text, "φ");
         assert_eq!(item(&app).font_resource.as_deref(), Some(armed_res.as_str()));
+    }
+
+    /// Inter as a commercial font: its open-licence declaration (`SIL Open Font`, once, in
+    /// UTF-16) made unrecognisable and its OS/2 `fsType` set to `fs_type`.
+    fn commercial_inter(fs_type: u16) -> Vec<u8> {
+        let mut bytes = pdfcraft_fonts::INTER_REGULAR.to_vec();
+        let needle: Vec<u8> = "SIL Open Font".encode_utf16().flat_map(u16::to_be_bytes).collect();
+        let at = bytes.windows(needle.len()).position(|w| w == needle).unwrap();
+        bytes[at + 1] = b'X';
+        let count = usize::from(u16::from_be_bytes([bytes[4], bytes[5]]));
+        let os2 = (0..count).map(|i| 12 + 16 * i).find(|&r| &bytes[r..r + 4] == b"OS/2").unwrap();
+        let os2 = u32::from_be_bytes(bytes[os2 + 8..os2 + 12].try_into().unwrap()) as usize;
+        bytes[os2 + 8..os2 + 10].copy_from_slice(&fs_type.to_be_bytes());
+        bytes
+    }
+
+    #[test]
+    fn a_font_that_cant_be_embedded_whole_is_taken_for_added_text_and_a_restricted_one_says_so() {
+        let ctx = egui::Context::default();
+        let licence_note = "This font's licence doesn't allow embedding it in a PDF: text you add in it is drawn with a similar font.";
+        let notes = |app: &PdfCraftApp| app.posted_notices.iter().filter(|n| **n == craft::ui::notices::PostedNotice::new(licence_note)).count();
+
+        // Without an open licence, but editable: subsets of it are embedded, nothing to say.
+        let mut app = app_with_text();
+        app.views[0].session.content.selected = Some((0, 0));
+        app.use_files(&ctx, crate::files::FilePurpose::TextFont { page: 0 }, vec![("commercial.ttf".into(), commercial_inter(0x0008))]);
+        let chosen = item(&app).font_resource.expect("the selected text takes the face");
+        assert!(chosen.starts_with("PCSub"), "{chosen}");
+        assert_eq!(notes(&app), 0);
+        assert_eq!(item(&app).text, "Proof");
+
+        // Its licence forbids embedding: chosen all the same, and the user is told.
+        let mut app = app_with_text();
+        app.use_files(&ctx, crate::files::FilePurpose::TextFont { page: 0 }, vec![("restricted.ttf".into(), commercial_inter(0x0002))]);
+        assert!(app.text_style.font_resource.as_deref().is_some_and(|r| r.starts_with("PCSub")));
+        assert_eq!(notes(&app), 1);
     }
 }

@@ -272,6 +272,7 @@ impl PdfCraftApp {
             scan_cleans: queue(&host, &wake, "pdfcraft-scan-clean"),
             export_jobs: queue(&host, &wake, "pdfcraft-export"),
             font_scan: queue(&host, &wake, "pdfcraft-font-scan"),
+            fallback_scan: queue(&host, &wake, "pdfcraft-fallback-fonts"),
             print_tasks: print_ui::PrintTasks::new(host.jobs_shared().clone(), wake.clone()),
             host,
             host_date_language: None,
@@ -849,6 +850,8 @@ impl PdfCraftApp {
         }
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_script_dialog(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.take_fallback_faces();
         // Notices raised outside `ui` (opened files, the control channel) translate too.
         let lang = i18n::Lang::from_pref(&self.language);
         i18n::set_current(lang);

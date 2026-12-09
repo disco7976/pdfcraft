@@ -253,17 +253,7 @@ impl PdfCraftApp {
                 self.notify_fmt("{name} is too large for a font (at most 96 MB).", &[("name", &name)]);
                 return;
             }
-            let read = if matches!(purpose, FilePurpose::TextFont { .. }) {
-                use std::io::Read;
-                // A font that grew past the limit since is cut short, and refused as broken.
-                std::fs::File::open(p).and_then(|f| {
-                    let mut bytes = Vec::new();
-                    f.take(MAX_FONT_FILE + 1).read_to_end(&mut bytes)?;
-                    Ok(bytes)
-                })
-            } else {
-                std::fs::read(p)
-            };
+            let read = if matches!(purpose, FilePurpose::TextFont { .. }) { read_font_file(p) } else { std::fs::read(p) };
             match read {
                 Ok(b) => files.push((name, b)),
                 Err(e) => {
@@ -359,60 +349,7 @@ impl PdfCraftApp {
         match purpose {
             FilePurpose::TextFont { page } => {
                 let Some((_, bytes)) = files.into_iter().next() else { return };
-                let bytes = Arc::new(bytes);
-                if !self.apply_edit(ctx, Edit::RegisterTextFont { page, bytes: bytes.clone() }) {
-                    return;
-                }
-                let Some((index, id)) = self.active_ids() else { return };
-                let resource = self.session.get(id).and_then(|doc| {
-                    doc.text_editor_fonts(page)
-                        .into_iter()
-                        .find(|f| f.bytes == *bytes && !f.resource.starts_with("PCApproved") && !f.choice_only)
-                        .map(|f| f.resource)
-                });
-                if let Some(mut ed) = self.views.get(index).and_then(|v| v.session.line_editor.clone()).filter(|ed| ed.page == page) {
-                    // The font just loaded is the one the user wants: apply it to the paragraph, as
-                    // choosing it from the document-font menu does, instead of only registering it (#2591).
-                    if resource.is_some() {
-                        ed.font_resource = resource;
-                        self.apply_line_format(ctx, index, ed);
-                    }
-                } else if let Some(resource) = resource {
-                    if let Some(mut style) =
-                        self.views.get(index).and_then(|v| v.session.content.draft.as_ref()).filter(|d| d.page == page).map(|d| d.style.clone())
-                    {
-                        style.font_resource = Some(resource);
-                        style.bold = false;
-                        style.italic = false;
-                        self.restyle_draft(ctx, index, style);
-                    } else if let Some((sel_page, sel_idx)) = self.views.get(index).and_then(|v| v.session.content.selected)
-                        && sel_page == page
-                        && let Some(doc) = self.session.get(id)
-                        && let Some(a) = doc.added().iter().filter(|a| a.page == sel_page).nth(sel_idx)
-                        && let pdfcraft_engine::AddedContent::Text(text) = &a.content
-                    {
-                        let mut style = text.clone();
-                        style.font_resource = Some(resource);
-                        style.bold = false;
-                        style.italic = false;
-                        if self.apply_edit(
-                            ctx,
-                            pdfcraft_engine::Edit::UpdateContent {
-                                page: sel_page,
-                                index: sel_idx,
-                                content: pdfcraft_engine::AddedContent::Text(style.clone()),
-                            },
-                        ) {
-                            self.text_font_page = Some((id, page));
-                            self.text_style = pdfcraft_engine::AddedText { text: String::new(), rect: [0.0; 4], aligns: Vec::new(), ..style };
-                        }
-                    } else {
-                        self.text_font_page = Some((id, page));
-                        self.text_style.font_resource = Some(resource);
-                        self.text_style.bold = false;
-                        self.text_style.italic = false;
-                    }
-                }
+                self.take_text_font(ctx, page, bytes, 0);
             }
             FilePurpose::Combine => self.stage_combine(files),
             FilePurpose::InsertPages => self.insert_files(ctx, files),
@@ -780,8 +717,144 @@ impl PdfCraftApp {
         }
         if self.document_fonts.is_none() && !self.font_scan.contains(&()) {
             self.submit_scan(text_fonts::discover_installed);
+            if !self.fallback_scan.contains(&()) {
+                self.submit_fallback_scan();
+            }
         }
+        self.take_fallback_faces();
         self.document_fonts.as_ref()
+    }
+
+    /// Face `index` of the font file `bytes` the user chose for text on `page`, applied as the
+    /// font of what is being written or selected. An openly licensed standalone font is embedded
+    /// whole ([`Edit::RegisterTextFont`]); any other face is taken for added text
+    /// ([`Edit::RegisterTextFace`]): subsets of it are embedded, and where its licence forbids
+    /// that, the text is drawn with a similar font and the user told so. Edit text still takes
+    /// whole fonts only.
+    pub(crate) fn take_text_font(&mut self, ctx: &egui::Context, page: usize, bytes: Vec<u8>, face: u32) {
+        use pdfcraft_engine::{FontRefusal, SubsetOnly};
+        let bytes = Arc::new(bytes);
+        let Some((index, id)) = self.active_ids() else { return };
+        let editing_text = self.views.get(index).and_then(|v| v.session.line_editor.as_ref()).is_some_and(|ed| ed.page == page);
+        let refusal =
+            if face == 0 { pdfcraft_engine::text_fonts::whole_font_refusal(&bytes) } else { Some(FontRefusal::SubsetOnly(SubsetOnly::Collection)) };
+        let resource = match refusal {
+            Some(refusal) if !editing_text => {
+                let key = match self.session.load_text_face(Arc::from(bytes.as_slice()), face, pdfcraft_fonts::FaceOrigin::UserFile) {
+                    Ok(key) => key,
+                    Err(e) => {
+                        self.notify(e.to_string());
+                        return;
+                    }
+                };
+                if !self.apply_edit(ctx, Edit::RegisterTextFace { page, key: key.clone() }) {
+                    return;
+                }
+                if matches!(refusal, FontRefusal::EmbeddingNotAllowed | FontRefusal::NoSubsetting) {
+                    self.notify(
+                        tl!("This font's licence doesn't allow embedding it in a PDF: text you add in it is drawn with a similar font.").to_string(),
+                    );
+                }
+                self.session.get(id).and_then(|doc| doc.text_face_resource(page, &key))
+            }
+            _ => {
+                if !self.apply_edit(ctx, Edit::RegisterTextFont { page, bytes: bytes.clone() }) {
+                    return;
+                }
+                self.session.get(id).and_then(|doc| {
+                    doc.text_editor_fonts(page)
+                        .into_iter()
+                        .find(|f| f.bytes == *bytes && !f.resource.starts_with("PCApproved") && !f.choice_only)
+                        .map(|f| f.resource)
+                })
+            }
+        };
+        if let Some(mut ed) = self.views.get(index).and_then(|v| v.session.line_editor.clone()).filter(|ed| ed.page == page) {
+            // The font just loaded is the one the user wants: apply it to the paragraph, as
+            // choosing it from the document-font menu does, instead of only registering it (#2591).
+            if resource.is_some() {
+                ed.font_resource = resource;
+                self.apply_line_format(ctx, index, ed);
+            }
+        } else if let Some(resource) = resource {
+            if let Some(mut style) =
+                self.views.get(index).and_then(|v| v.session.content.draft.as_ref()).filter(|d| d.page == page).map(|d| d.style.clone())
+            {
+                style.font_resource = Some(resource);
+                style.bold = false;
+                style.italic = false;
+                self.restyle_draft(ctx, index, style);
+            } else if let Some((sel_page, sel_idx)) = self.views.get(index).and_then(|v| v.session.content.selected)
+                && sel_page == page
+                && let Some(doc) = self.session.get(id)
+                && let Some(a) = doc.added().iter().filter(|a| a.page == sel_page).nth(sel_idx)
+                && let pdfcraft_engine::AddedContent::Text(text) = &a.content
+            {
+                let mut style = text.clone();
+                style.font_resource = Some(resource);
+                style.bold = false;
+                style.italic = false;
+                if self.apply_edit(
+                    ctx,
+                    pdfcraft_engine::Edit::UpdateContent {
+                        page: sel_page,
+                        index: sel_idx,
+                        content: pdfcraft_engine::AddedContent::Text(style.clone()),
+                    },
+                ) {
+                    self.text_font_page = Some((id, page));
+                    self.text_style = pdfcraft_engine::AddedText { text: String::new(), rect: [0.0; 4], aligns: Vec::new(), ..style };
+                }
+            } else {
+                self.text_font_page = Some((id, page));
+                self.text_style.font_resource = Some(resource);
+                self.text_style.bold = false;
+                self.text_style.italic = false;
+            }
+        }
+    }
+
+    /// Face `index` of the installed font file `path`, chosen for text on `page`
+    /// ([`Self::take_text_font`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn use_installed_face(&mut self, ctx: &egui::Context, page: usize, path: &std::path::Path, index: u32) {
+        let name = name_of(path);
+        if std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_FONT_FILE) {
+            self.notify_fmt("{name} is too large for a font (at most 96 MB).", &[("name", &name)]);
+            return;
+        }
+        match read_font_file(path) {
+            Ok(bytes) => self.take_text_font(ctx, page, bytes, index),
+            Err(e) => self.notify_fmt("Couldn't read {name}: {e}", &[("name", &name), ("e", &e.to_string())]),
+        }
+    }
+
+    /// Read the installed Traditional Chinese faces added text falls back to, off the UI thread
+    /// (each kind the chain asks for first: sans, serif, kai; upright and bold).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn submit_fallback_scan(&mut self) {
+        use craft::host::queue::Priority;
+        use pdfcraft_fonts::{ChainRequest, CjkClass, HanRegion};
+        self.fallback_scan.submit((), Priority::BACKGROUND, move |_| {
+            let wants: Vec<ChainRequest> = [CjkClass::Sans, CjkClass::Serif, CjkClass::Kai]
+                .into_iter()
+                .flat_map(|class| [false, true].map(|bold| ChainRequest { class, bold, region: HanRegion::Hant }))
+                .collect();
+            pdfcraft_engine::guard(|| pdfcraft_engine::text_fonts::system_resolver(None, &wants))
+                .ok()
+                .flatten()
+                .map(|r| r as Arc<dyn pdfcraft_fonts::FaceResolver>)
+        });
+    }
+
+    /// Hand the installed fallback faces to the session once they are read.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn take_fallback_faces(&mut self) {
+        if let Some(done) = self.fallback_scan.try_recv()
+            && let Some(faces) = done.result
+        {
+            self.session.set_fallback_faces(faces);
+        }
     }
 
     /// Run `scan` as the font scan job. A scan that panics ends as an empty list: the queue
@@ -791,6 +864,15 @@ impl PdfCraftApp {
         use craft::host::queue::Priority;
         self.font_scan.submit((), Priority::BACKGROUND, move |_| pdfcraft_engine::guard(scan).unwrap_or_default());
     }
+}
+
+/// A font file, read at most [`MAX_FONT_FILE`] and one byte: one that grew past the limit since it
+/// was listed is cut short, and refused as broken.
+fn read_font_file(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?.take(MAX_FONT_FILE + 1).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 pub(crate) fn strip_pdf(name: &str) -> &str {

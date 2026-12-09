@@ -176,7 +176,7 @@ reports the persistent choice even with no document open.
 | `PDFCRAFT_BUILD_DATE` | Build time: the UTC build date (`YYYY-MM-DD`), read by the app crates (`option_env!`) and shown as `built <date>` in About ▸ Copy version info. It also goes into the Linux and FreeBSD package metadata (`@DATE@` in `packaging/linux/package.sh` and `packaging/freebsd/package.sh`), and nightlies require it to match the version (`packaging/nightly-common.sh`, `packaging/windows/nightly.ps1`). Set by the packaging scripts (`packaging/env.sh`, and `packaging/windows/package.ps1` on Windows). The release Flatpak (`packaging/linux/flatpak-bundle.sh`, `flatpak-oci.sh`) repackages the `package.sh` tarball, so it carries both values. The from-source manifest (`packaging/linux/flatpak/ai.storyteller.pdfcraft.yml`) is an exception: it sets neither variable (its metainfo date comes from its own `date -u`), so a Flatpak built from it shows no commit or date in About |
 | `CRAFT_FONTS_DIR` | Build time: a [craft-fonts](https://github.com/storytold/craft-fonts) checkout to embed (Japanese fonts) |
 | `CRAFT_I18N_DIR` | Build time: a [craft-i18n](https://github.com/storytold/craft-i18n) checkout, at the commit in `craft-i18n.rev`, whose catalogs the build embeds. Unset, the build is English only; `CRAFT_I18N_REQUIRED=1` makes that an error (see [localization](localization.md)) |
-| `PDFCRAFT_SYSTEM_FONTS` | `0` disables installed-font fallback for both interface text and non-embedded CJK page text in the desktop viewer, Combine thumbnails and accessibility figure previews (`cargo xtask screenshots` sets it). Document fallback is display-only: exports, printing, OCR and automation retain the bundled-font path. |
+| `PDFCRAFT_SYSTEM_FONTS` | `0` disables installed-font fallback for both interface text and non-embedded CJK page text in the desktop viewer, Combine thumbnails and accessibility figure previews (`cargo xtask screenshots` sets it). Document fallback is display-only: exports, printing, OCR and automation retain the bundled-font path. It also keeps added text's fallbacks to the bundled faces; the installed faces otherwise used there are embedded as subsets, so they are saved and printed. |
 | `PDFCRAFT_FONT_POLICY` | `open-only` lets documents take only openly licensed fonts from the user's computer (OFL, Apache, Ubuntu, Bitstream Vera or MIT declared in the name table, no excluded family, nothing Adobe-authored: the policy for the fonts we distribute), as before the per-permission policy; unset or any other value, a font's own OS/2 `fsType` embedding permission decides (see [Fonts and attribution](#fonts-and-attribution)). Read by the Format text font list, Load font…, and automation `text_font_files` and `text_font_import` |
 | `FONTCONFIG_FILE` | On Linux/Unix, the Fontconfig configuration file used to discover installed UI fallback fonts (default: `/etc/fonts/fonts.conf`); relative filenames are resolved under `FONTCONFIG_PATH` |
 | `FONTCONFIG_PATH` | Directory for a relative `FONTCONFIG_FILE` (default: `/etc/fonts`; the first entry of a search path is used) |
@@ -222,11 +222,20 @@ to 16 and directory entries to 32,768. Cyclic includes are skipped.
     only) are listed apart with the note "Embedding not allowed" and are never embedded.
   - Load font… opens `.ttf`, `.otf`, `.ttc` and `.otc` files up to 96 MiB.
   - Embedding: an openly licensed standalone font of at most 16 MiB is embedded whole, as before.
-    Any other font that may be embedded (a collection face, a larger font, a font without an open
-    licence, one licensed for preview and print only) needs subset embedding, which is not
-    implemented yet: choosing it says why it can't be used yet (`FontRefusal` in
+    Any other face (a collection face, a larger font, a font without an open licence, one
+    licensed for preview and print only) is taken for added text (`Edit::RegisterTextFace`, a
+    placeholder resource without a program): each added item embeds a subset of the glyphs it
+    uses (`pdfcraft_fonts::subset`, the `subsetter` crate). A face whose `fsType` forbids
+    embedding, or allows it only whole, can still be chosen: its text is drawn with fallback faces
+    and the user is told, and no part of it is ever written to the file. Edit text (existing
+    paragraphs) still takes whole fonts only and says why it refuses another (`FontRefusal` in
     `crates/edit/src/text/editor.rs`). A font that may only be embedded whole (`fsType` no
     subsetting) is embedded only when it is openly licensed, standalone and at most 16 MiB.
+  - Added text draws what its font lacks with a fallback chain (`pdfcraft_fonts::chain`): the
+    bundled Inter, then CJK faces. The desktop app offers the installed Traditional Chinese faces
+    (`text_fonts::system_resolver`, read in the background once the font list is first opened);
+    automation, the browser and `PDFCRAFT_SYSTEM_FONTS=0` keep the bundled faces only. Fallback
+    glyphs are embedded as subsets marked `/PCFallbackFor`, so exports and printing show them.
 - `cargo xtask assets` fails when an asset file has no `ATTRIBUTION.toml` entry, an entry's hash is
   missing or wrong, a licence is not on the allowlist or its file is missing, or an image, icon or font
   names Adobe as author, except a font under OFL-1.1 alone. The Adobe non-visual data allowed is the

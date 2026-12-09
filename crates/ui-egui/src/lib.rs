@@ -805,6 +805,9 @@ pub struct PdfCraftApp {
     pub(crate) document_fonts: Option<files::InstalledFonts>,
     /// The installed fonts being listed off the UI thread.
     pub(crate) font_scan: Queue<(), Vec<pdfcraft_engine::text_fonts::FontFile>>,
+    /// The installed faces added text may fall back to, read off the UI thread once the fonts
+    /// are first listed; `None` when `PDFCRAFT_SYSTEM_FONTS=0` keeps the bundled faces only.
+    pub(crate) fallback_scan: Queue<(), Option<std::sync::Arc<dyn pdfcraft_fonts::FaceResolver>>>,
     /// Web links the app asked the system to open, waiting for the pass that hands them to the
     /// runtime.
     pub(crate) pending_urls: Vec<String>,

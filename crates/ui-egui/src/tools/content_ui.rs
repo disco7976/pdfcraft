@@ -65,6 +65,29 @@ pub(crate) fn undrawable_message(c: char) -> String {
     )
 }
 
+/// The note after added text drew some of its characters with another face than its font (the
+/// font lacks them, its licence forbids embedding it, or it isn't on this computer). At most eight
+/// of the characters are named.
+pub(crate) fn substitution_message(s: &pdfcraft_fonts::GlyphSubstitution) -> String {
+    use pdfcraft_fonts::SubstReason;
+    const SHOWN: usize = 8;
+    let count = s.chars.chars().count();
+    let mut chars: String = s.chars.chars().take(SHOWN).collect();
+    if count > SHOWN {
+        chars.push('…');
+    }
+    let template = match s.why {
+        SubstReason::MissingGlyph => tl!("“{font}” lacks {n} characters ({chars}); they are shown in “{fallback}”."),
+        SubstReason::EmbeddingRestricted | SubstReason::BitmapOnly => {
+            tl!("The licence of “{font}” doesn't allow embedding it in a PDF; “{fallback}” is used instead.")
+        }
+        SubstReason::NoSubsetting => tl!("“{font}” may only be embedded whole; “{fallback}” is used instead."),
+        SubstReason::FontUnavailable => tl!("“{font}” isn't installed on this computer; new text uses “{fallback}”."),
+        SubstReason::VariableFont | SubstReason::TooLarge => tl!("“{font}” can't be embedded in a PDF; “{fallback}” is used instead."),
+    };
+    crate::i18n::fmt(template, &[("font", &s.wanted), ("fallback", &s.used), ("n", &count.to_string()), ("chars", &chars)])
+}
+
 /// The warning after an edit that saved text its font can't draw: PdfCraft drew `?` for it (a form
 /// field, which other viewers redraw from its value, or a comment, where the `?` shows everywhere).
 pub(crate) fn undrawn_message(n: &pdfcraft_engine::TextNotice) -> String {
