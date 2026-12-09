@@ -546,6 +546,7 @@ impl Automation {
                 json!({ "page": page + 1, "count": blocks.len(), "paragraphs": blocks })
             }
             "text_font_files" => {
+                // `None`: no folders given and no confinement, so every installed font.
                 let roots = if let Some(paths) = a.get("directories") {
                     let paths = paths
                         .as_array()
@@ -554,19 +555,23 @@ impl Automation {
                     paths
                         .iter()
                         .map(|p| self.resolve(p.as_str().ok_or_else(|| ToolError::InvalidArgs("directory must be a path".into()))?, false))
-                        .collect::<Result<Vec<_>>>()?
+                        .collect::<Result<Vec<_>>>()
+                        .map(Some)?
                 } else if let Some(roots) = &self.roots {
                     // The installed fonts are outside the roots: look in the read root instead.
                     let read = roots
                         .read_root()
                         .ok_or_else(|| failed("automation filesystem access is not granted: read authority is absent: installed fonts"))?;
-                    vec![self.resolve(&read.to_string_lossy(), false)?]
-                } else if let Some(root) = &self.root {
-                    vec![root.clone()]
+                    Some(vec![self.resolve(&read.to_string_lossy(), false)?])
                 } else {
-                    pdfcraft_engine::text_fonts::installed_directories()
+                    self.root.as_ref().map(|root| vec![root.clone()])
                 };
-                json!({"fonts": pdfcraft_engine::text_fonts::discover(&roots).into_iter().map(|f| json!({"path":f.path,"index":f.index,"collection":f.collection,"family":f.family,"family_local":f.family_local,"font":f.face,"embedding":pdfcraft_engine::text_fonts::embedding_name(f.embedding.level),"no_subsetting":f.embedding.no_subsetting})).collect::<Vec<_>>()})
+                // Every installed font: the per-user folder and, on Windows, the registry's files too.
+                let found = match roots {
+                    Some(roots) => pdfcraft_engine::text_fonts::discover(&roots),
+                    None => pdfcraft_engine::text_fonts::discover_installed(),
+                };
+                json!({"fonts": found.into_iter().map(|f| json!({"path":f.path,"index":f.index,"collection":f.collection,"family":f.family,"family_local":f.family_local,"font":f.face,"embedding":pdfcraft_engine::text_fonts::embedding_name(f.embedding.level),"no_subsetting":f.embedding.no_subsetting})).collect::<Vec<_>>()})
             }
             "text_font_import" => {
                 let page = self.page(&a)?;
@@ -574,9 +579,10 @@ impl Automation {
                 let file = std::fs::File::open(&path).map_err(failed)?;
                 use std::io::Read;
                 let mut bytes = Vec::new();
-                file.take((16 << 20) + 1).read_to_end(&mut bytes).map_err(failed)?;
-                if bytes.len() > 16 << 20 {
-                    return Err(ToolError::InvalidArgs("font input exceeds 16 MiB".into()));
+                let max = pdfcraft_engine::text_fonts::MAX_LISTED_FILE;
+                file.take(max + 1).read_to_end(&mut bytes).map_err(failed)?;
+                if bytes.len() as u64 > max {
+                    return Err(ToolError::InvalidArgs("font input exceeds 96 MiB".into()));
                 }
                 let before: Vec<_> = self.doc(&a)?.text_editor_fonts(page).into_iter().map(|f| f.resource).collect();
                 let mut out = self.apply(&a, Edit::RegisterTextFont { page, bytes: Arc::new(bytes) })?;

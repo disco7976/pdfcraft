@@ -93,6 +93,8 @@ impl FaceFlags {
     pub const CFF: Self = Self(2);
     /// OS/2 code page bit 31: a symbol font.
     pub const SYMBOL: Self = Self(4);
+    /// A face of a `.ttc`/`.otc` collection.
+    pub const COLLECTION: Self = Self(8);
 
     pub fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
@@ -233,6 +235,14 @@ impl FontIndex {
     /// `previous` recorded keeps its faces without being opened: then the scan costs one metadata
     /// lookup per file. Files with no readable face are kept too, so they are not read again.
     pub fn build(sources: &Sources, previous: Option<&FontIndex>, stats: &IoStats) -> Self {
+        Self::build_within(sources, previous, stats, u64::MAX)
+    }
+
+    /// [`FontIndex::build`] that reads at most about `max_bytes` of font data: once the reads
+    /// reach it, no further file is opened and the files not reached are left out (so an index
+    /// built this way should not be kept as a cache).
+    pub fn build_within(sources: &Sources, previous: Option<&FontIndex>, stats: &IoStats, max_bytes: u64) -> Self {
+        let start = stats.counts().bytes;
         let known: std::collections::HashMap<&Path, (usize, &IndexedFile)> =
             previous.map(|p| p.files.iter().enumerate().map(|(i, f)| (f.path.as_path(), (i, f))).collect()).unwrap_or_default();
         let mut by_file: Vec<Vec<&FaceRecord>> = vec![Vec::new(); previous.map_or(0, |p| p.files.len())];
@@ -248,6 +258,7 @@ impl FontIndex {
                 Some(&(old, seen)) if *seen == file => {
                     index.faces.extend(by_file.get(old).into_iter().flatten().map(|f| FaceRecord { file: id, ..(*f).clone() }));
                 }
+                _ if stats.counts().bytes.saturating_sub(start) >= max_bytes => break,
                 _ => {
                     stats.files_indexed.fetch_add(1, Ordering::Relaxed);
                     index.faces.extend(read_faces(&file.path, file.size, stats).into_iter().map(|(i, s, flags)| FaceRecord::new(id, i, s, flags)));
@@ -352,7 +363,8 @@ pub(crate) fn read_faces(path: &Path, size: u64, stats: &IoStats) -> Vec<(u32, F
     let Ok(file) = File::open(path) else { return Vec::new() };
     let mut reader = Reader { file, len: size, stats };
     let Some(head) = reader.read(0, size.min(HEAD_READ)) else { return Vec::new() };
-    let offsets: Vec<u32> = if head.get(..4) == Some(b"ttcf") {
+    let collection = head.get(..4) == Some(b"ttcf");
+    let offsets: Vec<u32> = if collection {
         let count = be32(&head, 8).unwrap_or(0).min(MAX_FACES);
         (0..count).map_while(|i| be32(&head, 12 + 4 * i as usize)).collect()
     } else {
@@ -361,7 +373,9 @@ pub(crate) fn read_faces(path: &Path, size: u64, stats: &IoStats) -> Vec<(u32, F
     offsets
         .into_iter()
         .zip(0u32..)
-        .filter_map(|(offset, index)| read_face(&mut reader, &head, u64::from(offset)).map(|(s, f)| (index, s, f)))
+        .filter_map(|(offset, index)| {
+            read_face(&mut reader, &head, u64::from(offset)).map(|(s, f)| (index, s, f.with(FaceFlags::COLLECTION, collection)))
+        })
         .collect()
 }
 

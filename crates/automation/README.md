@@ -222,9 +222,12 @@ the PNG alone.
 
 ## Existing text and document fonts
 
-`text_font_files` discovers eligible installed faces on request (or specified confined folders),
-each with its collection `index`, `family_local` name and `embedding` permission,
-`text_font_import` registers a full document face, and `text_fonts` lists source/full resources.
+`text_font_files` discovers installed faces on request (or specified confined folders), every
+face the font's own `fsType` permission covers (also those that may not be embedded, marked
+`restricted` or `bitmap_only`; `PDFCRAFT_FONT_POLICY=open-only` lists openly licensed ones only),
+each with its collection `index`, `family_local` name and `embedding` permission.
+`text_font_import` embeds an openly licensed standalone font of at most 16 MiB whole and says why
+it can't embed another font yet, and `text_fonts` lists source/full resources.
 Use `text_edit.font_resource` to choose a resource, or keep source faces and let matching full
 faces complete absent subset glyphs. `text_edit.ranges` accepts disjoint UTF-8 byte ranges;
 `text_edit_layout` measures the same resource/range draft without committing. All changes are

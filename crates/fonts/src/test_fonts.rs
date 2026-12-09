@@ -86,3 +86,13 @@ pub fn ttc(fonts: &[&[u8]]) -> Vec<u8> {
     out.extend(faces);
     out
 }
+
+/// `font` with the open licence its name table declares made unrecognisable: a font as a
+/// commercial one is to the licence policy. Inter declares it once, as `SIL Open Font` in UTF-16.
+pub fn without_open_licence(font: &[u8]) -> Vec<u8> {
+    let needle: Vec<u8> = "SIL Open Font".encode_utf16().flat_map(u16::to_be_bytes).collect();
+    let mut out = font.to_vec();
+    let at = out.windows(needle.len()).position(|w| w == needle).unwrap();
+    out[at + 1] = b'X';
+    out
+}

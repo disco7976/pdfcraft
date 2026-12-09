@@ -1,9 +1,13 @@
 //! Explicit document-font discovery. Interface fallbacks never enter this catalogue.
 //!
-//! [`discover`] lists the openly licensed faces a document may embed whole. The [`index`] lists
-//! every installed face for the per-character fallback chain ([`resolver`]), with a persistent
+//! [`discover`] lists the faces on the user's computer a document may take, by the policy of
+//! [`pdfcraft_fonts::embedding::validate_user_font`]: whatever the face's own embedding permission
+//! says, faces that may not be embedded included and marked. The [`index`] behind it lists every
+//! installed face for the per-character fallback chain ([`resolver`]) too, with a persistent
 //! [`cache`] and the Windows registry's fonts ([`windows`]).
 use std::path::{Path, PathBuf};
+
+use pdfcraft_fonts::embedding::FontPolicy;
 
 pub mod cache;
 pub mod index;
@@ -40,8 +44,16 @@ pub fn embedding_name(level: pdfcraft_fonts::EmbedLevel) -> &'static str {
     }
 }
 
-/// The most faces listed from one collection.
-const MAX_COLLECTION_FACES: u32 = index::MAX_FACES;
+/// The most font data one discovery reads: the indexed tables of the faces (a few kilobytes each,
+/// 256 KiB at most), and under [`FontPolicy::OpenOnly`] the whole files whose licence is checked.
+pub const MAX_DISCOVERY_READ: u64 = 256 << 20;
+/// The most faces one discovery lists.
+pub const MAX_LISTED_FACES: usize = 8_192;
+/// The largest file whose faces are listed: the largest a document can take a face from
+/// ([`resolver::MAX_FACE_FILE`]).
+pub const MAX_LISTED_FILE: u64 = resolver::MAX_FACE_FILE;
+/// The largest file [`FontPolicy::OpenOnly`] lists: the largest embedded whole.
+const MAX_OPEN_ONLY_FILE: u64 = 16 << 20;
 
 /// The font folders of this platform, the system's and the user's, as the font catalogue lists
 /// them; discovery is performed only on request.
@@ -49,94 +61,134 @@ pub fn installed_directories() -> Vec<PathBuf> {
     craft_font_catalog::font_dirs(&craft_font_catalog::FontEnv::from_process())
 }
 
-/// Bounded scan with resolved roots and no descendant symlinks.
-/// Only openly licensed, embeddable faces are listed: each face of a `.ttc`/`.otc` collection
-/// on its own (at most 32 of one file).
-/// The caller controls roots (automation resolves confinement before calling this).
-pub fn discover(roots: &[PathBuf]) -> Vec<FontFile> {
-    discover_budgeted(roots, 64u64 << 20)
+/// The faces of the fonts installed on this computer ([`Sources::system`]: the font folders, on
+/// Windows the per-user one and the registry's files too), by the environment's policy.
+pub fn discover_installed() -> Vec<FontFile> {
+    discover_sources(&Sources::system(), FontPolicy::current(), MAX_DISCOVERY_READ)
 }
 
-/// Bounded scan with resolved roots and no descendant symlinks. `budget` caps the total
-/// size of the fonts listed: a rejected file (unreadable, not openly licensed, a duplicate)
-/// does not spend it. Every file read
-/// counts against four times the budget, so a folder of unusable fonts cannot stall the scan.
-pub fn discover_budgeted(roots: &[PathBuf], mut budget: u64) -> Vec<FontFile> {
-    use std::io::Read;
-    // User font directories themselves are often links. Resolve only the explicitly
-    // supplied roots; links found below them must not escape an automation read root.
-    let mut pending: Vec<_> = roots.iter().take(16).filter_map(|r| r.canonicalize().ok()).map(|r| (r, 0usize)).collect();
+/// The faces of the fonts in `roots` (folders, or font files), by the environment's policy. Only
+/// the roots themselves are resolved; links below them are not followed, so a scan of an
+/// automation read root stays inside it. The caller controls roots (automation resolves
+/// confinement before calling this).
+pub fn discover(roots: &[PathBuf]) -> Vec<FontFile> {
+    discover_budgeted(roots, MAX_DISCOVERY_READ)
+}
+
+/// [`discover`] reading at most about `budget` bytes of font data.
+pub fn discover_budgeted(roots: &[PathBuf], budget: u64) -> Vec<FontFile> {
+    discover_sources(&root_sources(roots), FontPolicy::current(), budget)
+}
+
+/// `roots` (at most 16), resolved, as folders and files to scan.
+pub fn root_sources(roots: &[PathBuf]) -> Sources {
+    let mut sources = Sources::default();
+    for root in roots.iter().take(16).filter_map(|r| r.canonicalize().ok()) {
+        match std::fs::metadata(&root) {
+            Ok(m) if m.is_dir() => sources.dirs.push(root),
+            Ok(m) if m.is_file() => sources.files.push(root),
+            _ => {}
+        }
+    }
+    sources
+}
+
+/// The faces of the font files in `sources` that `policy` lets a document take, read from the
+/// [`FontIndex`] (a few positioned reads a face, never whole files) within `budget` bytes, at most
+/// [`MAX_LISTED_FACES`]. Every face of a collection is listed on its own, files up to
+/// [`MAX_LISTED_FILE`]. A face that may not be embedded (Restricted, Bitmap only) is listed with
+/// that [`FontFile::embedding`]; variable faces are left out. The same face found twice (the same
+/// names, permission and ranges in files of the same size and content, which only such a
+/// coincidence reads whole) is listed once. [`FontPolicy::OpenOnly`] reads each
+/// candidate file whole (16 MiB at most, within the same budget) to check its licence
+/// ([`pdfcraft_fonts::embedding::validate_bundled_face`]).
+///
+/// The structure of a face is checked when it is used, not here.
+pub fn discover_sources(sources: &Sources, policy: FontPolicy, budget: u64) -> Vec<FontFile> {
+    let stats = IoStats::default();
+    let index = FontIndex::build_within(sources, None, &stats, budget);
+    let mut whole_reads = budget.saturating_sub(stats.counts().bytes);
+    let mut whole: Option<(u32, Option<Vec<u8>>)> = None;
+    let mut seen = std::collections::HashMap::new();
+    let mut hashes: std::collections::HashMap<PathBuf, Option<u64>> = std::collections::HashMap::new();
     let mut files = Vec::new();
-    let mut entries = 0usize;
-    let mut read_allowance = budget.saturating_mul(4);
-    let mut seen = std::collections::HashSet::new();
-    let mut seen_face_content = std::collections::HashSet::new();
-    while let Some((path, depth)) = pending.pop() {
-        if entries >= 4096 || budget == 0 || read_allowance == 0 {
+    for face in index.faces() {
+        if files.len() >= MAX_LISTED_FACES {
             break;
         }
-        entries += 1;
-        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
-        if meta.file_type().is_symlink() || !seen.insert(path.clone()) {
+        let Some(file) = index.file(face) else { continue };
+        if file.size > MAX_LISTED_FILE || face.flags.contains(index::FaceFlags::VARIABLE) {
             continue;
         }
-        if meta.is_dir() && depth < 4 {
-            if let Ok(children) = std::fs::read_dir(&path) {
-                let remaining = 4096usize.saturating_sub(entries.saturating_add(pending.len()));
-                // Best effort: unreadable entries are skipped and do not count against the entry allowance.
-                let mut sorted_children: Vec<_> = children.filter_map(Result::ok).take(remaining).map(|p| p.path()).collect();
-                sorted_children.sort();
-                pending.extend(sorted_children.into_iter().rev().map(|p| (p, depth + 1)));
+        if policy == FontPolicy::OpenOnly {
+            if whole.as_ref().is_none_or(|(at, _)| *at != face.file) {
+                let fits = file.size <= MAX_OPEN_ONLY_FILE && file.size <= whole_reads;
+                if fits {
+                    whole_reads -= file.size;
+                }
+                whole = Some((face.file, fits.then(|| read_whole(&file.path, file.size)).flatten()));
             }
-        } else if meta.is_file() && meta.len() <= (16 << 20) && font_extension(&path) {
-            if meta.len() > budget || meta.len() > read_allowance {
+            let bytes = whole.as_ref().and_then(|(_, b)| b.as_deref());
+            if !bytes.is_some_and(|b| pdfcraft_fonts::embedding::validate_bundled_face(b, face.index).is_ok()) {
                 continue;
             }
-            read_allowance = read_allowance.saturating_sub(meta.len());
-            let mut bytes = Vec::new();
-            let read = std::fs::File::open(&path).and_then(|f| f.take(meta.len().saturating_add(1)).read_to_end(&mut bytes));
-            if read.is_err() || bytes.len() != meta.len() as usize {
-                continue;
+        }
+        // The same face found again: the same names and permission in a file of the same size,
+        // which (read whole only then) has the same content.
+        let key = (
+            face.postscript.clone(),
+            face.family.clone(),
+            face.style.clone(),
+            face.index,
+            file.size,
+            face.fs_type,
+            face.code_pages,
+            face.unicode_ranges,
+        );
+        let same = seen.entry(key).or_insert_with(Vec::new);
+        let mut content = |path: &Path| {
+            if !hashes.contains_key(path) {
+                let fits = file.size <= whole_reads;
+                whole_reads = whole_reads.saturating_sub(file.size);
+                hashes.insert(path.to_path_buf(), fits.then(|| read_whole(path, file.size)).flatten().map(|b| content_key(&b)));
             }
-            let count = pdfcraft_fonts::face_count(&bytes, MAX_COLLECTION_FACES);
-            let collection = bytes.starts_with(b"ttcf");
-            let key = font_content_key(&bytes);
-            let mut accepted = false;
-            for index in 0..count {
-                if pdfcraft_fonts::embedding::validate_document_face(&bytes, index).is_err() {
-                    continue;
-                }
-                let Ok(summary) = pdfcraft_fonts::summary_of(&bytes, index) else { continue };
-                if seen_face_content.insert((summary.postscript.clone(), index, key)) {
-                    accepted = true;
-                    files.push(FontFile {
-                        path: path.clone(),
-                        index,
-                        collection,
-                        family: summary.family,
-                        family_local: summary.family_local,
-                        face: summary.postscript,
-                        embedding: summary.permission,
-                    });
-                }
-            }
-            if accepted {
-                budget = budget.saturating_sub(meta.len());
-            }
+            hashes.get(path).copied().flatten()
+        };
+        let repeat = same.iter().any(|other: &PathBuf| {
+            let theirs = content(other);
+            theirs.is_some() && theirs == content(&file.path)
+        });
+        if !repeat {
+            same.push(file.path.clone());
+            files.push(FontFile {
+                path: file.path.clone(),
+                index: face.index,
+                collection: face.flags.contains(index::FaceFlags::COLLECTION),
+                family: face.family.clone(),
+                family_local: face.family_local.clone(),
+                face: face.postscript.clone(),
+                embedding: face.permission,
+            });
         }
     }
     files.sort_by(|a, b| a.face.cmp(&b.face).then(a.path.cmp(&b.path)).then(a.index.cmp(&b.index)));
     files
 }
 
-fn font_content_key(bytes: &[u8]) -> (usize, u64) {
+/// A hash of a font file's content.
+fn content_key(bytes: &[u8]) -> u64 {
     use std::hash::{DefaultHasher, Hasher};
     let mut h = DefaultHasher::new();
     h.write(bytes);
-    (bytes.len(), h.finish())
+    h.finish()
 }
-fn font_extension(path: &Path) -> bool {
-    windows::is_font_file(path)
+
+/// The file at `path`, when it is still exactly `size` bytes.
+fn read_whole(path: &Path, size: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).and_then(|f| f.take(size.saturating_add(1)).read_to_end(&mut bytes)).ok()?;
+    (bytes.len() as u64 == size).then_some(bytes)
 }
 
 #[cfg(test)]
@@ -215,39 +267,28 @@ mod tests {
     }
 
     #[test]
-    fn rejected_fonts_do_not_spend_the_budget_and_the_order_is_deterministic() {
+    fn unusable_files_cost_only_their_first_read_and_the_budget_ends_the_scan() {
         let root = std::env::temp_dir().join(format!("pdfcraft-font-budget-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-
         let fonts = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
         let reg_len = std::fs::metadata(fonts.join("Inter-Regular.ttf")).unwrap().len();
-        let med_len = std::fs::metadata(fonts.join("Inter-Medium.ttf")).unwrap().len();
-
-        // An unusable candidate, scanned first (sorted before the real fonts).
-        std::fs::write(root.join("00_candidate_invalid.ttf"), vec![0u8; 400_000]).unwrap();
-        std::fs::copy(fonts.join("Inter-Regular.ttf"), root.join("01_Inter-Regular.ttf")).unwrap();
-
-        // The budget fits Inter-Regular alone; the rejected file must not use it up first.
-        let run1 = discover_budgeted(std::slice::from_ref(&root), reg_len + 10);
-        let run2 = discover_budgeted(std::slice::from_ref(&root), reg_len + 10);
-        let faces = |run: &[FontFile]| run.iter().map(|f| (f.face.clone(), f.path.clone())).collect::<Vec<_>>();
-        assert_eq!(run1.iter().map(|f| f.face.as_str()).collect::<Vec<_>>(), ["Inter-Regular"], "a rejected file spends no budget");
-        assert_eq!(faces(&run1), faces(&run2));
-
-        // Accepted fonts do spend it: Inter-Medium no longer fits after Inter-Regular.
-        std::fs::copy(fonts.join("Inter-Medium.ttf"), root.join("02_Inter-Medium.ttf")).unwrap();
-        let one = discover_budgeted(std::slice::from_ref(&root), reg_len + 10);
-        assert_eq!(one.iter().map(|f| f.face.as_str()).collect::<Vec<_>>(), ["Inter-Regular"]);
-        let both = discover_budgeted(std::slice::from_ref(&root), reg_len + med_len);
-        assert_eq!(both.len(), 2);
-
-        // Reading stops at four times the budget, whatever was rejected.
+        // Unusable candidates as large as the font, scanned first (sorted before it).
         for i in 0..4 {
             std::fs::write(root.join(format!("00_unusable_{i}.ttf")), vec![0u8; reg_len as usize]).unwrap();
         }
-        let capped = discover_budgeted(std::slice::from_ref(&root), reg_len + 10);
+        std::fs::copy(fonts.join("Inter-Regular.ttf"), root.join("01_Inter-Regular.ttf")).unwrap();
+        std::fs::copy(fonts.join("Inter-Medium.ttf"), root.join("02_Inter-Medium.ttf")).unwrap();
+
+        // A budget smaller than any one file still lists both: nothing reads a file whole.
+        let run1 = discover_budgeted(std::slice::from_ref(&root), reg_len / 2);
+        let run2 = discover_budgeted(std::slice::from_ref(&root), reg_len / 2);
+        let faces = |run: &[FontFile]| run.iter().map(|f| (f.face.clone(), f.path.clone())).collect::<Vec<_>>();
+        assert_eq!(run1.iter().map(|f| f.face.as_str()).collect::<Vec<_>>(), ["Inter-Medium", "Inter-Regular"]);
+        assert_eq!(faces(&run1), faces(&run2), "the order is deterministic");
+        // Reading stops once the budget is spent, whatever was read.
+        let capped = discover_budgeted(std::slice::from_ref(&root), 1);
         let _ = std::fs::remove_dir_all(&root);
-        assert!(capped.is_empty(), "the read allowance ends the scan before the real fonts");
+        assert!(capped.is_empty(), "the budget ends the scan before the real fonts");
     }
 }

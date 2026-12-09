@@ -49,7 +49,9 @@ pub use blocks::{
     replace_block, text_blocks,
 };
 use blocks::{kept_words, paragraph_separator, row_break};
-pub use editor::{TextEditLayout, TextEditorFont, register_text_font, text_edit_layout, text_editor_fonts};
+pub use editor::{
+    FontRefusal, SubsetOnly, TextEditLayout, TextEditorFont, register_text_font, text_edit_layout, text_editor_fonts, whole_font_check,
+};
 use editor::{builtin_thai_choice, layout_draft};
 use fallback::{
     MAX_TYPE3_GLYPHS, Type3Glyph, fallback_face, needs_type3, no_fallback_font, no_glyph_for, same_base_font, same_font, source_encodes,

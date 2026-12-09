@@ -459,13 +459,50 @@ fn a_file_changed_since_it_was_indexed_is_not_read() {
 }
 
 #[test]
-fn discovery_lists_each_openly_licensed_face_of_a_collection() {
+fn discovery_lists_every_face_a_users_font_permits_and_open_only_the_openly_licensed() {
+    use pdfcraft_fonts::embedding::FontPolicy;
     let dir = tmp("discover-ttc");
     std::fs::write(dir.join("pair.ttc"), ttc(&[INTER, INTER_MEDIUM])).unwrap();
     std::fs::write(dir.join("unlicensed.ttc"), ttc(&[&Face::of("No Licence Record").bytes()])).unwrap();
-    let found = super::discover(std::slice::from_ref(&dir));
+    let sources = super::root_sources(std::slice::from_ref(&dir));
+    let found = super::discover_sources(&sources, FontPolicy::Permission, super::MAX_DISCOVERY_READ);
+    let open_only = super::discover_sources(&sources, FontPolicy::OpenOnly, super::MAX_DISCOVERY_READ);
     let _ = std::fs::remove_dir_all(&dir);
-    let faces: Vec<_> = found.iter().map(|f| (f.face.as_str(), f.index, f.collection)).collect();
-    assert_eq!(faces, [("Inter-Medium", 1, true), ("Inter-Regular", 0, true)]);
-    assert!(found.iter().all(|f| f.embedding.editable() && f.family_local == f.family));
+    let faces = |found: &[super::FontFile]| found.iter().map(|f| (f.face.clone(), f.index, f.collection)).collect::<Vec<_>>();
+    let s = |f: &str, i, c| (f.to_string(), i, c);
+    assert_eq!(faces(&found), [s("Inter-Medium", 1, true), s("Inter-Regular", 0, true), s("NoLicenceRecord-Regular", 0, true)]);
+    assert_eq!(faces(&open_only), [s("Inter-Medium", 1, true), s("Inter-Regular", 0, true)]);
+    assert!(found.iter().all(|f| f.embedding.editable()));
+}
+
+#[test]
+fn discovery_of_a_per_user_font_folder_lists_collection_faces_and_marks_those_that_may_not_be_embedded() {
+    use pdfcraft_fonts::embedding::FontPolicy;
+    let local = tmp("discover-per-user");
+    let env = super::windows::WinEnv { windir: None, local_app_data: Some(local.clone()) };
+    let user_fonts = env.font_dirs().pop().unwrap();
+    std::fs::create_dir_all(&user_fonts).unwrap();
+    let commercial = Face { fs_type: 0x0008, ..Face::of("Commercial Ming") }.bytes();
+    let restricted = Face { fs_type: 0x0002, ..Face::of("Restricted Kai") }.bytes();
+    let bitmap = Face { fs_type: 0x0200, ..Face::of("Bitmap Hei") }.bytes();
+    std::fs::write(user_fonts.join("family.ttc"), ttc(&[&commercial, &Face { weight: 700, fs_type: 0x0008, ..Face::of("Commercial Ming") }.bytes()]))
+        .unwrap();
+    std::fs::write(user_fonts.join("restricted.ttf"), &restricted).unwrap();
+    std::fs::write(user_fonts.join("bitmap.otf"), &bitmap).unwrap();
+    // A variable face can't be embedded at all: not listed.
+    let mut variable = tables(&Face::of("Variable Sans").bytes());
+    variable.push((*b"fvar", vec![0; 16]));
+    std::fs::write(user_fonts.join("variable.ttf"), sfnt(&INTER[..4], &variable, 0)).unwrap();
+    let found = super::discover_sources(&Sources { dirs: env.font_dirs(), files: Vec::new() }, FontPolicy::Permission, super::MAX_DISCOVERY_READ);
+    let _ = std::fs::remove_dir_all(&local);
+    let listed: Vec<_> = found.iter().map(|f| (f.face.as_str(), f.index, f.collection, f.embedding.level)).collect();
+    assert_eq!(
+        listed,
+        [
+            ("BitmapHei-Regular", 0, false, EmbedLevel::BitmapOnly),
+            ("CommercialMing-Bold", 1, true, EmbedLevel::Editable),
+            ("CommercialMing-Regular", 0, true, EmbedLevel::Editable),
+            ("RestrictedKai-Regular", 0, false, EmbedLevel::Restricted),
+        ]
+    );
 }

@@ -1,5 +1,7 @@
-//! Unicode embedding of an explicitly supplied, embeddable TrueType face. Font files are
-//! document inputs or the optional craft-fonts build input, never system-interface fallbacks.
+//! Unicode embedding of an explicitly supplied, embeddable TrueType face, and the policies that
+//! decide which faces a document may take: [`validate_bundled_input`] for the fonts we distribute
+//! (the optional craft-fonts build input), [`validate_user_font`] for the user's own. Never a
+//! system-interface fallback.
 
 use std::collections::HashMap;
 
@@ -10,7 +12,7 @@ use skrifa::{
     raw::TableProvider,
 };
 
-use crate::permission::embed_permission;
+use crate::permission::{EmbedPermission, embed_permission};
 use craft_pdf::fonts::wire::{
     CidMapping, FontDescriptorSpec, build_cid_encoding_cmap, build_cid_font_dict, build_font_descriptor, build_to_unicode_cmap,
     build_type0_font_dict, font_program_stream,
@@ -60,31 +62,99 @@ pub(crate) fn face_names(f: &FontRef) -> Result<(String, String), String> {
     Ok((family, postscript))
 }
 
-/// A selected external font is document input. Require its own open-licence declaration;
-/// never turn a proprietary system-interface fallback into an exported PDF font.
-pub fn validate_document_input(bytes: &[u8]) -> Result<(), String> {
+/// A font we distribute (craft-fonts, `assets/`) or, under [`FontPolicy::OpenOnly`], any font a
+/// document takes. Require its own open-licence declaration; never turn a proprietary
+/// system-interface fallback into an exported PDF font.
+pub fn validate_bundled_input(bytes: &[u8]) -> Result<(), String> {
     let (family, _) = names(bytes)?;
-    document_policy(&FontRef::new(bytes).map_err(|e| e.to_string())?, &family)
+    bundled_policy(&FontRef::new(bytes).map_err(|e| e.to_string())?, &family)
 }
 
-/// [`validate_document_input`] for face `index` of a single font or a `.ttc`/`.otc` collection:
+/// [`validate_bundled_input`] for face `index` of a single font or a `.ttc`/`.otc` collection:
 /// a single font's face 0 is checked exactly as that function checks it; a collection's face by
 /// [`validate_face`], the editable-embedding permission and the same licence policy.
-pub fn validate_document_face(bytes: &[u8], index: u32) -> Result<(), String> {
+pub fn validate_bundled_face(bytes: &[u8], index: u32) -> Result<(), String> {
     if index == 0 && FontRef::new(bytes).is_ok() {
-        return validate_document_input(bytes);
+        return validate_bundled_input(bytes);
     }
     let (family, _) = names_at(bytes, index)?;
     let font = FontRef::from_index(bytes, index).map_err(|e| e.to_string())?;
     if !crate::permission::EmbedPermission::of(&font).editable() {
         return Err("this font's embedding permissions prohibit editable outline embedding".into());
     }
-    document_policy(&font, &family)
+    bundled_policy(&font, &family)
 }
 
-/// The asset policy for document input: no excluded family, nothing Adobe-authored, and an open
-/// licence its name table declares.
-fn document_policy(f: &FontRef, family: &str) -> Result<(), String> {
+/// Which fonts on the user's computer (installed, loaded with Load font…, or imported through
+/// automation) a document may take.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FontPolicy {
+    /// What the face's own OS/2 `fsType` permits, as other PDF editors decide; the user is
+    /// responsible for holding a licence for the fonts they install.
+    #[default]
+    Permission,
+    /// Only openly licensed fonts, as for the fonts we distribute ([`validate_bundled_input`]).
+    OpenOnly,
+}
+
+impl FontPolicy {
+    /// The environment variable that chooses the policy: `open-only` for [`FontPolicy::OpenOnly`].
+    pub const ENV: &'static str = "PDFCRAFT_FONT_POLICY";
+
+    /// The policy a value of [`FontPolicy::ENV`] chooses: `open-only` (any case, surrounding
+    /// spaces ignored) for [`FontPolicy::OpenOnly`]; anything else, or nothing, for the default.
+    pub fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some(v) if v.trim().eq_ignore_ascii_case("open-only") => Self::OpenOnly,
+            _ => Self::Permission,
+        }
+    }
+
+    /// The policy this process's environment chooses.
+    pub fn current() -> Self {
+        Self::parse(std::env::var(Self::ENV).ok().as_deref())
+    }
+}
+
+/// Face `index` of a font on the user's computer (a single font or a `.ttc`/`.otc` collection),
+/// under the [`FontPolicy::current`] policy: [`validate_user_font_with`].
+pub fn validate_user_font(bytes: &[u8], index: u32) -> Result<EmbedPermission, String> {
+    validate_user_font_with(bytes, index, FontPolicy::current())
+}
+
+/// Face `index` of a font on the user's computer, checked by `policy`: the structure checks of
+/// [`validate_face`] and a family name, then the permission its OS/2 `fsType` declares. No licence
+/// record, excluded-family or authorship check, which are the policy for fonts we distribute;
+/// [`FontPolicy::OpenOnly`] adds them back ([`validate_bundled_face`]).
+///
+/// A face that may not be embedded (Restricted, Bitmap only) is not an error: it is returned
+/// with that permission, so a list can show it and the caller can refuse to embed it.
+pub fn validate_user_font_with(bytes: &[u8], index: u32, policy: FontPolicy) -> Result<EmbedPermission, String> {
+    validate_face(bytes, index)?;
+    let font = FontRef::from_index(bytes, index).map_err(|e| e.to_string())?;
+    face_names(&font)?;
+    if policy == FontPolicy::OpenOnly {
+        validate_bundled_face(bytes, index)?;
+    }
+    Ok(EmbedPermission::of(&font))
+}
+
+/// Whether face `index` declares an open licence in its name table (OFL, Apache, Ubuntu,
+/// Bitstream Vera or MIT), whoever made it: a user's font that does may still be embedded whole.
+pub fn declares_open_licence(bytes: &[u8], index: u32) -> bool {
+    FontRef::from_index(bytes, index).is_ok_and(|f| open_licence(&f))
+}
+
+/// Whether `f`'s name table declares an open licence; a scan that could not finish says no.
+fn open_licence(f: &FontRef) -> bool {
+    use skrifa::string::StringId;
+    let licences = ["SIL OPEN FONT", "SIL Open Font", "Apache License", "Ubuntu Font Licence", "Bitstream Vera", "MIT License"];
+    any_name_record(f, &[StringId::LICENSE_DESCRIPTION], |t| licences.iter().any(|l| t.contains(l))) == Some(true)
+}
+
+/// The asset policy for the fonts we distribute: no excluded family, nothing Adobe-authored, and
+/// an open licence its name table declares.
+fn bundled_policy(f: &FontRef, family: &str) -> Result<(), String> {
     use skrifa::string::StringId;
     let key = face_key(family);
     if ["sourcehan", "sourceserif", "sourcesans", "notosanscjk", "notoserifcjk"].iter().any(|n| key.starts_with(n)) {
@@ -94,8 +164,7 @@ fn document_policy(f: &FontRef, family: &str) -> Result<(), String> {
     if any_name_record(f, &[StringId::COPYRIGHT_NOTICE, StringId::MANUFACTURER], |t| t.to_ascii_lowercase().contains("adobe")) != Some(false) {
         return Err("Adobe-authored font assets are excluded by the project's asset policy".into());
     }
-    let licences = ["SIL OPEN FONT", "SIL Open Font", "Apache License", "Ubuntu Font Licence", "Bitstream Vera", "MIT License"];
-    if any_name_record(f, &[StringId::LICENSE_DESCRIPTION], |t| licences.iter().any(|l| t.contains(l))) != Some(true) {
+    if !open_licence(f) {
         return Err("select an openly licensed font whose name table declares its licence (OFL, Apache, Ubuntu, Bitstream Vera or MIT)".into());
     }
     Ok(())
@@ -438,20 +507,66 @@ mod tests {
     fn a_collection_face_passes_the_licence_policy_a_single_font_would() {
         use crate::test_fonts::{INTER, INTER_MEDIUM, ttc};
         let collection = ttc(&[INTER, INTER_MEDIUM]);
-        assert!(validate_document_input(&collection).is_err(), "a whole file is still one font");
-        assert!(validate_document_face(&collection, 0).is_ok() && validate_document_face(&collection, 1).is_ok());
-        assert!(validate_document_face(&collection, 2).is_err());
-        assert_eq!(validate_document_face(INTER, 0), validate_document_input(INTER));
+        assert!(validate_bundled_input(&collection).is_err(), "a whole file is still one font");
+        assert!(validate_bundled_face(&collection, 0).is_ok() && validate_bundled_face(&collection, 1).is_ok());
+        assert!(validate_bundled_face(&collection, 2).is_err());
+        assert_eq!(validate_bundled_face(INTER, 0), validate_bundled_input(INTER));
         let restricted = inter_with_fs_type(0x0002);
-        assert!(validate_document_face(&ttc(&[INTER, &restricted]), 1).is_err(), "the face's own fsType is read");
-        assert!(validate_document_face(&ttc(&[INTER, &restricted]), 0).is_ok());
+        assert!(validate_bundled_face(&ttc(&[INTER, &restricted]), 1).is_err(), "the face's own fsType is read");
+        assert!(validate_bundled_face(&ttc(&[INTER, &restricted]), 0).is_ok());
+    }
+
+    #[test]
+    fn a_users_font_is_judged_by_its_embedding_permission_alone() {
+        use crate::test_fonts::{INTER, INTER_MEDIUM, ttc, without_open_licence};
+        use crate::{EmbedLevel, permission::embed_permission};
+        let proprietary = without_open_licence(INTER);
+        assert!(validate_bundled_input(&proprietary).is_err(), "the distribution policy wants an open licence");
+        assert!(!declares_open_licence(&proprietary, 0) && declares_open_licence(INTER, 0));
+        assert_eq!(
+            validate_user_font_with(&proprietary, 0, FontPolicy::Permission),
+            Ok(embed_permission(FontRef::new(INTER).unwrap().os2().ok().map(|t| t.fs_type())))
+        );
+        // A face that may not be embedded is listed with its permission, not refused.
+        let level = |fs| validate_user_font_with(&without_open_licence(&inter_with_fs_type(fs)), 0, FontPolicy::Permission).map(|p| p.level);
+        assert_eq!(level(0x0002), Ok(EmbedLevel::Restricted));
+        assert_eq!(level(0x0200), Ok(EmbedLevel::BitmapOnly));
+        assert_eq!(level(0x0004), Ok(EmbedLevel::PreviewPrint));
+        // Collection faces, and past the whole-embedding limits.
+        let collection = ttc(&[&proprietary, INTER_MEDIUM]);
+        assert!(validate_user_font_with(&collection, 0, FontPolicy::Permission).is_ok());
+        assert!(validate_user_font_with(&collection, 1, FontPolicy::Permission).is_ok());
+        assert!(validate_user_font_with(&collection, 2, FontPolicy::Permission).is_err());
+        let mut large = proprietary.clone();
+        large.resize((16 << 20) + 1, 0);
+        assert!(validate_user_font_with(&large, 0, FontPolicy::Permission).is_ok());
+        // Structure is still checked.
+        assert!(validate_user_font_with(&crate::test_fonts::with_table(INTER, b"fvar", vec![0; 16]), 0, FontPolicy::Permission).is_err());
+        assert!(validate_user_font_with(&INTER[..1000], 0, FontPolicy::Permission).is_err());
+    }
+
+    #[test]
+    fn the_open_only_policy_applies_the_distribution_policy_to_a_users_font() {
+        use crate::test_fonts::{INTER, INTER_MEDIUM, ttc, without_open_licence};
+        let proprietary = without_open_licence(INTER);
+        assert!(validate_user_font_with(&proprietary, 0, FontPolicy::OpenOnly).is_err());
+        assert!(validate_user_font_with(&ttc(&[INTER, &proprietary]), 1, FontPolicy::OpenOnly).is_err());
+        assert!(validate_user_font_with(&ttc(&[INTER, INTER_MEDIUM]), 1, FontPolicy::OpenOnly).is_ok());
+        assert!(validate_user_font_with(INTER, 0, FontPolicy::OpenOnly).is_ok());
+        assert!(validate_user_font_with(&inter_with_fs_type(0x0002), 0, FontPolicy::OpenOnly).is_err(), "it may not be embedded");
+        assert_eq!(FontPolicy::parse(Some(" Open-Only ")), FontPolicy::OpenOnly);
+        for other in [None, Some(""), Some("open"), Some("permission")] {
+            assert_eq!(FontPolicy::parse(other), FontPolicy::Permission, "{other:?}");
+        }
     }
 
     /// Every reader of a face, on one possibly hostile input: none may panic.
     fn read_everything(bytes: &[u8], index: u32) -> bool {
         let valid = validate_face(bytes, index).is_ok();
         let _ = names_at(bytes, index);
-        let _ = validate_document_face(bytes, index);
+        let _ = validate_bundled_face(bytes, index);
+        let _ = validate_user_font_with(bytes, index, FontPolicy::Permission);
+        let _ = validate_user_font_with(bytes, index, FontPolicy::OpenOnly);
         if let Ok(font) = FontRef::from_index(bytes, index) {
             let _ = crate::FaceSummary::read(&font);
         }
@@ -555,7 +670,7 @@ mod tests {
     fn licence_policy_reads_name_records_one_at_a_time() {
         use skrifa::string::StringId;
         let bytes = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
-        assert!(validate_document_input(bytes).is_ok(), "an OFL font passes");
+        assert!(validate_bundled_input(bytes).is_ok(), "an OFL font passes");
         let face = FontRef::new(bytes).unwrap();
         assert_eq!(any_name_record(&face, &[StringId::LICENSE_DESCRIPTION], |t| t.contains("SIL Open Font")), Some(true));
         assert_eq!(any_name_record(&face, &[StringId::LICENSE_DESCRIPTION], |_| false), Some(false));

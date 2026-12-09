@@ -1063,6 +1063,44 @@ fn explicit_font_and_disjoint_ranges_save_reopen_through_tools() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Inter with its open-licence declaration made unrecognisable (it declares it once, as
+/// `SIL Open Font` in UTF-16) and its OS/2 `fsType` set to `fs_type`: a commercial font as the
+/// licence policy sees it.
+fn commercial_inter(fs_type: u16) -> Vec<u8> {
+    let mut bytes = include_bytes!("../../../../assets/fonts/Inter-Regular.ttf").to_vec();
+    let needle: Vec<u8> = "SIL Open Font".encode_utf16().flat_map(u16::to_be_bytes).collect();
+    let at = bytes.windows(needle.len()).position(|w| w == needle).unwrap();
+    bytes[at + 1] = b'X';
+    let count = usize::from(u16::from_be_bytes([bytes[4], bytes[5]]));
+    let os2 = (0..count).map(|i| 12 + 16 * i).find(|&r| &bytes[r..r + 4] == b"OS/2").unwrap();
+    let os2 = u32::from_be_bytes(bytes[os2 + 8..os2 + 12].try_into().unwrap()) as usize;
+    bytes[os2 + 8..os2 + 10].copy_from_slice(&fs_type.to_be_bytes());
+    bytes
+}
+
+#[test]
+fn fonts_without_an_open_licence_are_listed_by_their_permission_and_their_import_says_why_it_is_refused() {
+    let dir = workdir("user-fonts");
+    std::fs::write(dir.join("commercial.ttf"), commercial_inter(0x0008)).unwrap();
+    std::fs::write(dir.join("restricted.otf"), commercial_inter(0x0002)).unwrap();
+    let mut a = auto(&dir);
+    let found = ok(&mut a, "text_font_files", json!({}));
+    let mut listed: Vec<_> = found["fonts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["path"].as_str().unwrap().rsplit(['/', '\\']).next().unwrap().to_string(), f["embedding"].as_str().unwrap().to_string()))
+        .collect();
+    listed.sort();
+    assert_eq!(listed, [("commercial.ttf".to_string(), "editable".to_string()), ("restricted.otf".into(), "restricted".into())]);
+    let id = ok(&mut a, "doc_open", json!({"path":"a.pdf"}))["doc"].as_u64().unwrap();
+    let refused = |a: &mut Automation, path: &str| a.call("text_font_import", &json!({"doc":id,"page":1,"path":path})).unwrap_err().to_string();
+    assert!(refused(&mut a, "commercial.ttf").contains("isn't openly licensed"), "{}", refused(&mut a, "commercial.ttf"));
+    assert!(refused(&mut a, "restricted.otf").contains("doesn't allow embedding"), "{}", refused(&mut a, "restricted.otf"));
+    assert!(ok(&mut a, "text_fonts", json!({"doc":id,"page":1}))["fonts"].as_array().unwrap().iter().all(|f| f["full_face"] == false));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn added_arabic_text_keeps_copy_search_and_editor_order_after_retyping_and_reopen() {
     if pdfcraft_fonts::document_arabic_font().is_none() {

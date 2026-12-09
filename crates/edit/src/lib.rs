@@ -34,6 +34,9 @@ pub enum EditError {
     Invalid(String),
     #[error("{0}")]
     Cos(#[from] pdfcraft_cos::CosError),
+    /// A font the user chose that this version can't embed, and why.
+    #[error("{0}")]
+    Font(text::FontRefusal),
 }
 
 pub type Rgb = [f64; 3];

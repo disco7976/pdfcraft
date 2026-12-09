@@ -82,10 +82,87 @@ pub fn text_editor_fonts(doc: &Document, page: usize) -> Result<Vec<TextEditorFo
     Ok(result)
 }
 
+/// Why [`register_text_font`] did not embed a font the user chose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontRefusal {
+    /// The face's OS/2 `fsType` forbids embedding its outlines (Restricted, or Bitmap only).
+    EmbeddingNotAllowed,
+    /// The face may only be embedded whole (`fsType` no subsetting), which only an openly
+    /// licensed standalone font of at most 16 MiB is.
+    NoSubsetting,
+    /// The face may be embedded, but only as a subset, which isn't supported yet.
+    SubsetOnly(SubsetOnly),
+}
+
+/// What keeps a font that may be embedded from being embedded whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubsetOnly {
+    /// A face of a `.ttc`/`.otc` collection.
+    Collection,
+    /// A file over 16 MiB.
+    TooLarge,
+    /// A font whose name table declares no open licence.
+    NotOpenlyLicensed,
+    /// A face whose `fsType` allows embedding for preview and print only.
+    PreviewPrint,
+}
+
+impl std::fmt::Display for FontRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::EmbeddingNotAllowed => "this font's licence doesn't allow embedding it in a PDF",
+            Self::NoSubsetting => "this font's licence allows embedding it only whole, which only openly licensed fonts are",
+            Self::SubsetOnly(SubsetOnly::Collection) => "embedding a face of a font collection (.ttc/.otc) isn't supported yet",
+            Self::SubsetOnly(SubsetOnly::TooLarge) => "embedding a font larger than 16 MiB isn't supported yet",
+            Self::SubsetOnly(SubsetOnly::NotOpenlyLicensed) => "embedding a font that isn't openly licensed isn't supported yet",
+            Self::SubsetOnly(SubsetOnly::PreviewPrint) => "embedding a font licensed for preview and print only isn't supported yet",
+        })
+    }
+}
+
+/// The largest font embedded whole.
+const MAX_WHOLE_FONT: usize = 16 << 20;
+
+/// Whether a font the user chose (its first face, under the [`pdfcraft_fonts::embedding::FontPolicy`]
+/// of the environment) can be embedded whole: `Err` with an [`EditError::Font`] when the policy
+/// allows it but not whole, [`EditError::Invalid`] when the policy refuses it.
+pub fn whole_font_check(bytes: &[u8]) -> Result<(), EditError> {
+    use pdfcraft_fonts::embedding;
+    let permission = embedding::validate_user_font(bytes, 0).map_err(EditError::Invalid)?;
+    if !permission.embeddable() {
+        return Err(EditError::Font(FontRefusal::EmbeddingNotAllowed));
+    }
+    let collection = bytes.starts_with(b"ttcf");
+    let open = embedding::declares_open_licence(bytes, 0);
+    if permission.no_subsetting && (collection || bytes.len() > MAX_WHOLE_FONT || !open) {
+        return Err(EditError::Font(FontRefusal::NoSubsetting));
+    }
+    let subset_only = if collection {
+        Some(SubsetOnly::Collection)
+    } else if bytes.len() > MAX_WHOLE_FONT {
+        Some(SubsetOnly::TooLarge)
+    } else if !open {
+        Some(SubsetOnly::NotOpenlyLicensed)
+    } else if !permission.editable() {
+        Some(SubsetOnly::PreviewPrint)
+    } else {
+        None
+    };
+    match subset_only {
+        Some(why) => Err(EditError::Font(FontRefusal::SubsetOnly(why))),
+        None => embedding::validate(bytes).map_err(EditError::Invalid),
+    }
+}
+
 /// Load an explicit full face into this page's resources. Nothing on the page is replaced;
 /// the new resource can complete matching source subsets or be chosen in a text style.
+///
+/// The font is the user's: [`pdfcraft_fonts::embedding::validate_user_font`] decides by its own
+/// embedding permission. Only an openly licensed standalone font of at most 16 MiB is embedded
+/// whole here; any other font the policy allows is refused with an [`EditError::Font`] that says
+/// why ([`whole_font_check`]).
 pub fn register_text_font(doc: &mut Document, page: usize, bytes: &[u8]) -> Result<String, EditError> {
-    pdfcraft_fonts::embedding::validate_document_input(bytes).map_err(EditError::Invalid)?;
+    whole_font_check(bytes)?;
     let (_, postscript) = pdfcraft_fonts::embedding::names(bytes).map_err(EditError::Invalid)?;
     let p = page_dict(doc, page)?;
     let mut resources = p.dict.get(b"Resources").and_then(|o| doc.dict(o)).unwrap_or_default();

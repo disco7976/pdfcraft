@@ -73,6 +73,16 @@ pub enum EditError {
     Invalid(String),
 }
 
+impl EditError {
+    /// Why a font the user chose was not embedded, when that is why this edit was refused.
+    pub fn font_refusal(&self) -> Option<pdfcraft_edit::text::FontRefusal> {
+        match self {
+            EditError::Edit(pdfcraft_edit::EditError::Font(refusal)) => Some(*refusal),
+            _ => None,
+        }
+    }
+}
+
 impl From<pdfcraft_sign::SignError> for EditError {
     fn from(e: pdfcraft_sign::SignError) -> Self {
         EditError::Sign(e.to_string())

@@ -11034,6 +11034,59 @@ fn a_new_character_comes_from_the_source_fonts_own_embedded_program() {
     }
 }
 
+/// Inter with its OS/2 `fsType` set to `fs_type`, and, unless `open`, its open-licence
+/// declaration made unrecognisable.
+fn inter_as(fs_type: u16, open: bool) -> Vec<u8> {
+    let mut bytes = include_bytes!("../../../assets/fonts/Inter-Regular.ttf").to_vec();
+    let be32 = |b: &[u8], at: usize| u32::from_be_bytes(b[at..at + 4].try_into().unwrap()) as usize;
+    let count = usize::from(u16::from_be_bytes([bytes[4], bytes[5]]));
+    let os2 = (0..count).map(|i| 12 + 16 * i).find(|&r| &bytes[r..r + 4] == b"OS/2").map(|r| be32(&bytes, r + 8)).unwrap();
+    bytes[os2 + 8..os2 + 10].copy_from_slice(&fs_type.to_be_bytes());
+    if !open {
+        let needle: Vec<u8> = "SIL Open Font".encode_utf16().flat_map(u16::to_be_bytes).collect();
+        let at = bytes.windows(needle.len()).position(|w| w == needle).unwrap();
+        bytes[at + 1] = b'X';
+    }
+    bytes
+}
+
+#[test]
+fn a_users_font_is_embedded_whole_only_when_openly_licensed_and_otherwise_refused_saying_why() {
+    use text::{FontRefusal, SubsetOnly};
+    let register = |bytes: &[u8]| {
+        let mut doc = text_page("BT /F1 12 Tf 72 700 Td (Stable text) Tj ET");
+        let before = doc.object_numbers().len();
+        let result = text::register_text_font(&mut doc, 0, bytes);
+        if result.is_err() {
+            assert_eq!(doc.object_numbers().len(), before, "a refused font adds nothing");
+        }
+        result
+    };
+    assert!(register(&inter_as(0, true)).unwrap().starts_with("PCFull"));
+    assert!(register(&inter_as(0x0108, true)).is_ok(), "no subsetting: an open font is embedded whole anyway");
+    assert_eq!(register(&inter_as(0, false)), Err(EditError::Font(FontRefusal::SubsetOnly(SubsetOnly::NotOpenlyLicensed))));
+    assert_eq!(register(&inter_as(0x0004, true)), Err(EditError::Font(FontRefusal::SubsetOnly(SubsetOnly::PreviewPrint))));
+    assert_eq!(register(&inter_as(0x0100, false)), Err(EditError::Font(FontRefusal::NoSubsetting)));
+    for refused in [0x0002, 0x0200] {
+        assert_eq!(register(&inter_as(refused, true)), Err(EditError::Font(FontRefusal::EmbeddingNotAllowed)), "{refused:#06x}");
+    }
+    let mut large = inter_as(0, true);
+    large.resize((16 << 20) + 1, 0);
+    assert_eq!(register(&large), Err(EditError::Font(FontRefusal::SubsetOnly(SubsetOnly::TooLarge))));
+    // A collection of one face.
+    let inter = inter_as(0, true);
+    let be32 = |b: &[u8], at: usize| u32::from_be_bytes(b[at..at + 4].try_into().unwrap()) as usize;
+    let tables: Vec<([u8; 4], &[u8])> = (0..usize::from(u16::from_be_bytes([inter[4], inter[5]])))
+        .map(|i| 12 + 16 * i)
+        .map(|r| (inter[r..r + 4].try_into().unwrap(), &inter[be32(&inter, r + 8)..be32(&inter, r + 8) + be32(&inter, r + 12)]))
+        .collect();
+    let mut collection = b"ttcf\0\x01\0\0\0\0\0\x01".to_vec();
+    collection.extend_from_slice(&16u32.to_be_bytes());
+    collection.extend(pdfcraft_fonts::write_sfnt(inter[..4].try_into().unwrap(), &tables, 16).unwrap());
+    assert_eq!(register(&collection), Err(EditError::Font(FontRefusal::SubsetOnly(SubsetOnly::Collection))));
+    assert!(matches!(register(b"not a font"), Err(EditError::Invalid(_))));
+}
+
 #[test]
 fn a_shaped_run_is_one_text_object_with_each_glyph_where_shaping_put_it() {
     let inter = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
