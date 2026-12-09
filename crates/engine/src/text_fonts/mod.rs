@@ -10,11 +10,15 @@ use std::path::{Path, PathBuf};
 use pdfcraft_fonts::embedding::FontPolicy;
 
 pub mod cache;
+pub mod faces;
 pub mod index;
 pub mod resolver;
 pub mod windows;
 
-pub use index::{FaceRecord, FontIndex, IoCounts, IoStats, Sources};
+#[cfg(not(target_arch = "wasm32"))]
+pub use faces::system_resolver;
+pub use faces::{TextFaces, system_fonts_allowed, whole_font_refusal};
+pub use index::{FaceRecord, FontIndex, IoCounts, IoStats, Sources, io_on_this_thread};
 pub use resolver::SystemResolver;
 
 #[derive(Clone, Debug)]

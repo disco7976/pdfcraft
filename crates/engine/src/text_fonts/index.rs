@@ -73,13 +73,26 @@ impl IoStats {
     }
 
     pub(crate) fn read(&self, bytes: u64) {
+        THREAD_IO.with(|c| c.set(c.get().saturating_add(1)));
         self.reads.fetch_add(1, Ordering::Relaxed);
         self.bytes.fetch_add(bytes, Ordering::Relaxed);
     }
 
     pub(crate) fn metadata(&self) {
+        THREAD_IO.with(|c| c.set(c.get().saturating_add(1)));
         self.metadata.fetch_add(1, Ordering::Relaxed);
     }
+}
+
+thread_local! {
+    /// Installed-font reads and metadata lookups made on this thread, whatever [`IoStats`] counted
+    /// them: what a test checks a path never does.
+    static THREAD_IO: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The installed-font reads and metadata lookups this thread has made.
+pub fn io_on_this_thread() -> u64 {
+    THREAD_IO.with(std::cell::Cell::get)
 }
 
 /// A face's kind, from its table directory and OS/2 table.

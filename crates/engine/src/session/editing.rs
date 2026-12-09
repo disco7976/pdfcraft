@@ -167,6 +167,7 @@ impl Session {
         let highlight = self.field_highlight;
         let xfa_time_scale = self.xfa_time_scale.unwrap_or(1);
         let xfa_answers = self.xfa_answers.take().unwrap_or_default();
+        let faces: Arc<dyn pdfcraft_fonts::FaceResolver> = self.text_faces.clone();
         let doc = self.doc_mut(id)?;
         // A script of an XFA click run on a worker ran away: the form's scripts go off, whether
         // or not the click was kept.
@@ -192,6 +193,7 @@ impl Session {
         cx.pages = doc.info.pages.len();
         cx.highlight = highlight;
         cx.today = today;
+        cx.faces = faces;
         let reason = doc.read_only_reason.clone().unwrap_or_default();
         let signed = doc.is_signed();
         let editor = doc.editor.as_mut().ok_or(EditError::ReadOnly(reason))?;
@@ -393,6 +395,8 @@ impl Session {
             return Err(EditError::SignedRewrite(edit.label().to_string()));
         }
         let mut notices = edit_notices(&edit, &editor.cos, &next);
+        // Text drawn with another face than the one chosen: said, not silent.
+        notices.extend(cx.substitutions.iter().cloned().map(EditNotice::Substituted));
         // Places applied redactions left that still hold the removed text, and what became of
         // the PDF/A or PDF/UA identification in the XMP they removed: said, not silent.
         notices.extend(cx.redaction_elsewhere.filter(|e| e.total() > 0 || e.unsearched).map(EditNotice::RedactionElsewhere));

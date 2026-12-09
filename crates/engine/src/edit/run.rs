@@ -169,6 +169,7 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
         | Edit::EditTextBlock { .. }
         | Edit::PrepareText { .. }
         | Edit::RegisterTextFont { .. }
+        | Edit::RegisterTextFace { .. }
         | Edit::EditPageImage { .. }
         | Edit::Flatten { .. }
         | Edit::FlattenFillSign => {
@@ -300,6 +301,10 @@ pub(crate) struct EditCtx {
     /// What [`Edit::PrepareText`] prepared, repaired and left grouped, for
     /// [`Session::prepare_text`](crate::Session::prepare_text).
     pub(crate) prepared: Option<pdfcraft_edit::text::forms::Preparation>,
+    /// The faces added text is drawn with ([`Session::text_faces`](crate::Session::text_faces)).
+    pub(crate) faces: Arc<dyn pdfcraft_fonts::FaceResolver>,
+    /// What the edit's added text drew with another face than the one chosen.
+    pub(crate) substitutions: Vec<pdfcraft_fonts::GlyphSubstitution>,
 }
 
 impl EditCtx {
@@ -355,6 +360,8 @@ impl EditCtx {
             redaction_elsewhere: None,
             redaction_identification: pdfcraft_redact::Identification::default(),
             prepared: None,
+            faces: Arc::new(pdfcraft_fonts::BundledOnly),
+            substitutions: Vec::new(),
         }
     }
 
@@ -970,6 +977,10 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         Edit::RegisterTextFont { page, bytes } => {
             pdfcraft_edit::text::register_text_font(doc, *page, bytes)?;
         }
+        Edit::RegisterTextFace { page, key } => {
+            let face = cx.faces.by_key(key).ok_or_else(|| EditError::Invalid("that font is not loaded; choose it again".into()))?;
+            pdfcraft_edit::text::register_text_face(doc, *page, &face, key)?;
+        }
         Edit::MarkDecorative { figure } => {
             let r = pdfcraft_cos::ObjRef::new(*figure, doc.generation(*figure));
             a11y::mark_decorative(doc, r).map_err(|e| EditError::Accessibility(e.to_string()))?;
@@ -1012,7 +1023,8 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
             }
         }
         Edit::AddText { page, text } => {
-            pdfcraft_edit::add_content(doc, *page, &AddedContent::Text(text.clone()))?;
+            let (_, substituted) = pdfcraft_edit::add_content_with(doc, *page, &AddedContent::Text(text.clone()), &*cx.faces)?;
+            cx.substitutions.extend(substituted);
         }
         Edit::AddImage { page, rect, name, bytes } => {
             let (image, natural) = embed_image(doc, name, bytes)?;
@@ -1028,7 +1040,9 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
             };
             pdfcraft_edit::add_content(doc, *page, &AddedContent::Image(pdfcraft_edit::AddedImage::new(rect, image)))?;
         }
-        Edit::UpdateContent { page, index, content } => pdfcraft_edit::update_content(doc, *page, *index, content)?,
+        Edit::UpdateContent { page, index, content } => {
+            cx.substitutions.extend(pdfcraft_edit::update_content_with(doc, *page, *index, content, &*cx.faces)?);
+        }
         Edit::DeleteContent { page, index } => pdfcraft_edit::delete_content(doc, *page, *index)?,
         Edit::ReplaceImage { page, index, name, bytes } => {
             let item = pdfcraft_edit::list_added(doc).into_iter().filter(|a| a.page == *page).nth(*index);
@@ -1058,7 +1072,8 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
                     AddedContent::Image(pdfcraft_edit::AddedImage { image, ..img.clone() })
                 }
             };
-            pdfcraft_edit::add_content(doc, *page, &content)?;
+            let (_, substituted) = pdfcraft_edit::add_content_with(doc, *page, &content, &*cx.faces)?;
+            cx.substitutions.extend(substituted);
         }
         Edit::ApplyRedactions { pages } => {
             let model = pdfcraft_model::pages(doc);

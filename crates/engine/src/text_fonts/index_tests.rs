@@ -80,8 +80,10 @@ fn name_table(family: &str, style: &str, postscript: &str, zh_family: Option<&st
     out
 }
 
-/// Inter renamed, with its OS/2 weight, fsType and code page range 1 replaced.
+/// Inter (or `base`, a font derived from it) renamed, with its OS/2 weight, fsType and code page
+/// range 1 replaced.
 struct Face<'a> {
+    base: &'a [u8],
     family: &'a str,
     zh: Option<&'a str>,
     weight: u16,
@@ -91,19 +93,19 @@ struct Face<'a> {
 
 impl Face<'_> {
     fn of(family: &str) -> Face<'_> {
-        Face { family, zh: None, weight: 400, fs_type: 0, big5: true }
+        Face { base: INTER, family, zh: None, weight: 400, fs_type: 0, big5: true }
     }
 
     fn bytes(&self) -> Vec<u8> {
         let ps: String = self.family.chars().filter(|c| !c.is_whitespace()).collect();
         let style = if self.weight >= 700 { "Bold" } else { "Regular" };
-        let mut t: Vec<_> = tables(INTER).into_iter().filter(|(t, _)| t != b"name").collect();
+        let mut t: Vec<_> = tables(self.base).into_iter().filter(|(t, _)| t != b"name").collect();
         t.push((*b"name", name_table(self.family, style, &format!("{ps}-{style}"), self.zh, 0)));
         let os2 = &mut t.iter_mut().find(|(t, _)| t == b"OS/2").unwrap().1;
         os2[4..6].copy_from_slice(&self.weight.to_be_bytes());
         os2[8..10].copy_from_slice(&self.fs_type.to_be_bytes());
         os2[78..82].copy_from_slice(&(if self.big5 { 1u32 << 20 } else { 1 }).to_be_bytes());
-        sfnt(&INTER[..4], &t, 0)
+        sfnt(&self.base[..4], &t, 0)
     }
 }
 
@@ -505,4 +507,67 @@ fn discovery_of_a_per_user_font_folder_lists_collection_faces_and_marks_those_th
             ("RestrictedKai-Regular", 0, false, EmbedLevel::Restricted),
         ]
     );
+}
+
+#[test]
+fn chinese_after_a_latin_face_of_a_per_user_collection_is_drawn_from_an_installed_face_and_saved() {
+    use crate::{Edit, EditNotice, Session};
+    let dir = tmp("chain-session");
+    let han = pdfcraft_fonts::testing::inter_as_han(INTER).unwrap();
+    let latin = Face { big5: false, ..Face::of("Latin Only") }.bytes();
+    let jhenghei = Face { base: &han, zh: Some("微軟正黑體"), ..Face::of("Microsoft JhengHei") }.bytes();
+    let collection = ttc(&[&latin, &jhenghei]);
+    std::fs::write(dir.join("user.ttc"), &collection).unwrap();
+    let stats = Arc::new(IoStats::default());
+    let index = Arc::new(FontIndex::build(&dirs(&dir), None, &stats));
+    let resolver = SystemResolver::new(index, stats);
+    assert_eq!(resolver.prepare(&want(CjkClass::Sans, false)).len(), 1, "the collection's second face is planned");
+
+    let mut s = Session::new();
+    s.set_fallback_faces(Arc::new(resolver));
+    let blank = s.create_blank(300.0, 200.0, 1).unwrap();
+    let id = s.open("blank.pdf", None, blank.clone(), None).unwrap();
+    let key = s.load_text_face(Arc::from(collection), 0, pdfcraft_fonts::FaceOrigin::Installed).unwrap();
+    s.apply(id, Edit::RegisterTextFace { page: 0, key: key.clone() }).unwrap();
+    let resource = s.get(id).unwrap().text_face_resource(0, &key).unwrap();
+    let text = pdfcraft_edit::AddedText {
+        rect: [20.0, 120.0, 280.0, 180.0],
+        text: "Note 中文".into(),
+        size: 18.0,
+        font_resource: Some(resource),
+        ..Default::default()
+    };
+    s.apply(id, Edit::AddText { page: 0, text }).unwrap();
+    let used: Vec<String> = s
+        .get(id)
+        .unwrap()
+        .edit_notices
+        .iter()
+        .filter_map(|n| match n {
+            EditNotice::Substituted(g) => Some(format!("{}:{}", g.used, g.chars)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(used, ["微軟正黑體:中文"]);
+
+    let saved = s.save_bytes(id).unwrap();
+    let doc = pdfcraft_cos::Document::open(saved.clone()).unwrap();
+    let page = pdfcraft_model::pages(&doc)[0].dict.clone();
+    let res = doc.resolve(page.get(b"Resources").unwrap());
+    let fonts = doc.resolve(res.as_dict().unwrap().get(b"Font").unwrap()).as_dict().unwrap().clone();
+    let fallbacks = fonts
+        .iter()
+        .filter_map(|(_, f)| doc.resolve(f).as_dict().cloned())
+        .filter(|f| pdfcraft_fonts::subset::read_fallback(&doc, f).is_some())
+        .count();
+    assert_eq!(fallbacks, 1, "one font says it stands in for the chosen one");
+    let re = s.open("saved.pdf", None, saved, None).unwrap();
+    let shown: String = s.get(re).unwrap().text_lines(0).iter().map(|l| l.text.clone()).collect();
+    assert!(shown.contains("Note 中文"), "{shown:?}");
+    let render = |bytes: Arc<Vec<u8>>| {
+        let mut r = pdfcraft_render::PageRenderer::new(bytes, Default::default());
+        r.render(pdfcraft_render::RenderRequest { page: 0, scale: 1.0, ..Default::default() }).rgba.to_vec()
+    };
+    assert_ne!(render(s.get(re).unwrap().display.clone()), render(blank), "the reopened page has ink");
+    let _ = std::fs::remove_dir_all(&dir);
 }

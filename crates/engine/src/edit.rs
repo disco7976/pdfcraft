@@ -563,6 +563,13 @@ pub enum Edit {
         page: usize,
         bytes: Arc<Vec<u8>>,
     },
+    /// Put a face the user chose ([`Session::load_text_face`](crate::Session::load_text_face))
+    /// on `page` as a font text can be set in, embedding none of it yet: added text set in it is
+    /// drawn with subsets of it, and what it may not give with the fallbacks.
+    RegisterTextFace {
+        page: usize,
+        key: pdfcraft_fonts::FaceKey,
+    },
     /// Order tabs manually: move a field one place earlier or later on its page.
     MoveInTabOrder {
         name: String,

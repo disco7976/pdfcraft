@@ -125,6 +125,13 @@ impl Document {
         self.editor.as_ref().and_then(|e| pdfcraft_edit::text::text_editor_fonts(&e.cos, page).ok()).unwrap_or_default()
     }
 
+    /// The resource that names the face of `key` on `page`, put there by
+    /// [`Edit::RegisterTextFace`](crate::Edit::RegisterTextFace): what added text chosen in that
+    /// face sets as its font.
+    pub fn text_face_resource(&self, page: usize, key: &pdfcraft_fonts::FaceKey) -> Option<String> {
+        self.editor.as_ref().and_then(|e| pdfcraft_edit::text::text_face_resource(&e.cos, page, key))
+    }
+
     /// Preparing the background never changes working bytes, dirty state or undo history.
     pub fn text_edit_preview(&self, page: usize, block: usize) -> Result<TextEditPreview, String> {
         guard(|| {

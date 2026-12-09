@@ -1,0 +1,151 @@
+//! Added text in a chosen face, with Chinese the face lacks drawn by fallback subsets, through the
+//! session: register, add, notices, save, reopen and render.
+use pdfcraft_cos::{Dict, Document};
+use pdfcraft_edit::AddedText;
+use pdfcraft_engine::{Edit, EditNotice, Session};
+use pdfcraft_fonts::testing::{INTER, inter_as_han, with_fs_type};
+use pdfcraft_fonts::{ChainRequest, FaceBytes, FaceData, FaceKey, FaceOrigin, FaceResolver, SubstReason};
+use pdfcraft_render::{PageRenderer, RenderRequest};
+use std::sync::Arc;
+
+/// Fallbacks offered as if installed: the stand-in Han face only.
+struct Installed(Vec<Arc<FaceData>>);
+
+impl FaceResolver for Installed {
+    fn candidates(&self, _: &ChainRequest) -> Vec<Arc<FaceData>> {
+        self.0.clone()
+    }
+    fn by_key(&self, key: &FaceKey) -> Option<Arc<FaceData>> {
+        self.0.iter().find(|f| *f.postscript == *key.postscript && f.index == key.index).cloned()
+    }
+}
+
+fn han() -> Arc<FaceData> {
+    let mut face = FaceData::read(FaceBytes::Shared(inter_as_han(INTER).unwrap().into()), 0, FaceOrigin::Installed).unwrap();
+    face.postscript = "TestHan-Regular".into();
+    face.family = "TestHan".into();
+    Arc::new(face)
+}
+
+fn pixels(bytes: Arc<Vec<u8>>) -> Vec<u8> {
+    let mut renderer = PageRenderer::new(bytes, Default::default());
+    let p = renderer.render(RenderRequest { page: 0, scale: 1.0, ..Default::default() });
+    assert!(p.error.is_none(), "{:?}", p.error);
+    p.rgba.to_vec()
+}
+
+/// A session with the Han fallback offered and a blank page open.
+fn session() -> (Session, pdfcraft_engine::DocId) {
+    let mut s = Session::new();
+    s.set_fallback_faces(Arc::new(Installed(vec![han()])));
+    let blank = s.create_blank(300.0, 200.0, 1).unwrap();
+    let id = s.open("blank.pdf", None, blank, None).unwrap();
+    (s, id)
+}
+
+/// Load `font` as the user's choice, register it on page 0 and add `text` in it; the notices.
+fn add_in(s: &mut Session, id: pdfcraft_engine::DocId, font: Vec<u8>, text: &str) -> Vec<EditNotice> {
+    let key = s.load_text_face(Arc::from(font), 0, FaceOrigin::UserFile).unwrap();
+    s.apply(id, Edit::RegisterTextFace { page: 0, key: key.clone() }).unwrap();
+    let resource = s.get(id).unwrap().text_face_resource(0, &key).expect("the face is on the page");
+    let t = AddedText { rect: [20.0, 120.0, 280.0, 180.0], text: text.into(), size: 18.0, font_resource: Some(resource), ..Default::default() };
+    s.apply(id, Edit::AddText { page: 0, text: t }).unwrap();
+    s.get(id).unwrap().edit_notices.clone()
+}
+
+/// Every font on the reopened page 0, by resource name.
+fn page_fonts(bytes: Arc<Vec<u8>>) -> (Document, Vec<(String, Dict)>) {
+    let doc = Document::open(bytes).unwrap();
+    let page = pdfcraft_model::pages(&doc)[0].dict.clone();
+    let res = doc.resolve(page.get(b"Resources").unwrap());
+    let fonts = doc.resolve(res.as_dict().unwrap().get(b"Font").unwrap()).as_dict().unwrap().clone();
+    let list = fonts.iter().map(|(k, v)| (String::from_utf8_lossy(k).into_owned(), doc.resolve(v).as_dict().unwrap().clone())).collect();
+    (doc, list)
+}
+
+fn substitutions(notices: &[EditNotice]) -> Vec<&pdfcraft_fonts::GlyphSubstitution> {
+    notices
+        .iter()
+        .filter_map(|n| match n {
+            EditNotice::Substituted(s) => Some(s),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn chinese_after_a_latin_only_face_is_drawn_from_a_fallback_and_survives_save_and_reopen() {
+    let (mut s, id) = session();
+    let blank = pixels(s.get(id).unwrap().display.clone());
+    let notices = add_in(&mut s, id, INTER.to_vec(), "ABC中文");
+    let subs = substitutions(&notices);
+    assert_eq!(subs.len(), 1, "{notices:?}");
+    assert_eq!((subs[0].used.as_str(), subs[0].chars.as_str(), subs[0].why), ("TestHan", "中文", SubstReason::MissingGlyph));
+    assert!(notices.iter().any(|n| n.to_string().contains("中文")), "the notice names the characters");
+    let saved = s.save_bytes(id).unwrap();
+    let (doc, fonts) = page_fonts(saved.clone());
+    let fallback = fonts.iter().find(|(k, _)| k.starts_with("PCFb")).map(|(_, f)| f).expect("a fallback font");
+    assert_eq!(pdfcraft_fonts::subset::read_fallback(&doc, fallback).map(|(_, why)| why), Some(SubstReason::MissingGlyph));
+    assert!(pdfcraft_fonts::pdf::embedded_sfnt(&doc, fallback).is_some(), "the fallback's glyphs are embedded");
+    let re = s.open("saved.pdf", None, saved, None).unwrap();
+    let shown = pixels(s.get(re).unwrap().display.clone());
+    assert_ne!(shown, blank, "the reopened text is drawn");
+    assert_eq!(shown, pixels(s.get(id).unwrap().display.clone()), "and as it was before saving");
+    let text: String = s.get(re).unwrap().text_lines(0).iter().map(|l| l.text.clone()).collect();
+    assert!(text.contains("ABC中文"), "the text reads back as typed: {text:?}");
+}
+
+#[test]
+fn a_face_whose_licence_forbids_embedding_is_never_in_the_saved_file() {
+    let (mut s, id) = session();
+    let restricted = with_fs_type(INTER, 0x0002).unwrap();
+    let notices = add_in(&mut s, id, restricted, "Hello");
+    let subs = substitutions(&notices);
+    assert!(!subs.is_empty() && subs.iter().all(|s| s.why == SubstReason::EmbeddingRestricted), "{notices:?}");
+    let (doc, fonts) = page_fonts(s.save_bytes(id).unwrap());
+    let programs: Vec<FaceData> = fonts
+        .iter()
+        .filter_map(|(_, f)| pdfcraft_fonts::pdf::embedded_sfnt(&doc, f))
+        .map(|b| FaceData::read(FaceBytes::Shared(b.into()), 0, FaceOrigin::DocumentSubset).unwrap())
+        .collect();
+    assert!(!programs.is_empty(), "the text is drawn with a fallback");
+    assert!(programs.iter().all(FaceData::embeddable), "no embedded program is the restricted face");
+}
+
+#[test]
+fn a_preview_and_print_face_is_subset_and_no_substitution_is_said() {
+    let (mut s, id) = session();
+    let notices = add_in(&mut s, id, with_fs_type(INTER, 0x0004).unwrap(), "Hello");
+    assert!(substitutions(&notices).is_empty(), "{notices:?}");
+    let (doc, fonts) = page_fonts(s.save_bytes(id).unwrap());
+    let embedded: Vec<&Dict> = fonts
+        .iter()
+        .filter(|(k, _)| k.starts_with("PCSub"))
+        .map(|(_, f)| f)
+        .filter(|f| pdfcraft_fonts::pdf::embedded_sfnt(&doc, f).is_some())
+        .collect();
+    assert_eq!(embedded.len(), 1, "the chosen face is embedded once");
+    let program = pdfcraft_fonts::pdf::embedded_sfnt(&doc, embedded[0]).unwrap();
+    assert!(program.len() * 10 < INTER.len(), "as a subset: {} bytes", program.len());
+}
+
+#[test]
+fn a_face_that_is_not_loaded_is_refused_by_name() {
+    let (mut s, id) = session();
+    let mut key = s.load_text_face(Arc::from(INTER), 0, FaceOrigin::UserFile).unwrap();
+    key.postscript = "Missing-Regular".into();
+    key.digest = [7; 16];
+    assert!(s.apply(id, Edit::RegisterTextFace { page: 0, key }).is_err());
+}
+
+#[test]
+fn the_bundled_faces_answer_without_reading_any_file() {
+    let mut s = Session::new();
+    let blank = s.create_blank(300.0, 200.0, 1).unwrap();
+    let id = s.open("blank.pdf", None, blank, None).unwrap();
+    let before = pdfcraft_engine::text_fonts::io_on_this_thread();
+    let t = AddedText { rect: [20.0, 120.0, 280.0, 180.0], text: "Note 中文".into(), size: 18.0, ..Default::default() };
+    // Whether or not a bundled CJK face draws it, no installed font is looked at.
+    let _ = s.apply(id, Edit::AddText { page: 0, text: t });
+    assert_eq!(pdfcraft_engine::text_fonts::io_on_this_thread(), before);
+}

@@ -104,6 +104,9 @@ pub enum EditNotice {
     /// said the file conforms to PDF/A or PDF/UA: each claim was written back in a packet of its
     /// own, or lost (see [`RedactionIdentification`](crate::RedactionIdentification)).
     RedactionIdentification(pdfcraft_redact::Identification),
+    /// Added text drew these characters with another face than the font chosen for it: the
+    /// chosen font lacks them, its licence forbids embedding it, or it isn't on this computer.
+    Substituted(pdfcraft_fonts::GlyphSubstitution),
 }
 
 /// The standards whose identification `id` has as `claim`: "PDF/A", "PDF/UA" or both, joined.
@@ -125,6 +128,18 @@ impl std::fmt::Display for EditNotice {
                 )
             }
             EditNotice::RedactionElsewhere(e) => elsewhere_text(e, f),
+            EditNotice::Substituted(s) => {
+                use pdfcraft_fonts::SubstReason;
+                let why = match s.why {
+                    SubstReason::MissingGlyph => "it has no glyph for them",
+                    SubstReason::EmbeddingRestricted | SubstReason::BitmapOnly => "its licence doesn't allow embedding it in a PDF",
+                    SubstReason::NoSubsetting => "its licence allows embedding it only whole",
+                    SubstReason::VariableFont => "it is a variable font",
+                    SubstReason::TooLarge => "its file is too large",
+                    SubstReason::FontUnavailable => "it isn't installed on this computer",
+                };
+                write!(f, "\"{}\" was drawn with \"{}\" instead of \"{}\": {why}", s.chars, s.used, s.wanted)
+            }
             EditNotice::RedactionIdentification(id) => {
                 use pdfcraft_redact::Claim;
                 write!(f, "the document's XMP metadata held the redacted text and was removed")?;

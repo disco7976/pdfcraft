@@ -60,4 +60,29 @@ pub struct Session {
     /// The answers the next XFA event takes for its message boxes, set by the caller running it
     /// (`js_run`'s answers, an app's button click) and taken by that event's edit.
     pub(crate) xfa_answers: Option<crate::xfa::XfaAnswers>,
+    /// The faces added text is drawn with: the ones the user chose, and the fallbacks (the
+    /// bundled faces only unless the app offers the installed ones, [`Session::set_fallback_faces`]).
+    pub(crate) text_faces: Arc<crate::text_fonts::TextFaces>,
+}
+
+impl Session {
+    /// The faces added text is drawn with, for checking what a draft can show
+    /// ([`pdfcraft_edit::first_undrawable_with`]).
+    pub fn text_faces(&self) -> Arc<crate::text_fonts::TextFaces> {
+        self.text_faces.clone()
+    }
+
+    /// Read face `index` of `bytes`, a font on the user's computer, so that an
+    /// [`Edit::RegisterTextFace`](crate::Edit::RegisterTextFace) can put it on a page: checked by
+    /// the environment's font policy. A face whose licence forbids embedding is taken too (text
+    /// chosen in it is drawn with the fallbacks). Returns its key.
+    pub fn load_text_face(&self, bytes: Arc<[u8]>, index: u32, origin: pdfcraft_fonts::FaceOrigin) -> Result<pdfcraft_fonts::FaceKey, EditError> {
+        self.text_faces.load(bytes, index, origin).map_err(EditError::Invalid)
+    }
+
+    /// Offer fallbacks for added text from `fallback` from now on (the installed fonts, say).
+    /// Automation and the browser keep the bundled faces only.
+    pub fn set_fallback_faces(&self, fallback: Arc<dyn pdfcraft_fonts::FaceResolver>) {
+        self.text_faces.set_fallback(fallback);
+    }
 }
