@@ -18089,3 +18089,170 @@ fn census_retains_images_drawn_by_tiling_patterns_with_indirect_types() {
     set_image_content(&mut doc, 0, &[b"q 200 0 0 100 100 100 cm /Im0 Do Q /Pattern cs /P scn 0 0 10 10 re f"]);
     assert!(payload_after_delete(&mut doc, PRIVATE), "an indirect pattern type still draws its image");
 }
+
+/// Faces a test offers the fallback chain: every one, for any request.
+struct TestFaces(Vec<Arc<pdfcraft_fonts::FaceData>>);
+
+impl pdfcraft_fonts::FaceResolver for TestFaces {
+    fn candidates(&self, _: &pdfcraft_fonts::ChainRequest) -> Vec<Arc<pdfcraft_fonts::FaceData>> {
+        self.0.clone()
+    }
+    fn by_key(&self, key: &pdfcraft_fonts::FaceKey) -> Option<Arc<pdfcraft_fonts::FaceData>> {
+        self.0.iter().find(|f| *f.postscript == *key.postscript && f.index == key.index).cloned()
+    }
+}
+
+/// A face read from `bytes`, renamed `postscript` so a test can tell it from the bundled Inter.
+fn test_face(bytes: Vec<u8>, postscript: &str) -> Arc<pdfcraft_fonts::FaceData> {
+    let mut face = pdfcraft_fonts::FaceData::read(pdfcraft_fonts::FaceBytes::Shared(bytes.into()), 0, pdfcraft_fonts::FaceOrigin::Installed).unwrap();
+    face.postscript = postscript.into();
+    face.family = postscript.into();
+    Arc::new(face)
+}
+
+/// The stand-in Han face as an installed fallback.
+fn han_face() -> Arc<pdfcraft_fonts::FaceData> {
+    test_face(pdfcraft_fonts::testing::inter_as_han(pdfcraft_fonts::testing::INTER).unwrap(), "TestHan-Regular")
+}
+
+/// The page's fonts, by resource name.
+fn page_fonts_of(doc: &Document, page: usize) -> Vec<(String, Dict)> {
+    let p = &pdfcraft_model::pages(doc)[page];
+    let res = doc.resolve(p.dict.get(b"Resources").unwrap());
+    let fonts = doc.resolve(res.as_dict().unwrap().get(b"Font").unwrap()).as_dict().unwrap().clone();
+    fonts.iter().map(|(k, v)| (String::from_utf8_lossy(k).into_owned(), doc.resolve(v).as_dict().unwrap().clone())).collect()
+}
+
+/// An item in the face `chosen` (registered on page 0) with `text`, faces offered by `faces`.
+fn add_in_face(doc: &mut Document, chosen: &Arc<pdfcraft_fonts::FaceData>, text: &str, faces: &TestFaces) -> Vec<pdfcraft_fonts::GlyphSubstitution> {
+    let key = pdfcraft_fonts::FaceKey::of(chosen);
+    let resource = text::register_text_face(doc, 0, chosen, &key).unwrap();
+    assert_eq!(text::text_face_resource(doc, 0, &key).as_deref(), Some(resource.as_str()));
+    let t = AddedText { rect: [72.0, 600.0, 400.0, 700.0], text: text.into(), size: 14.0, font_resource: Some(resource), ..AddedText::default() };
+    add_content_with(doc, 0, &Content::Text(t), faces).unwrap().1
+}
+
+#[test]
+fn chinese_after_a_latin_face_is_drawn_with_a_fallback_subset_and_reads_back() {
+    let mut doc = fixture();
+    let latin = test_face(pdfcraft_fonts::testing::INTER.to_vec(), "TestLatin-Regular");
+    let faces = TestFaces(vec![latin.clone(), han_face()]);
+    let text = "ABC中文，123";
+    let subs = add_in_face(&mut doc, &latin, text, &faces);
+    assert_eq!(subs.len(), 1, "{subs:?}");
+    assert_eq!((subs[0].wanted.as_str(), subs[0].used.as_str(), subs[0].chars.as_str()), ("TestLatin-Regular", "TestHan-Regular", "中文，123"));
+    assert_eq!(subs[0].why, pdfcraft_fonts::SubstReason::MissingGlyph);
+    let doc = reopen(&doc);
+    let item = added_stream(&doc, 0).unwrap();
+    assert!(item.contains("/PCSub") && item.contains("/PCFb") && item.contains("ActualText"), "{item}");
+    let fonts = page_fonts_of(&doc, 0);
+    let fallback = fonts.iter().find(|(k, _)| k.starts_with("PCFb")).map(|(_, f)| f).expect("a fallback font");
+    assert_eq!(pdfcraft_fonts::subset::read_fallback(&doc, fallback), Some(("TestLatin-Regular".into(), pdfcraft_fonts::SubstReason::MissingGlyph)));
+    assert!(font_has_font_file(&doc, fallback), "the fallback's glyphs are embedded");
+    // Copy and search read the text as typed.
+    let lines: Vec<String> = text::text_lines(&doc, 0).unwrap().into_iter().map(|l| l.text).filter(|l| l != "Hi").collect();
+    assert_eq!(lines, [text]);
+    // The page renders ink where the Chinese is.
+    let Content::Text(t) = &list_added(&doc)[0].content else { panic!() };
+    assert!(t.rect[2] > t.rect[0]);
+}
+
+#[test]
+fn a_restricted_face_is_never_embedded_and_a_preview_face_is_subset() {
+    let restricted = test_face(pdfcraft_fonts::testing::with_fs_type(pdfcraft_fonts::testing::INTER, 0x0002).unwrap(), "TestRestricted");
+    let mut doc = fixture();
+    let subs = add_in_face(&mut doc, &restricted, "Hello 中", &TestFaces(vec![restricted.clone(), han_face()]));
+    assert!(subs.iter().all(|s| s.why == pdfcraft_fonts::SubstReason::EmbeddingRestricted) && subs.len() == 2, "{subs:?}");
+    assert!(subs.iter().any(|s| s.used == "Inter" && s.chars == "Helo"), "Latin comes from the bundled Inter, each letter once: {subs:?}");
+    let doc = reopen(&doc);
+    for (name, font) in page_fonts_of(&doc, 0) {
+        let base = String::from_utf8_lossy(font.name(b"BaseFont").unwrap_or_default()).into_owned();
+        assert!(!(base.contains("TestRestricted") && font_has_font_file(&doc, &font)), "/{name} {base} embeds the restricted face");
+    }
+    assert_eq!(text::text_lines(&doc, 0).unwrap().into_iter().map(|l| l.text).filter(|l| l != "Hi").collect::<Vec<_>>(), ["Hello 中"]);
+
+    let preview = test_face(pdfcraft_fonts::testing::with_fs_type(pdfcraft_fonts::testing::INTER, 0x0004).unwrap(), "TestPreview");
+    let mut doc = fixture();
+    let subs = add_in_face(&mut doc, &preview, "Hello", &TestFaces(vec![preview.clone()]));
+    assert!(subs.is_empty(), "{subs:?}");
+    let doc = reopen(&doc);
+    let embedded = page_fonts_of(&doc, 0).into_iter().find(|(k, f)| k.starts_with("PCSub") && font_has_font_file(&doc, f)).expect("a subset");
+    assert!(String::from_utf8_lossy(embedded.1.name(b"BaseFont").unwrap()).ends_with("+TestPreview"));
+}
+
+#[test]
+fn a_face_missing_on_this_computer_draws_new_text_with_the_fallbacks() {
+    let mut doc = fixture();
+    let latin = test_face(pdfcraft_fonts::testing::INTER.to_vec(), "TestGone-Regular");
+    let key = pdfcraft_fonts::FaceKey::of(&latin);
+    let resource = text::register_text_face(&mut doc, 0, &latin, &key).unwrap();
+    let t = AddedText { rect: [72.0, 600.0, 400.0, 700.0], text: "Hi 中".into(), font_resource: Some(resource), ..AddedText::default() };
+    let (_, subs) = add_content_with(&mut doc, 0, &Content::Text(t.clone()), &TestFaces(vec![han_face()])).unwrap();
+    assert!(subs.iter().all(|s| s.why == pdfcraft_fonts::SubstReason::FontUnavailable) && !subs.is_empty(), "{subs:?}");
+    // With nothing that draws the Chinese, the item is refused and nothing is written.
+    let before = list_added(&doc).len();
+    let err = add_content_with(&mut doc, 0, &Content::Text(t), &TestFaces(vec![])).unwrap_err();
+    assert!(err.to_string().contains("U+4E2D"), "{err}");
+    assert_eq!(list_added(&doc).len(), before);
+}
+
+#[test]
+fn standard_text_with_chinese_asks_the_chain_and_fallback_subsets_go_with_their_item() {
+    let mut doc = fixture();
+    let t = AddedText { rect: [72.0, 600.0, 400.0, 700.0], text: "Price 中文".into(), ..AddedText::default() };
+    assert_eq!(first_undrawable(&t), Some('中'), "the bundled faces of this build draw no Han");
+    let faces = TestFaces(vec![han_face()]);
+    assert_eq!(first_undrawable_with(&t, &faces), None);
+    let (_, subs) = add_content_with(&mut doc, 0, &Content::Text(t.clone()), &faces).unwrap();
+    assert!(subs.is_empty(), "a standard font is not reported: {subs:?}");
+    let (_, _) = add_content_with(&mut doc, 0, &Content::Text(AddedText { rect: [72.0, 400.0, 400.0, 500.0], ..t }), &faces).unwrap();
+    let fallbacks = |doc: &Document| page_fonts_of(doc, 0).into_iter().filter(|(k, _)| k.starts_with("PCFb")).count();
+    assert_eq!(fallbacks(&doc), 1, "an identical subset is shared");
+    delete_content(&mut doc, 0, 0).unwrap();
+    assert_eq!(fallbacks(&doc), 1, "the other item still shows text with it");
+    delete_content(&mut doc, 0, 0).unwrap();
+    assert_eq!(fallbacks(&doc), 0, "it goes with the last item that shows text with it");
+}
+
+/// Page 0 of `doc` rendered, as RGBA.
+fn rendered(doc: &Document) -> Vec<u8> {
+    let bytes = write_incremental(doc, &SaveOptions::default()).unwrap();
+    let mut renderer = pdfcraft_render::PageRenderer::new(Arc::new(bytes), pdfcraft_render::RenderConfig::default());
+    renderer
+        .render(pdfcraft_render::RenderRequest { page: 0, kind: pdfcraft_render::RequestKind::Pixels, scale: 1.0, ..Default::default() })
+        .rgba
+        .to_vec()
+}
+
+#[test]
+fn fallback_glyphs_render_as_themselves_not_as_notdef() {
+    let latin = test_face(pdfcraft_fonts::testing::INTER.to_vec(), "TestLatin-Regular");
+    let faces = TestFaces(vec![han_face()]);
+    let blank = rendered(&fixture());
+    let draw = |text: &str| {
+        let mut doc = fixture();
+        add_in_face(&mut doc, &latin, text, &faces);
+        rendered(&reopen(&doc))
+    };
+    let (zhong, wen) = (draw("中"), draw("文"));
+    assert_ne!(zhong, blank, "the Chinese is drawn");
+    // The stand-in face draws them as different letters; `.notdef` would draw both as one box.
+    assert_ne!(zhong, wen, "two characters render as two glyphs");
+}
+
+#[test]
+fn a_cjk_fallback_run_is_raised_by_the_placement_the_editor_shares() {
+    let latin = test_face(pdfcraft_fonts::testing::INTER.to_vec(), "TestLatin-Regular");
+    let han = han_face();
+    let mut doc = fixture();
+    add_in_face(&mut doc, &latin, "A中", &TestFaces(vec![han.clone()]));
+    let expected = pdfcraft_fonts::Placement::fallback(&latin.metrics, false, &han.metrics);
+    let item = added_stream(&doc, 0).unwrap();
+    let rise: Vec<f64> = item.split(" Ts").filter_map(|before| before.rsplit(' ').next()?.parse().ok()).collect();
+    if expected.rise(14.0).abs() < 0.001 {
+        assert!(rise.iter().all(|r| *r == 0.0), "{item}");
+    } else {
+        assert!((rise[0] - expected.rise(14.0)).abs() < 0.001, "{rise:?} {expected:?}: {item}");
+        assert_eq!(rise.last(), Some(&0.0), "the rise is reset: {item}");
+    }
+}

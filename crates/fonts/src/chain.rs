@@ -55,7 +55,7 @@ pub struct Chain {
 }
 
 /// Which face of a [`Chain`] draws a segment.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum FaceSlot {
     Primary,
     /// The fallback at this position in [`Chain::fallbacks`].
@@ -204,7 +204,7 @@ impl Chain {
     }
 
     /// Why text not drawn with the chosen font isn't; `None` without a chosen font.
-    fn reason(&self) -> Option<SubstReason> {
+    pub fn reason(&self) -> Option<SubstReason> {
         match self.primary.as_ref()? {
             Primary::Face(f) => Some(source_refusal(f).unwrap_or(SubstReason::MissingGlyph)),
             Primary::Embedded(_) => Some(SubstReason::MissingGlyph),
@@ -236,6 +236,11 @@ impl Chain {
             FaceSlot::None => None,
         }
     }
+}
+
+/// The grapheme clusters of `text`, each with its byte offset: the units [`segment`] never splits.
+pub fn clusters(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    text.grapheme_indices(true)
 }
 
 /// `text` split into runs, each drawn by one face of `chain` (spec §2.4):

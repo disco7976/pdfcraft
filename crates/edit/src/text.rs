@@ -50,7 +50,8 @@ pub use blocks::{
 };
 use blocks::{kept_words, paragraph_separator, row_break};
 pub use editor::{
-    FontRefusal, SubsetOnly, TextEditLayout, TextEditorFont, register_text_font, text_edit_layout, text_editor_fonts, whole_font_check,
+    FontRefusal, SubsetOnly, TextEditLayout, TextEditorFont, register_text_face, register_text_font, text_edit_layout, text_editor_fonts,
+    text_face_resource, whole_font_check,
 };
 use editor::{builtin_thai_choice, layout_draft};
 use fallback::{

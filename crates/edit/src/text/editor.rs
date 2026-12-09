@@ -173,6 +173,37 @@ pub fn register_text_font(doc: &mut Document, page: usize, bytes: &[u8]) -> Resu
     Ok(name)
 }
 
+/// Put `face` (named by `key`) on page `page` as a font a text can choose, without embedding any of
+/// it yet: a placeholder resource (`PCSub<n>`, [`pdfcraft_fonts::subset::placeholder`]). Added text
+/// set in it is drawn with subsets of the face written for each item, and what the face may not
+/// give (its licence forbids embedding, or it lacks a character) comes from the fallback chain. A
+/// face already on the page keeps its resource.
+pub fn register_text_face(
+    doc: &mut Document,
+    page: usize,
+    face: &pdfcraft_fonts::FaceData,
+    key: &pdfcraft_fonts::FaceKey,
+) -> Result<String, EditError> {
+    let p = page_dict(doc, page)?;
+    let mut resources = p.dict.get(b"Resources").and_then(|o| doc.dict(o)).unwrap_or_default();
+    let mut fonts = resources.get(b"Font").and_then(|o| doc.dict(o)).unwrap_or_default();
+    let name = pdfcraft_fonts::subset::placeholder(doc, &mut fonts, face, key).map_err(EditError::Invalid)?;
+    resources.set(b"Font".to_vec(), Object::Dict(fonts));
+    doc.update_dict(p.obj, |d| d.set(b"Resources".to_vec(), Object::Dict(resources)))?;
+    Ok(name)
+}
+
+/// The placeholder resource of the face `key` names on page `page` ([`register_text_face`]).
+pub fn text_face_resource(doc: &Document, page: usize, key: &pdfcraft_fonts::FaceKey) -> Option<String> {
+    let p = page_dict(doc, page).ok()?;
+    let resources = p.dict.get(b"Resources").and_then(|o| doc.dict(o)).unwrap_or_default();
+    let fonts = resources.get(b"Font").and_then(|o| doc.dict(o)).unwrap_or_default();
+    fonts.iter().take(4096).find_map(|(name, f)| {
+        let d = doc.dict(f)?;
+        (pdfcraft_fonts::subset::read_face_key(doc, &d).as_ref() == Some(key)).then(|| String::from_utf8_lossy(name).into_owned())
+    })
+}
+
 /// Read-only draft bounds, measured with the same PDF rewrite used by Apply/Save.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextEditLayout {

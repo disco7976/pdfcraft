@@ -1,7 +1,8 @@
 use super::draw::{draw, params};
-use super::layout::{first_undrawable, is_thai, nums, shaped_arabic, thai_error};
+use super::layout::{first_undrawable_with, is_thai, nums, shaped_arabic, thai_error};
 use super::types::{Added, AddedImage, AddedText, CHAR_SPACING_LIMIT, Family, Ink, MarkerScan, TAG};
 use super::{Content, Dict, Document, EditError, GlyphError, MarkKind, ObjRef, Object, Stream, align_from, check, contents, page_list, place_tagged};
+use pdfcraft_fonts::{BundledOnly, FaceResolver, GlyphSubstitution};
 
 /// A text item's gray or CMYK ink. Items written before inks, and an ink out of range or not
 /// made only of numbers (a `/Gray` name, a `/CMYK` entry that isn't a number), have none: the
@@ -159,7 +160,7 @@ pub fn scan_markers(doc: &Document) -> MarkerScan {
 }
 
 /// Validates that `c` has finite positions, sensible dimensions, and encodable text.
-fn validate(c: &Content) -> Result<(), EditError> {
+fn validate(c: &Content, faces: &dyn FaceResolver) -> Result<(), EditError> {
     let r = c.rect();
     if !r.iter().all(|v| v.is_finite()) {
         return Err(EditError::Invalid("invalid position".into()));
@@ -196,7 +197,7 @@ fn validate(c: &Content) -> Result<(), EditError> {
                             .find(|c| !(shaped_arabic(*c) || is_thai(*c) && pdfcraft_fonts::thai_has(*c) || pdfcraft_fonts::win_ansi_encodable(*c)))
                     })
                 } else {
-                    first_undrawable(t)
+                    first_undrawable_with(t, faces)
                 };
                 if let Some(c) = undrawable {
                     return Err(crate::undrawable(c));
@@ -213,8 +214,14 @@ fn validate(c: &Content) -> Result<(), EditError> {
 }
 
 /// Write an item's stream (new, or replacing `obj`) and make its resources available to the page.
-fn write(doc: &mut Document, page: usize, c: &Content, obj: Option<ObjRef>) -> Result<ObjRef, EditError> {
-    validate(c)?;
+fn write(
+    doc: &mut Document,
+    page: usize,
+    c: &Content,
+    obj: Option<ObjRef>,
+    faces: &dyn FaceResolver,
+) -> Result<(ObjRef, Vec<GlyphSubstitution>), EditError> {
+    validate(c, faces)?;
     let all = page_list(doc);
     check(&[page], all.len())?;
     let p = &all[page];
@@ -224,10 +231,11 @@ fn write(doc: &mut Document, page: usize, c: &Content, obj: Option<ObjRef>) -> R
     // without the Arabic fonts of the version it replaces.
     let mut pres = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     if let Some(r) = obj {
-        drop_fonts(doc, &mut pres, &own_fonts(doc, r));
+        let own = only_own_fonts(doc, p, r, own_fonts(doc, r));
+        drop_fonts(doc, &mut pres, &own);
     }
     let taken = pres.get(b"Font").map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned()).unwrap_or_default();
-    let drawn = draw(doc, c, view, &taken, obj.is_some())?;
+    let drawn = draw(doc, c, view, &taken, obj.is_some(), faces, page)?;
     if obj.is_none() {
         crate::check_on_top(doc, p)?;
     }
@@ -251,10 +259,11 @@ fn write(doc: &mut Document, page: usize, c: &Content, obj: Option<ObjRef>) -> R
     }
     sd.set(b"PCAdded".to_vec(), Object::Dict(added));
     let stream = Stream::flate(sd, &drawn.stream);
+    let substitutions = drawn.substitutions;
     match obj {
         Some(r) => {
             doc.set(r, Object::Stream(stream));
-            Ok(r)
+            Ok((r, substitutions))
         }
         None => {
             // place_tagged appends a new stream; recover its reference.
@@ -263,7 +272,7 @@ fn write(doc: &mut Document, page: usize, c: &Content, obj: Option<ObjRef>) -> R
             let p = page_list(doc).swap_remove(page);
             let r = contents(doc, &p)?.last().and_then(Object::as_ref).ok_or_else(|| EditError::Invalid("could not add the content".into()))?;
             doc.set(r, Object::Stream(stream));
-            Ok(r)
+            Ok((r, substitutions))
         }
     }
 }
@@ -273,10 +282,23 @@ pub fn list_added(doc: &Document) -> Vec<Added> {
     scan_markers(doc).added
 }
 
-/// Add an item to a page (0-based). Returns its index among the page's added items.
+/// Add an item to a page (0-based). Returns its index among the page's added items. Fallbacks
+/// come from the bundled faces only ([`add_content_with`]).
 pub fn add_content(doc: &mut Document, page: usize, c: &Content) -> Result<usize, EditError> {
-    write(doc, page, c, None)?;
-    Ok(list_added(doc).iter().filter(|a| a.page == page).count() - 1)
+    add_content_with(doc, page, c, &BundledOnly).map(|(index, _)| index)
+}
+
+/// [`add_content`], text its font can't draw on its own drawn with the faces `faces` offers.
+/// Returns the item's index among the page's added items and what was drawn with another face
+/// than the one chosen.
+pub fn add_content_with(
+    doc: &mut Document,
+    page: usize,
+    c: &Content,
+    faces: &dyn FaceResolver,
+) -> Result<(usize, Vec<GlyphSubstitution>), EditError> {
+    let (_, substitutions) = write(doc, page, c, None, faces)?;
+    Ok((list_added(doc).iter().filter(|a| a.page == page).count() - 1, substitutions))
 }
 
 fn find(doc: &Document, page: usize, index: usize) -> Result<Added, EditError> {
@@ -287,14 +309,26 @@ fn find(doc: &Document, page: usize, index: usize) -> Result<Added, EditError> {
         .ok_or_else(|| EditError::Invalid(format!("page {} has no added item {}", page + 1, index + 1)))
 }
 
-/// Replace item `index` of `page` (moved, resized, retyped or reformatted).
+/// Replace item `index` of `page` (moved, resized, retyped or reformatted). Fallbacks come from
+/// the bundled faces only ([`update_content_with`]).
 pub fn update_content(doc: &mut Document, page: usize, index: usize, c: &Content) -> Result<(), EditError> {
+    update_content_with(doc, page, index, c, &BundledOnly).map(|_| ())
+}
+
+/// [`update_content`] with the faces `faces` offers; returns what was drawn with another face
+/// than the one chosen.
+pub fn update_content_with(
+    doc: &mut Document,
+    page: usize,
+    index: usize,
+    c: &Content,
+    faces: &dyn FaceResolver,
+) -> Result<Vec<GlyphSubstitution>, EditError> {
     let a = find(doc, page, index)?;
     if std::mem::discriminant(&a.content) != std::mem::discriminant(c) {
         return Err(EditError::Invalid("an item can't change between text and image".into()));
     }
-    write(doc, page, c, Some(a.obj))?;
-    Ok(())
+    write(doc, page, c, Some(a.obj), faces).map(|(_, s)| s)
 }
 
 /// Remove item `index` of `page`.
@@ -302,7 +336,7 @@ pub fn delete_content(doc: &mut Document, page: usize, index: usize) -> Result<(
     let a = find(doc, page, index)?;
     let p = page_list(doc).swap_remove(page);
     let list: Vec<Object> = contents(doc, &p)?.into_iter().filter(|o| o.as_ref() != Some(a.obj)).collect();
-    let fonts = own_fonts(doc, a.obj);
+    let fonts = only_own_fonts(doc, &p, a.obj, own_fonts(doc, a.obj));
     // Only the page's own resources carry an item's fonts (`write` gives the page a copy).
     let res = match p.dict.get(b"Resources") {
         Some(Object::Dict(d)) if !fonts.is_empty() => Some(d.clone()),
@@ -336,8 +370,10 @@ pub fn isolate_content(doc: &mut Document, page: usize, index: usize) -> Result<
     Ok(())
 }
 
-/// The Type 3 fonts an Arabic item's stream shows text with. Each item has its own (`draw_shaped`
-/// names them so), so they go when the item is replaced or deleted.
+/// The fonts an item's stream shows text with that were written for items: the Type 3 fonts of
+/// Arabic, Hebrew and Thai (`PCAr`, each item its own) and the subsets of the fallback chain
+/// (`PCSub`, `PCFb`, which an identical item may share). They go when the item is replaced or
+/// deleted, unless another item on the page still shows text with them ([`only_own_fonts`]).
 fn own_fonts(doc: &Document, obj: ObjRef) -> Vec<Vec<u8>> {
     let Object::Stream(s) = &*doc.get(obj) else { return Vec::new() };
     // The stream is one this writer put there, so its decode is bounded by the stream itself: the
@@ -347,8 +383,27 @@ fn own_fonts(doc: &Document, obj: ObjRef) -> Vec<Vec<u8>> {
     let Ok(data) = s.decoded_within(limit) else { return Vec::new() };
     // Each name once: a stream that repeats a name is not copied out once per use.
     let names: std::collections::BTreeSet<&[u8]> =
-        data.split(u8::is_ascii_whitespace).filter_map(|w| w.strip_prefix(b"/")).filter(|w| w.starts_with(b"PCAr")).collect();
+        data.split(u8::is_ascii_whitespace).filter_map(|w| w.strip_prefix(b"/")).filter(|w| OWN_PREFIXES.iter().any(|p| w.starts_with(p))).collect();
     names.into_iter().map(<[u8]>::to_vec).collect()
+}
+
+/// The resource name prefixes of fonts written for items.
+const OWN_PREFIXES: [&[u8]; 3] = [b"PCAr", b"PCSub", b"PCFb"];
+
+/// `names` less those another added item on `page` (than `obj`) still shows text with.
+fn only_own_fonts(doc: &Document, page: &pdfcraft_model::Page, obj: ObjRef, mut names: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+    if names.is_empty() {
+        return names;
+    }
+    for_each_content_entry(doc, page, |entry| {
+        let Some(other) = Object::as_ref(entry).filter(|r| *r != obj) else { return };
+        let tagged = matches!(&*doc.get(other), Object::Stream(s) if s.dict.name(b"PCMark") == Some(TAG.as_bytes()));
+        if tagged && !names.is_empty() {
+            let theirs = own_fonts(doc, other);
+            names.retain(|n| !theirs.contains(n));
+        }
+    });
+    names
 }
 
 fn drop_fonts(doc: &Document, res: &mut Dict, names: &[Vec<u8>]) {

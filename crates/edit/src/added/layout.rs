@@ -189,11 +189,16 @@ pub(super) fn is_hebrew(c: char) -> bool {
     matches!(u32::from(c), 0x0591..=0x05F4 | 0xFB1D..=0xFB4F)
 }
 
+/// A control character WinAnsi doesn't encode, other than the line break: drawn as `?`.
+fn control(c: char) -> bool {
+    !pdfcraft_fonts::win_ansi_encodable(c) && (0..=0x1f).contains(&u32::from(c)) && c != '\n'
+}
+
 /// Whether `c` is drawn by neither the standard font (WinAnsi) nor the bundled Inter face:
 /// the character the Add-text path can't show. `\n` splits lines; other control characters
 /// (a lone `\r`, `\t`'s non-tab siblings) are drawn as `?` and don't count as face coverage.
 fn undrawable_char(c: char) -> bool {
-    if !pdfcraft_fonts::win_ansi_encodable(c) && (0..=0x1f).contains(&u32::from(c)) && c != '\n' {
+    if control(c) {
         return true;
     }
     !pdfcraft_fonts::win_ansi_encodable(c)
@@ -205,6 +210,12 @@ fn undrawable_char(c: char) -> bool {
 /// or Hebrew (#128) face, or Arabic or Hebrew that the face can't draw (or that has no face to
 /// draw it). Page-content tools refuse such text; the Add-text editor keeps it open.
 pub fn first_undrawable(t: &AddedText) -> Option<char> {
+    first_undrawable_with(t, &pdfcraft_fonts::BundledOnly)
+}
+
+/// [`first_undrawable`], asking the fallback chain with the faces `faces` offers: text outside
+/// WinAnsi is drawn with Inter or those faces, and only what none of them draws is refused.
+pub fn first_undrawable_with(t: &AddedText, faces: &dyn pdfcraft_fonts::FaceResolver) -> Option<char> {
     if t.font_resource.is_some() {
         return None;
     }
@@ -213,7 +224,7 @@ pub fn first_undrawable(t: &AddedText) -> Option<char> {
             return Some(c);
         }
         let rest = AddedText { text: t.text.chars().filter(|c| !is_thai(*c)).collect(), ..t.clone() };
-        return first_undrawable(&rest);
+        return first_undrawable_with(&rest, faces);
     }
     // Arabic or Hebrew that nothing can draw: there's no face, or the face lacks it.
     if let Some(c) =
@@ -222,10 +233,14 @@ pub fn first_undrawable(t: &AddedText) -> Option<char> {
         return Some(c);
     }
     if !shaped_by_a_face(t) {
-        // Drawn line by line in the item's standard font or the bundled Inter face (`\n` splits
-        // lines). Without the face that is also how `draw` redraws an existing item, so it's
-        // checked that way.
-        return t.text.split('\n').find_map(|line| line.chars().find(|c| undrawable_char(*c)));
+        // Drawn line by line in the item's standard font, or through the fallback chain (`\n`
+        // splits lines). Without the face that is also how `draw` redraws an existing item, so
+        // it's checked that way. Control characters are drawn as `?`.
+        if let Some(c) = t.text.chars().find(|c| control(*c)) {
+            return Some(c);
+        }
+        let chain = super::chained::chain_for(t, &super::chained::Chosen::Standard { resource: String::new() }, faces);
+        return super::chained::first_undrawn(&t.text.replace('\r', ""), &chain);
     }
     // What `shaped_layout` leaves to the standard font or the bundled Inter face, exactly as
     // `draw_shaped` splits it.

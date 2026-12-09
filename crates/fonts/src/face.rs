@@ -124,6 +124,11 @@ impl FaceData {
         self.permission.embeddable()
     }
 
+    /// The Han region the face's OS/2 code pages declare.
+    pub fn han_region(&self) -> Option<crate::class::HanRegion> {
+        FontRef::from_index(self.bytes.as_ref(), self.index).ok().and_then(|f| crate::class::face_han_region(&f))
+    }
+
     /// Whether the face draws Han characters: then it is a CJK face for [`crate::vmetrics::Placement`].
     pub fn is_cjk(&self) -> bool {
         ['一', '永', '中'].iter().any(|&c| self.coverage.has(c))

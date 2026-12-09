@@ -26,6 +26,8 @@ unicode-bidi = "0.3"
 icu_segmenter = { version = "2.3", default-features = false, features = ["compiled_data"] }
 
 [dev-dependencies]
+# Inter as a stand-in Han face for the fallback chain's tests.
+pdfcraft-fonts = { workspace = true, features = ["testing"] }
 hayro-syntax = { workspace = true }
 pdfcraft-render = { workspace = true }
 proptest = { workspace = true }

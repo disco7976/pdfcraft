@@ -98,9 +98,6 @@ pub enum SubsetRole<'a> {
     /// A face drawing what the chosen font `wanted` doesn't, for `why`: the font dictionary
     /// records both (`/PCFallbackFor`, `/PCFallbackWhy`), so a report can be rebuilt on reopening.
     Fallback { wanted: &'a str, why: SubstReason },
-    /// The chosen face's stand-in on a page before anything is drawn with it
-    /// ([`placeholder`]): `.notdef` alone, and the face's key.
-    Placeholder(&'a FaceKey),
 }
 
 /// A subset in a document: its resource name, and the CID of each source glyph it has.
@@ -130,7 +127,7 @@ fn refusal(face: &FaceData) -> Option<&'static str> {
 }
 
 /// Subset `glyphs` (source glyph ids, each with the text it stands for) of `face` into `doc`,
-/// under a new `PCSub<n>` (selected, placeholder) or `PCFb<n>` (fallback) resource in `fonts`, or
+/// under a new `PCSub<n>` (selected) or `PCFb<n>` (fallback) resource in `fonts`, or
 /// the resource of `fonts` that already is this subset. Refused for a face whose embedding
 /// permission forbids it, before the document is changed.
 pub fn embed_subset(
@@ -190,11 +187,6 @@ pub fn embed_subset(
             identity.extend_from_slice(wanted.as_bytes());
             identity.extend_from_slice(why.name().as_bytes());
         }
-        SubsetRole::Placeholder(key) => {
-            identity.extend_from_slice(b"\0placeholder");
-            identity.extend_from_slice(&key.digest);
-            identity.extend_from_slice(&key.index.to_be_bytes());
-        }
     }
     let digest = crate::digest::digest(&identity);
     let tag: String = digest.iter().take(6).map(|b| char::from(b'A' + b % 26)).collect();
@@ -202,7 +194,7 @@ pub fn embed_subset(
     let base_font = format!("{tag}+{}", if postscript.is_empty() { "Font" } else { &postscript });
     let prefix = match role {
         SubsetRole::Fallback { .. } => FALLBACK_PREFIX,
-        _ => SELECTED_PREFIX,
+        SubsetRole::Selected => SELECTED_PREFIX,
     };
     let key = crate::digest::hex(&digest);
     if let Some(resource) = same_subset(doc, fonts, prefix, &key) {
@@ -245,16 +237,17 @@ pub fn embed_subset(
             top.set(b"PCFallbackFor".to_vec(), Object::String(PdfString::text(wanted)));
             top.set(b"PCFallbackWhy".to_vec(), Object::name(why.name()));
         }
-        SubsetRole::Placeholder(key) => top.set(b"PCFace".to_vec(), Object::Dict(face_key_dict(key))),
     }
     let resource = free_name(fonts, prefix);
     fonts.set(resource.as_bytes().to_vec(), Object::Ref(doc.add(Object::Dict(top))));
     Ok(EmbeddedSubset { resource, base_font, cids })
 }
 
-/// The chosen face's stand-in on a page ([`SubsetRole::Placeholder`]): a `PCSub<n>` font of
-/// `.notdef` alone that names the face by its key (`/PCFace`), so a text can choose it before
-/// anything is drawn, and drawing finds the face again on this computer.
+/// The chosen face's stand-in on a page: a `PCSub<n>` composite font that names the face by
+/// its key (`/PCFace`) and embeds no outlines, so a text can choose the face before anything is
+/// drawn with it, drawing finds the face again on this computer, and a face whose licence forbids
+/// embedding can be chosen without any of it entering the document. Nothing is shown with it:
+/// drawing writes subsets of their own. One placeholder a face per page.
 pub fn placeholder(doc: &mut Document, fonts: &mut Dict, face: &FaceData, key: &FaceKey) -> Result<String, String> {
     if let Some(existing) = fonts.iter().find_map(|(name, f)| {
         let d = doc.dict(f)?;
@@ -263,7 +256,35 @@ pub fn placeholder(doc: &mut Document, fonts: &mut Dict, face: &FaceData, key: &
     }) {
         return Ok(existing);
     }
-    embed_subset(doc, fonts, face, &[], SubsetRole::Placeholder(key)).map(|s| s.resource)
+    let postscript: String = face.postscript.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).take(96).collect();
+    let name = if postscript.is_empty() { "Font".to_string() } else { postscript };
+    let m = FontRef::from_index(face.bytes.as_ref(), face.index).map_err(|e| e.to_string())?.metrics(Size::unscaled(), LocationRef::default());
+    let scale = 1000.0 / f64::from(m.units_per_em.max(1));
+    let mut descriptor = build_font_descriptor(&FontDescriptorSpec {
+        font_name: &name,
+        family: &face.family,
+        italic_angle: f64::from(m.italic_angle),
+        ascent: f64::from(m.ascent) * scale,
+        descent: f64::from(m.descent) * scale,
+        cap_height: f64::from(m.cap_height.unwrap_or(m.ascent)) * scale,
+        bbox: m
+            .bounds
+            .map_or([0.0, f64::from(m.descent), 1000.0, f64::from(m.ascent)], |b| [b.x_min, b.y_min, b.x_max, b.y_max].map(f64::from))
+            .map(|v| v * scale),
+        cff: false,
+        program: Object::Null,
+    });
+    descriptor.remove(b"FontFile2");
+    let descriptor = Object::Ref(doc.add(Object::Dict(descriptor)));
+    let mut cid = build_cid_font_dict(doc, &name, descriptor, true, BTreeMap::new(), Vec::new(), Vec::new());
+    cid.set(b"Subtype".to_vec(), Object::name("CIDFontType2"));
+    cid.set(b"CIDToGIDMap".to_vec(), Object::name("Identity"));
+    let descendant = Object::Ref(doc.add(Object::Dict(cid)));
+    let mut top = build_type0_font_dict(doc, &name, descendant, None, build_to_unicode_cmap(&[]).into_bytes());
+    top.set(b"PCFace".to_vec(), Object::Dict(face_key_dict(key)));
+    let resource = free_name(fonts, SELECTED_PREFIX);
+    fonts.set(resource.as_bytes().to_vec(), Object::Ref(doc.add(Object::Dict(top))));
+    Ok(resource)
 }
 
 /// `key` as a `/PCFace` dictionary.
@@ -415,6 +436,12 @@ mod tests {
         assert_eq!(placeholder(&mut doc, &mut fonts, &inter, &key).unwrap(), name, "one placeholder a face");
         let font = doc.dict(fonts.get(name.as_bytes()).unwrap()).unwrap();
         assert_eq!(read_face_key(&doc, &font), Some(key));
+        assert!(crate::pdf::embedded_sfnt(&doc, &font).is_none(), "a placeholder embeds no outlines");
+        // A face that may not be embedded can still be chosen: nothing of it is written.
+        let restricted = face(crate::testing::with_fs_type(INTER, 0x0002).unwrap(), 0);
+        let mut other = Dict::new();
+        let kept = placeholder(&mut doc, &mut other, &restricted, &FaceKey::of(&restricted)).unwrap();
+        assert!(crate::pdf::embedded_sfnt(&doc, &doc.dict(other.get(kept.as_bytes()).unwrap()).unwrap()).is_none());
         // A subset of the same face is never the placeholder.
         let (sub, _) = embed(&mut doc, &mut fonts, &inter, "A", SubsetRole::Selected);
         assert_ne!(sub.resource, name);
