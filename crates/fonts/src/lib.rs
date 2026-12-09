@@ -9,8 +9,11 @@
 
 #[cfg(test)]
 mod cjk_scripts;
+pub mod class;
+pub mod coverage;
 mod craft;
 pub mod embedding;
+pub mod face;
 pub mod fallback;
 pub mod pdf;
 pub mod permission;
@@ -19,6 +22,11 @@ mod script;
 pub mod shaped_text;
 mod shaping;
 pub mod source_shaping;
+#[cfg(test)]
+mod test_fonts;
+pub mod vmetrics;
+pub use class::{CjkClass, HanRegion};
+pub use coverage::Coverage;
 pub use craft::{
     CRAFT_FONTS, EmbeddedFace, SHIPPORI_MINCHO, document_arabic_font, document_devanagari_font, document_hebrew_font, document_japanese_font,
     document_japanese_font_for_style, document_japanese_fonts_for_style, document_latin_fonts, document_thai_font, ui_arabic_fonts, ui_chinese_fonts,
@@ -27,6 +35,7 @@ pub use craft::{
 pub use craft_pdf::fonts::{
     Std14, Std14Match, UnicodeCMap, encodings, first_non_win_ansi, fits_win_ansi, win_ansi, win_ansi_byte, win_ansi_char, win_ansi_encodable,
 };
+pub use face::{FaceBytes, FaceData, FaceKey, FaceOrigin};
 pub use permission::{EmbedLevel, EmbedPermission, embed_permission};
 pub use plan::{MAX_PLAN_GLYPHS, MAX_TYPE3_GLYPHS, PlannedType3, TextPlan};
 pub use script::{
@@ -37,6 +46,7 @@ pub use shaping::{
     ShapedCluster, ShapedScript, arabic_glyph, arabic_has, face_glyph, hebrew_has, latin_has, shape_arabic, shape_hebrew, shape_latin, shape_thai,
     shaped_glyph, thai_has,
 };
+pub use vmetrics::{Placement, VMetrics};
 
 /// Advance of `s` in Helvetica at `size` points, using the exact standard-14 metrics.
 ///

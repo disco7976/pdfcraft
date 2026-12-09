@@ -34,9 +34,20 @@ pub fn covers(bytes: &[u8], text: &str) -> bool {
 
 /// Names come from the program, never a caller's guessed family.
 pub fn names(bytes: &[u8]) -> Result<(String, String), String> {
-    use skrifa::string::StringId;
     validate(bytes)?;
-    let f = FontRef::new(bytes).map_err(|e| e.to_string())?;
+    face_names(&FontRef::new(bytes).map_err(|e| e.to_string())?)
+}
+
+/// [`names`] of face `index` of a single font or a font collection, checked by [`validate_face`]
+/// instead of [`validate`].
+pub fn names_at(bytes: &[u8], index: u32) -> Result<(String, String), String> {
+    validate_face(bytes, index)?;
+    face_names(&FontRef::from_index(bytes, index).map_err(|e| e.to_string())?)
+}
+
+/// The English (else first) family and PostScript names of `f`.
+pub(crate) fn face_names(f: &FontRef) -> Result<(String, String), String> {
+    use skrifa::string::StringId;
     let name = |id| {
         f.localized_strings(id)
             .find(|s| s.language() == Some("en"))
@@ -122,6 +133,35 @@ pub fn validate(bytes: &[u8]) -> Result<(), String> {
         return Err("the selected font has too many Unicode mappings for one PDF font".into());
     }
     if font.charmap().mappings().any(|(_, g)| g.to_u32() >= u32::from(m.glyph_count)) {
+        return Err("the selected font maps Unicode to a glyph outside its program".into());
+    }
+    Ok(())
+}
+
+/// The most `cmap` mappings [`validate_face`] reads: one per Unicode scalar value.
+const MAX_FACE_MAPPINGS: usize = 0x11_0000;
+
+/// The structure checks of [`validate`] for face `index` of a single font or a `.ttc`/`.otc`
+/// collection, for a face that is subset rather than embedded whole: no size limit, no limit on
+/// the number of Unicode mappings, and no embedding-permission check (the caller reads
+/// [`embed_permission`] and decides). A variable font is still refused.
+pub fn validate_face(bytes: &[u8], index: u32) -> Result<(), String> {
+    let font = FontRef::from_index(bytes, index).map_err(|_| "the file is not a TrueType/OpenType font or has no such face")?;
+    if font.table_data(skrifa::Tag::new(b"fvar")).is_some() {
+        return Err("select a static instance of this variable font before embedding".into());
+    }
+    let outlines = match font.glyf() {
+        Ok(_) => font.loca(None).is_ok(),
+        Err(_) => font.cff().is_ok(),
+    };
+    if !outlines || font.head().is_err() || font.hhea().is_err() || font.hmtx().is_err() || font.maxp().is_err() {
+        return Err("the selected font has no usable TrueType/CFF outlines and metrics".into());
+    }
+    let m = font.metrics(Size::unscaled(), LocationRef::default());
+    if m.units_per_em == 0 || font.charmap().mappings().next().is_none() {
+        return Err("the selected font has no Unicode mapping or valid units per em".into());
+    }
+    if font.charmap().mappings().take(MAX_FACE_MAPPINGS).any(|(_, g)| g.to_u32() >= u32::from(m.glyph_count)) {
         return Err("the selected font maps Unicode to a glyph outside its program".into());
     }
     Ok(())
@@ -348,6 +388,99 @@ mod tests {
         for refused in [0x0002, 0x0004, 0x0006, 0x0208, 0x0200] {
             assert!(validate(&inter_with_fs_type(refused)).is_err(), "{refused:#06x}");
         }
+    }
+
+    #[test]
+    fn a_face_is_validated_in_a_collection_and_past_the_whole_embedding_limits() {
+        use crate::test_fonts::{INTER, INTER_MEDIUM, ttc, with_table};
+        let collection = ttc(&[INTER, INTER_MEDIUM]);
+        assert!(validate(&collection).is_err(), "a whole embedding still takes one font");
+        assert!(validate_face(&collection, 0).is_ok() && validate_face(&collection, 1).is_ok());
+        assert!(validate_face(&collection, 2).is_err());
+        let (regular, medium) = (names_at(&collection, 0).unwrap(), names_at(&collection, 1).unwrap());
+        assert_eq!(regular, names(INTER).unwrap(), "face 0 is the first font");
+        assert_ne!(regular.1, medium.1);
+        assert_eq!(names_at(INTER, 0), names(INTER));
+        assert!(names_at(INTER, 1).is_err(), "a single font has face 0 only");
+        // Past 16 MiB.
+        let mut large = INTER.to_vec();
+        large.resize((16 << 20) + 1, 0);
+        assert!(validate(&large).is_err());
+        assert!(validate_face(&large, 0).is_ok());
+        // The permission is the caller's to read, not a structural fault.
+        assert!(validate(&inter_with_fs_type(0x0002)).is_err());
+        assert!(validate_face(&inter_with_fs_type(0x0002), 0).is_ok());
+        // A variable font is refused, even with an `fvar` table nothing can parse.
+        assert!(validate_face(&with_table(INTER, b"fvar", vec![0; 16]), 0).is_err());
+    }
+
+    /// Every reader of a face, on one possibly hostile input: none may panic.
+    fn read_everything(bytes: &[u8], index: u32) -> bool {
+        let valid = validate_face(bytes, index).is_ok();
+        let _ = names_at(bytes, index);
+        let _ = crate::FaceData::read(crate::FaceBytes::Shared(bytes.into()), index, crate::FaceOrigin::UserFile);
+        if let Ok(font) = FontRef::from_index(bytes, index) {
+            let _ = crate::Coverage::from_font(&font);
+            let _ = crate::class::classify(&font);
+            let _ = crate::class::face_han_region(&font);
+            let _ = crate::VMetrics::read(&font);
+            let _ = crate::EmbedPermission::of(&font);
+        }
+        valid
+    }
+
+    #[test]
+    fn malformed_faces_are_refused_without_panicking() {
+        use crate::test_fonts::{INTER, INTER_MEDIUM, record, table, ttc};
+        let set_u32 = |bytes: &mut Vec<u8>, at: usize, v: u32| bytes[at..at + 4].copy_from_slice(&v.to_be_bytes());
+        // Truncated, single and collection.
+        let collection = ttc(&[INTER, INTER_MEDIUM]);
+        for len in [0, 1, 4, 11, 12, 20, 27, 100, 1000] {
+            assert!(!read_everything(&INTER[..len], 0), "{len} bytes");
+            assert!(!read_everything(&collection[..len], 1), "{len} bytes of a collection");
+        }
+        for len in [INTER.len() / 4, INTER.len() / 2, INTER.len() - 1] {
+            read_everything(&INTER[..len], 0);
+            read_everything(&collection[..collection.len() - INTER.len() + len], 1);
+        }
+        // Each table moved to offset 0 or past the end, or made endless.
+        let required = [b"cmap", b"glyf", b"head", b"hhea", b"hmtx", b"loca", b"maxp"];
+        let count = usize::from(u16::from_be_bytes([INTER[4], INTER[5]]));
+        for r in (0..count).map(|i| 12 + 16 * i) {
+            let tag: [u8; 4] = INTER[r..r + 4].try_into().unwrap();
+            for (field, value) in [(8, 0), (8, u32::MAX), (12, u32::MAX)] {
+                let mut bytes = INTER.to_vec();
+                set_u32(&mut bytes, r + field, value);
+                let valid = read_everything(&bytes, 0);
+                if required.contains(&&tag) && value == u32::MAX {
+                    assert!(!valid, "{} at {field} = {value:#x}", String::from_utf8_lossy(&tag));
+                }
+            }
+        }
+        // A damaged OS/2 table grants nothing.
+        let mut bytes = INTER.to_vec();
+        let os2 = record(&bytes, b"OS/2").unwrap();
+        set_u32(&mut bytes, os2 + 8, u32::MAX);
+        assert!(!crate::EmbedPermission::of(&FontRef::new(&bytes).unwrap()).embeddable());
+        // A collection claiming u32::MAX faces, and faces at offset 0 or past the end.
+        let mut bytes = collection.clone();
+        set_u32(&mut bytes, 8, u32::MAX);
+        for index in [0, 1, 2, u32::MAX] {
+            assert!(!read_everything(&bytes, index), "face {index} of u32::MAX");
+        }
+        for offset in [0, u32::MAX] {
+            let mut bytes = collection.clone();
+            set_u32(&mut bytes, 16, offset);
+            assert!(!read_everything(&bytes, 1), "face at {offset:#x}");
+            assert!(read_everything(&bytes, 0), "the other face is untouched");
+        }
+        // Overlapping tables: `cmap` pointed at `glyf`'s data.
+        let mut bytes = INTER.to_vec();
+        let (glyf, glyf_len) = table(&bytes, b"glyf");
+        let cmap = record(&bytes, b"cmap").unwrap();
+        set_u32(&mut bytes, cmap + 8, glyf as u32);
+        set_u32(&mut bytes, cmap + 12, glyf_len as u32);
+        read_everything(&bytes, 0);
     }
 
     #[test]
