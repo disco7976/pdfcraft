@@ -7,6 +7,7 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+pub mod chain;
 #[cfg(test)]
 mod cjk_scripts;
 pub mod class;
@@ -22,9 +23,11 @@ mod script;
 pub mod shaped_text;
 mod shaping;
 pub mod source_shaping;
+pub mod summary;
 #[cfg(test)]
 mod test_fonts;
 pub mod vmetrics;
+pub use chain::{ChainRequest, FaceResolver};
 pub use class::{CjkClass, HanRegion};
 pub use coverage::Coverage;
 pub use craft::{
@@ -46,6 +49,7 @@ pub use shaping::{
     ShapedCluster, ShapedScript, arabic_glyph, arabic_has, face_glyph, hebrew_has, latin_has, shape_arabic, shape_hebrew, shape_latin, shape_thai,
     shaped_glyph, thai_has,
 };
+pub use summary::{FaceSummary, face_count, summary_of, write_sfnt};
 pub use vmetrics::{Placement, VMetrics};
 
 /// Advance of `s` in Helvetica at `size` points, using the exact standard-14 metrics.

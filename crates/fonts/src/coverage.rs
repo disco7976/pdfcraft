@@ -57,6 +57,17 @@ impl Coverage {
         Self::build(font, checks_outline)
     }
 
+    /// [`Coverage::from_font`] of face `index` of `bytes` (a single font or a collection), refused
+    /// when its `cmap` table is longer than `max_cmap` bytes or the face can't be read.
+    pub fn of_face(bytes: &[u8], index: u32, max_cmap: usize) -> Result<Self, String> {
+        let font = FontRef::from_index(bytes, index).map_err(|e| e.to_string())?;
+        let cmap = font.table_data(skrifa::Tag::new(b"cmap")).ok_or("the font has no cmap table")?;
+        if cmap.len() > max_cmap {
+            return Err("the font's cmap table is too large".into());
+        }
+        Ok(Self::from_font(&font))
+    }
+
     /// [`Coverage::from_font`], checking the outline of the characters `check` selects.
     fn build(font: &FontRef, check: impl Fn(char) -> bool) -> Self {
         let mut outlines = Outlines::new(font);
@@ -165,6 +176,15 @@ fn blank_glyf(bytes: &[u8]) -> bool {
 mod tests {
     use super::*;
     use crate::test_fonts::{INTER, table};
+
+    #[test]
+    fn a_face_is_read_only_within_its_cmap_limit() {
+        let (_, cmap_len) = table(INTER, b"cmap");
+        let whole = Coverage::of_face(INTER, 0, cmap_len).unwrap();
+        assert_eq!(whole, Coverage::from_font(&FontRef::new(INTER).unwrap()));
+        assert!(Coverage::of_face(INTER, 0, cmap_len - 1).is_err());
+        assert!(Coverage::of_face(INTER, 1, usize::MAX).is_err() && Coverage::of_face(b"", 0, usize::MAX).is_err());
+    }
 
     #[test]
     fn coverage_matches_the_charmap_where_no_outline_is_checked() {

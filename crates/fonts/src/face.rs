@@ -118,7 +118,7 @@ impl FaceData {
 }
 
 /// The face's `id` name in the first of [`FAMILY_LANGUAGES`] it has, at most 128 bytes.
-fn localized(font: &FontRef, id: StringId) -> Option<String> {
+pub(crate) fn localized(font: &FontRef, id: StringId) -> Option<String> {
     let strings: Vec<_> = font.localized_strings(id).take(256).collect();
     FAMILY_LANGUAGES
         .iter()

@@ -63,19 +63,39 @@ pub(crate) fn face_names(f: &FontRef) -> Result<(String, String), String> {
 /// A selected external font is document input. Require its own open-licence declaration;
 /// never turn a proprietary system-interface fallback into an exported PDF font.
 pub fn validate_document_input(bytes: &[u8]) -> Result<(), String> {
-    use skrifa::string::StringId;
     let (family, _) = names(bytes)?;
-    let key = face_key(&family);
+    document_policy(&FontRef::new(bytes).map_err(|e| e.to_string())?, &family)
+}
+
+/// [`validate_document_input`] for face `index` of a single font or a `.ttc`/`.otc` collection:
+/// a single font's face 0 is checked exactly as that function checks it; a collection's face by
+/// [`validate_face`], the editable-embedding permission and the same licence policy.
+pub fn validate_document_face(bytes: &[u8], index: u32) -> Result<(), String> {
+    if index == 0 && FontRef::new(bytes).is_ok() {
+        return validate_document_input(bytes);
+    }
+    let (family, _) = names_at(bytes, index)?;
+    let font = FontRef::from_index(bytes, index).map_err(|e| e.to_string())?;
+    if !crate::permission::EmbedPermission::of(&font).editable() {
+        return Err("this font's embedding permissions prohibit editable outline embedding".into());
+    }
+    document_policy(&font, &family)
+}
+
+/// The asset policy for document input: no excluded family, nothing Adobe-authored, and an open
+/// licence its name table declares.
+fn document_policy(f: &FontRef, family: &str) -> Result<(), String> {
+    use skrifa::string::StringId;
+    let key = face_key(family);
     if ["sourcehan", "sourceserif", "sourcesans", "notosanscjk", "notoserifcjk"].iter().any(|n| key.starts_with(n)) {
         return Err("this font family is excluded by the project's asset policy".into());
     }
-    let f = FontRef::new(bytes).map_err(|e| e.to_string())?;
     // An Adobe scan that could not finish fails closed, like a match.
-    if any_name_record(&f, &[StringId::COPYRIGHT_NOTICE, StringId::MANUFACTURER], |t| t.to_ascii_lowercase().contains("adobe")) != Some(false) {
+    if any_name_record(f, &[StringId::COPYRIGHT_NOTICE, StringId::MANUFACTURER], |t| t.to_ascii_lowercase().contains("adobe")) != Some(false) {
         return Err("Adobe-authored font assets are excluded by the project's asset policy".into());
     }
     let licences = ["SIL OPEN FONT", "SIL Open Font", "Apache License", "Ubuntu Font Licence", "Bitstream Vera", "MIT License"];
-    if any_name_record(&f, &[StringId::LICENSE_DESCRIPTION], |t| licences.iter().any(|l| t.contains(l))) != Some(true) {
+    if any_name_record(f, &[StringId::LICENSE_DESCRIPTION], |t| licences.iter().any(|l| t.contains(l))) != Some(true) {
         return Err("select an openly licensed font whose name table declares its licence (OFL, Apache, Ubuntu, Bitstream Vera or MIT)".into());
     }
     Ok(())
@@ -414,10 +434,27 @@ mod tests {
         assert!(validate_face(&with_table(INTER, b"fvar", vec![0; 16]), 0).is_err());
     }
 
+    #[test]
+    fn a_collection_face_passes_the_licence_policy_a_single_font_would() {
+        use crate::test_fonts::{INTER, INTER_MEDIUM, ttc};
+        let collection = ttc(&[INTER, INTER_MEDIUM]);
+        assert!(validate_document_input(&collection).is_err(), "a whole file is still one font");
+        assert!(validate_document_face(&collection, 0).is_ok() && validate_document_face(&collection, 1).is_ok());
+        assert!(validate_document_face(&collection, 2).is_err());
+        assert_eq!(validate_document_face(INTER, 0), validate_document_input(INTER));
+        let restricted = inter_with_fs_type(0x0002);
+        assert!(validate_document_face(&ttc(&[INTER, &restricted]), 1).is_err(), "the face's own fsType is read");
+        assert!(validate_document_face(&ttc(&[INTER, &restricted]), 0).is_ok());
+    }
+
     /// Every reader of a face, on one possibly hostile input: none may panic.
     fn read_everything(bytes: &[u8], index: u32) -> bool {
         let valid = validate_face(bytes, index).is_ok();
         let _ = names_at(bytes, index);
+        let _ = validate_document_face(bytes, index);
+        if let Ok(font) = FontRef::from_index(bytes, index) {
+            let _ = crate::FaceSummary::read(&font);
+        }
         let _ = crate::FaceData::read(crate::FaceBytes::Shared(bytes.into()), index, crate::FaceOrigin::UserFile);
         if let Ok(font) = FontRef::from_index(bytes, index) {
             let _ = crate::Coverage::from_font(&font);
