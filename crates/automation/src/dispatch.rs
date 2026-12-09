@@ -584,18 +584,45 @@ impl Automation {
                 if bytes.len() as u64 > max {
                     return Err(ToolError::InvalidArgs("font input exceeds 96 MiB".into()));
                 }
+                let index = a.opt_int("index")?.unwrap_or(0);
+                let index = u32::try_from(index).map_err(|_| ToolError::InvalidArgs("index must be a face of the file".into()))?;
+                let id = self.doc(&a)?.id;
                 let before: Vec<_> = self.doc(&a)?.text_editor_fonts(page).into_iter().map(|f| f.resource).collect();
-                let mut out = self.apply(&a, Edit::RegisterTextFont { page, bytes: Arc::new(bytes) })?;
-                let added = self
-                    .doc(&a)?
-                    .text_editor_fonts(page)
-                    .into_iter()
-                    .find(|f| !before.contains(&f.resource) && !f.resource.starts_with("PCApproved"));
-                if let Some(f) = added {
-                    out["resource"] = json!(f.resource);
-                    out["font"] = json!(f.face);
+                // A standalone openly licensed face is embedded whole and its text stays editable;
+                // any other face its licence lets us read is taken for added text, which embeds
+                // subsets of it (or, where it may not be embedded, draws with the fallbacks).
+                let whole =
+                    if index == 0 { Some(self.session.apply(id, Edit::RegisterTextFont { page, bytes: Arc::new(bytes.clone()) })) } else { None };
+                match whole {
+                    Some(Ok(())) => {
+                        let mut out = self.applied(&a)?;
+                        let added = self
+                            .doc(&a)?
+                            .text_editor_fonts(page)
+                            .into_iter()
+                            .find(|f| !before.contains(&f.resource) && !f.resource.starts_with("PCApproved"));
+                        if let Some(f) = added {
+                            out["resource"] = json!(f.resource);
+                            out["font"] = json!(f.face);
+                        }
+                        out["subset"] = json!(false);
+                        out
+                    }
+                    Some(Err(e)) if e.font_refusal().is_none() => return Err(failed(e)),
+                    _ => {
+                        let key = self.session.load_text_face(Arc::from(bytes), index, pdfcraft_fonts::FaceOrigin::UserFile).map_err(failed)?;
+                        let embeddable = pdfcraft_fonts::FaceResolver::by_key(&*self.session.text_faces(), &key)
+                            .is_some_and(|f| f.embeddable() && !f.permission.no_subsetting);
+                        let mut out = self.apply(&a, Edit::RegisterTextFace { page, key: key.clone() })?;
+                        out["resource"] = json!(self.doc(&a)?.text_face_resource(page, &key));
+                        out["font"] = json!(key.postscript);
+                        out["subset"] = json!(true);
+                        if !embeddable {
+                            out["drawn_with_fallbacks"] = json!(true);
+                        }
+                        out
+                    }
                 }
-                out
             }
             "text_fonts" => {
                 let page = self.page(&a)?;

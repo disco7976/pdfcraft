@@ -183,6 +183,8 @@ impl Automation {
         };
         let mut t = AddedText { rect, text: a.str("text")?.to_string(), ..AddedText::default() };
         style(a, &mut t)?;
+        // A face text_font_import put on the page; characters it can't give come from fallbacks.
+        t.font_resource = a.opt_str("font_resource")?.map(str::to_owned);
         let mut out = self.apply(a, Edit::AddText { page, text: t })?;
         out["index"] = json!(self.doc(a)?.added().iter().filter(|x| x.page == page).count());
         Ok(out)

@@ -1079,7 +1079,7 @@ fn commercial_inter(fs_type: u16) -> Vec<u8> {
 }
 
 #[test]
-fn fonts_without_an_open_licence_are_listed_by_their_permission_and_their_import_says_why_it_is_refused() {
+fn fonts_without_an_open_licence_are_listed_by_their_permission_and_imported_for_added_text() {
     let dir = workdir("user-fonts");
     std::fs::write(dir.join("commercial.ttf"), commercial_inter(0x0008)).unwrap();
     std::fs::write(dir.join("restricted.otf"), commercial_inter(0x0002)).unwrap();
@@ -1094,10 +1094,52 @@ fn fonts_without_an_open_licence_are_listed_by_their_permission_and_their_import
     listed.sort();
     assert_eq!(listed, [("commercial.ttf".to_string(), "editable".to_string()), ("restricted.otf".into(), "restricted".into())]);
     let id = ok(&mut a, "doc_open", json!({"path":"a.pdf"}))["doc"].as_u64().unwrap();
-    let refused = |a: &mut Automation, path: &str| a.call("text_font_import", &json!({"doc":id,"page":1,"path":path})).unwrap_err().to_string();
-    assert!(refused(&mut a, "commercial.ttf").contains("isn't openly licensed"), "{}", refused(&mut a, "commercial.ttf"));
-    assert!(refused(&mut a, "restricted.otf").contains("doesn't allow embedding"), "{}", refused(&mut a, "restricted.otf"));
+    // Neither is embedded whole: each is put on the page for added text.
+    let commercial = ok(&mut a, "text_font_import", json!({"doc":id,"page":1,"path":"commercial.ttf"}));
+    assert_eq!((commercial["subset"].as_bool(), commercial["drawn_with_fallbacks"].as_bool()), (Some(true), None), "{commercial}");
+    let restricted = ok(&mut a, "text_font_import", json!({"doc":id,"page":1,"path":"restricted.otf"}));
+    assert_eq!((restricted["subset"].as_bool(), restricted["drawn_with_fallbacks"].as_bool()), (Some(true), Some(true)), "{restricted}");
+    assert_ne!(commercial["resource"], restricted["resource"]);
     assert!(ok(&mut a, "text_fonts", json!({"doc":id,"page":1}))["fonts"].as_array().unwrap().iter().all(|f| f["full_face"] == false));
+    // Text in the commercial face is drawn in it; in the restricted one, by a fallback, said.
+    let drawn = ok(&mut a, "page_add_text", json!({"doc":id,"page":1,"text":"Hello","at":[20,100],"font_resource":commercial["resource"]}));
+    assert!(drawn.get("warnings").is_none(), "{drawn}");
+    let substituted = ok(&mut a, "page_add_text", json!({"doc":id,"page":1,"text":"World","at":[20,160],"font_resource":restricted["resource"]}));
+    let warnings = substituted["warnings"].to_string();
+    assert!(warnings.contains("World"), "{warnings}");
+    assert!(warnings.contains("licence doesn't allow embedding"), "{warnings}");
+    ok(&mut a, "doc_save", json!({"doc":id,"path":"with-fonts.pdf"}));
+    let re = ok(&mut a, "doc_open", json!({"path":"with-fonts.pdf"}))["doc"].as_u64().unwrap();
+    let text = page_text(&mut a, re).join("\n");
+    assert!(text.contains("Hello") && text.contains("World"), "{text}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Under `PDFCRAFT_FONT_POLICY=open-only` a font without an open licence is refused again. The
+/// policy is the process's: the test runs itself again with it set.
+#[test]
+fn under_the_open_only_policy_a_font_without_an_open_licence_is_refused() {
+    if std::env::var("PDFCRAFT_FONT_POLICY").as_deref() != Ok("open-only") {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "automation::under_the_open_only_policy_a_font_without_an_open_licence_is_refused", "--nocapture"])
+            .env("PDFCRAFT_FONT_POLICY", "open-only")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && stdout.contains("1 passed"), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
+        return;
+    }
+    let dir = workdir("open-only-fonts");
+    std::fs::write(dir.join("commercial.ttf"), commercial_inter(0x0008)).unwrap();
+    std::fs::write(dir.join("inter.ttf"), include_bytes!("../../../../assets/fonts/Inter-Regular.ttf")).unwrap();
+    let mut a = auto(&dir);
+    let id = ok(&mut a, "doc_open", json!({"path":"a.pdf"}))["doc"].as_u64().unwrap();
+    assert!(a.call("text_font_import", &json!({"doc":id,"page":1,"path":"commercial.ttf"})).is_err());
+    assert_eq!(
+        ok(&mut a, "text_font_import", json!({"doc":id,"page":1,"path":"inter.ttf"}))["subset"],
+        false,
+        "an open font is still embedded whole"
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 
