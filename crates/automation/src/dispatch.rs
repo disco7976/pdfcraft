@@ -566,7 +566,7 @@ impl Automation {
                 } else {
                     pdfcraft_engine::text_fonts::installed_directories()
                 };
-                json!({"fonts": pdfcraft_engine::text_fonts::discover(&roots).into_iter().map(|f| json!({"path":f.path,"family":f.family,"font":f.face})).collect::<Vec<_>>()})
+                json!({"fonts": pdfcraft_engine::text_fonts::discover(&roots).into_iter().map(|f| json!({"path":f.path,"index":f.index,"collection":f.collection,"family":f.family,"family_local":f.family_local,"font":f.face,"embedding":pdfcraft_engine::text_fonts::embedding_name(f.embedding.level),"no_subsetting":f.embedding.no_subsetting})).collect::<Vec<_>>()})
             }
             "text_font_import" => {
                 let page = self.page(&a)?;

@@ -16,9 +16,32 @@ pub use resolver::SystemResolver;
 #[derive(Clone, Debug)]
 pub struct FontFile {
     pub path: PathBuf,
+    /// The face's index in a `.ttc`/`.otc` collection; 0 for a single font.
+    pub index: u32,
+    /// Whether the file is a collection (embedding one face of it whole is not supported yet).
+    pub collection: bool,
     pub family: String,
+    /// The family name in Traditional Chinese when the face has one, else `family`.
+    pub family_local: String,
     pub face: String,
+    /// What the face's OS/2 `fsType` permits.
+    pub embedding: pdfcraft_fonts::EmbedPermission,
 }
+
+/// The name automation and reports give an embedding permission (OS/2 `fsType`).
+pub fn embedding_name(level: pdfcraft_fonts::EmbedLevel) -> &'static str {
+    use pdfcraft_fonts::EmbedLevel;
+    match level {
+        EmbedLevel::Installable => "installable",
+        EmbedLevel::Editable => "editable",
+        EmbedLevel::PreviewPrint => "preview_print",
+        EmbedLevel::Restricted => "restricted",
+        EmbedLevel::BitmapOnly => "bitmap_only",
+    }
+}
+
+/// The most faces listed from one collection.
+const MAX_COLLECTION_FACES: u32 = index::MAX_FACES;
 
 /// The font folders of this platform, the system's and the user's, as the font catalogue lists
 /// them; discovery is performed only on request.
@@ -27,7 +50,8 @@ pub fn installed_directories() -> Vec<PathBuf> {
 }
 
 /// Bounded scan with resolved roots and no descendant symlinks.
-/// Only standalone, openly licensed, embeddable faces are listed.
+/// Only openly licensed, embeddable faces are listed: each face of a `.ttc`/`.otc` collection
+/// on its own (at most 32 of one file).
 /// The caller controls roots (automation resolves confinement before calling this).
 pub fn discover(roots: &[PathBuf]) -> Vec<FontFile> {
     discover_budgeted(roots, 64u64 << 20)
@@ -74,19 +98,34 @@ pub fn discover_budgeted(roots: &[PathBuf], mut budget: u64) -> Vec<FontFile> {
             if read.is_err() || bytes.len() != meta.len() as usize {
                 continue;
             }
-            if pdfcraft_fonts::embedding::validate_document_input(&bytes).is_err() {
-                continue;
-            }
-            if let Ok((family, face)) = pdfcraft_fonts::embedding::names(&bytes) {
-                let key = font_content_key(&bytes);
-                if seen_face_content.insert((face.clone(), key)) {
-                    budget = budget.saturating_sub(meta.len());
-                    files.push(FontFile { path, family, face });
+            let count = pdfcraft_fonts::face_count(&bytes, MAX_COLLECTION_FACES);
+            let collection = bytes.starts_with(b"ttcf");
+            let key = font_content_key(&bytes);
+            let mut accepted = false;
+            for index in 0..count {
+                if pdfcraft_fonts::embedding::validate_document_face(&bytes, index).is_err() {
+                    continue;
                 }
+                let Ok(summary) = pdfcraft_fonts::summary_of(&bytes, index) else { continue };
+                if seen_face_content.insert((summary.postscript.clone(), index, key)) {
+                    accepted = true;
+                    files.push(FontFile {
+                        path: path.clone(),
+                        index,
+                        collection,
+                        family: summary.family,
+                        family_local: summary.family_local,
+                        face: summary.postscript,
+                        embedding: summary.permission,
+                    });
+                }
+            }
+            if accepted {
+                budget = budget.saturating_sub(meta.len());
             }
         }
     }
-    files.sort_by(|a, b| a.face.cmp(&b.face).then(a.path.cmp(&b.path)));
+    files.sort_by(|a, b| a.face.cmp(&b.face).then(a.path.cmp(&b.path)).then(a.index.cmp(&b.index)));
     files
 }
 
@@ -97,7 +136,7 @@ fn font_content_key(bytes: &[u8]) -> (usize, u64) {
     (bytes.len(), h.finish())
 }
 fn font_extension(path: &Path) -> bool {
-    path.extension().and_then(std::ffi::OsStr::to_str).is_some_and(|e| e.eq_ignore_ascii_case("ttf") || e.eq_ignore_ascii_case("otf"))
+    windows::is_font_file(path)
 }
 
 #[cfg(test)]

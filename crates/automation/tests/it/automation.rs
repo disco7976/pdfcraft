@@ -1021,6 +1021,8 @@ fn explicit_font_and_disjoint_ranges_save_reopen_through_tools() {
     let found = ok(&mut a, "text_font_files", json!({}));
     assert_eq!(found["fonts"].as_array().unwrap().len(), 1);
     assert_eq!(found["fonts"][0]["font"], "Inter-Regular");
+    assert_eq!((found["fonts"][0]["index"].as_u64(), found["fonts"][0]["collection"].as_bool()), (Some(0), Some(false)));
+    assert!(found["fonts"][0]["embedding"].is_string() && found["fonts"][0]["family_local"] == found["fonts"][0]["family"]);
     assert!(a.call("text_font_files", &json!({"directories":["../outside"]})).is_err());
     let id = ok(&mut a, "doc_open", json!({"path":"a.pdf"}))["doc"].as_u64().unwrap();
     let font = ok(&mut a, "text_font_import", json!({"doc":id,"page":1,"path":"inter.ttf"}));

@@ -681,3 +681,66 @@ fn hostile_source_widgets_are_refused_without_a_panic() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// `text_font_files` over a folder of broken fonts and collections: no panic, and the faces of a
+/// good collection are still listed, each with its index and permission.
+#[test]
+fn font_discovery_survives_hostile_font_files() {
+    const INTER: &[u8] = include_bytes!("../../../../assets/fonts/Inter-Regular.ttf");
+    let root = tmp("hostile-fonts");
+    let be16 = |b: &[u8], at: usize| usize::from(u16::from_be_bytes([b[at], b[at + 1]]));
+    let be32 = |b: &[u8], at: usize| u32::from_be_bytes(b[at..at + 4].try_into().expect("4 bytes")) as usize;
+    // A collection of Inter twice, its tables placed after the header.
+    let tables: Vec<([u8; 4], &[u8])> = (0..be16(INTER, 4))
+        .map(|i| {
+            let r = 12 + 16 * i;
+            (INTER[r..r + 4].try_into().expect("tag"), &INTER[be32(INTER, r + 8)..be32(INTER, r + 8) + be32(INTER, r + 12)])
+        })
+        .collect();
+    let face = pdfcraft_fonts::write_sfnt(INTER[..4].try_into().expect("version"), &tables, 20).expect("sfnt");
+    let mut pair = b"ttcf\0\x01\0\0\0\0\0\x02".to_vec();
+    pair.extend_from_slice(&20u32.to_be_bytes());
+    pair.extend_from_slice(&20u32.to_be_bytes());
+    pair.extend(face);
+    std::fs::write(root.join("pair.ttc"), &pair).expect("write");
+    let mut huge_count = pair.clone();
+    huge_count[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
+    let mut bad_offsets = pair.clone();
+    bad_offsets[12..20].copy_from_slice(&[0xFF; 8]);
+    let hostile: Vec<(&str, Vec<u8>)> = vec![
+        ("empty.ttc", Vec::new()),
+        ("header.otc", b"ttcf".to_vec()),
+        ("count.ttc", huge_count),
+        ("offsets.ttc", bad_offsets),
+        ("truncated.ttc", pair[..pair.len() / 3].to_vec()),
+        ("zero-offsets.ttc", {
+            let mut b = pair.clone();
+            b[12..20].copy_from_slice(&[0; 8]);
+            b
+        }),
+    ];
+    for (name, bytes) in hostile {
+        std::fs::write(root.join(name), bytes).expect("write");
+    }
+    let mut a = Automation::new().with_root(&root).expect("root");
+    let found = match catch_unwind(AssertUnwindSafe(|| a.call("text_font_files", &json!({})))) {
+        Ok(Ok(v)) => v,
+        Ok(Err(e)) => panic!("text_font_files failed: {e:?}"),
+        Err(_) => panic!("text_font_files panicked"),
+    };
+    let fonts = found.into_iter().find_map(|c| match c {
+        pdfcraft_automation::Content::Json(v) => Some(v),
+        _ => None,
+    });
+    let fonts = fonts.expect("a JSON result");
+    let listed: Vec<(String, u64)> = fonts["fonts"]
+        .as_array()
+        .expect("fonts")
+        .iter()
+        .map(|f| {
+            (f["path"].as_str().unwrap_or_default().rsplit(['/', '\\']).next().unwrap_or_default().to_string(), f["index"].as_u64().unwrap_or(99))
+        })
+        .collect();
+    assert!(listed.contains(&("pair.ttc".into(), 0)) && listed.contains(&("pair.ttc".into(), 1)), "{listed:?}");
+    assert!(fonts["fonts"].as_array().expect("fonts").iter().all(|f| f["embedding"].is_string() && f["family_local"].is_string()));
+}

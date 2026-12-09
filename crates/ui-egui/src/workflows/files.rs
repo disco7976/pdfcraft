@@ -765,7 +765,8 @@ impl PdfCraftApp {
             self.document_fonts = None;
         }
         if self.document_fonts.is_none() && !self.font_scan.contains(&()) {
-            self.submit_scan(|| text_fonts::discover(&text_fonts::installed_directories()));
+            // A face of a collection can't be embedded whole yet: the picker lists single fonts.
+            self.submit_scan(|| text_fonts::discover(&text_fonts::installed_directories()).into_iter().filter(|f| !f.collection).collect());
         }
         self.document_fonts.as_ref()
     }
@@ -986,7 +987,15 @@ mod tests {
     }
 
     fn font(name: &str) -> pdfcraft_engine::text_fonts::FontFile {
-        pdfcraft_engine::text_fonts::FontFile { path: format!("{name}.ttf").into(), family: name.into(), face: name.into() }
+        pdfcraft_engine::text_fonts::FontFile {
+            path: format!("{name}.ttf").into(),
+            index: 0,
+            collection: false,
+            family: name.into(),
+            family_local: name.into(),
+            face: name.into(),
+            embedding: pdfcraft_fonts::embed_permission(None),
+        }
     }
 
     #[test]

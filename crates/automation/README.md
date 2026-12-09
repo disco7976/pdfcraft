@@ -222,7 +222,8 @@ the PNG alone.
 
 ## Existing text and document fonts
 
-`text_font_files` discovers eligible installed files on request (or specified confined folders),
+`text_font_files` discovers eligible installed faces on request (or specified confined folders),
+each with its collection `index`, `family_local` name and `embedding` permission,
 `text_font_import` registers a full document face, and `text_fonts` lists source/full resources.
 Use `text_edit.font_resource` to choose a resource, or keep source faces and let matching full
 faces complete absent subset glyphs. `text_edit.ranges` accepts disjoint UTF-8 byte ranges;

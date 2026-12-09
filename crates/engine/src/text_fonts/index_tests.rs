@@ -457,3 +457,15 @@ fn a_file_changed_since_it_was_indexed_is_not_read() {
     assert!(resolver.prepare(&want(CjkClass::Kai, false)).is_empty(), "another file now: index again first");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn discovery_lists_each_openly_licensed_face_of_a_collection() {
+    let dir = tmp("discover-ttc");
+    std::fs::write(dir.join("pair.ttc"), ttc(&[INTER, INTER_MEDIUM])).unwrap();
+    std::fs::write(dir.join("unlicensed.ttc"), ttc(&[&Face::of("No Licence Record").bytes()])).unwrap();
+    let found = super::discover(std::slice::from_ref(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+    let faces: Vec<_> = found.iter().map(|f| (f.face.as_str(), f.index, f.collection)).collect();
+    assert_eq!(faces, [("Inter-Medium", 1, true), ("Inter-Regular", 0, true)]);
+    assert!(found.iter().all(|f| f.embedding.editable() && f.family_local == f.family));
+}
