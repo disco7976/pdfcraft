@@ -10,6 +10,7 @@ use skrifa::{
     raw::TableProvider,
 };
 
+use crate::permission::embed_permission;
 use craft_pdf::fonts::wire::{
     CidMapping, FontDescriptorSpec, build_cid_encoding_cmap, build_cid_font_dict, build_font_descriptor, build_to_unicode_cmap,
     build_type0_font_dict, font_program_stream,
@@ -92,22 +93,10 @@ fn any_name_record(font: &FontRef, ids: &[skrifa::string::StringId], found: impl
     Some(false)
 }
 
-/// Whether OS/2 `fsType` allows embedding the outlines in a document that stays editable.
-/// Bits 1 to 3 should be exclusive, but fonts in the wild set several (the TeX Gyre faces carry
-/// 0x000C: Preview & Print plus Editable). The OpenType specification resolves that in favour of
-/// the least restrictive bit (OS/2 versions 0 to 2) and gives Restricted only to the value 2
-/// alone, so an Editable bit wins over Preview & Print or Restricted. Applied whatever the OS/2
-/// version, since later versions only forbid setting several bits. Bitmap-only (0x0200) still
-/// refuses: there are no outlines to embed.
+/// Whether OS/2 `fsType` allows embedding the outlines in a document that stays editable: how
+/// several set bits resolve is [`embed_permission`]'s.
 fn permits_editable_embedding(fs_type: u16) -> bool {
-    const RESTRICTED: u16 = 0x0002;
-    const PREVIEW_AND_PRINT: u16 = 0x0004;
-    const EDITABLE: u16 = 0x0008;
-    const BITMAP_ONLY: u16 = 0x0200;
-    if fs_type & BITMAP_ONLY != 0 {
-        return false;
-    }
-    fs_type & EDITABLE != 0 || fs_type & (RESTRICTED | PREVIEW_AND_PRINT) == 0
+    embed_permission(Some(fs_type)).editable()
 }
 
 /// Validate before allocating any PDF objects, so an invalid font cannot partly mutate a doc.

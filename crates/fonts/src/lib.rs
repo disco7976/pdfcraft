@@ -13,6 +13,7 @@ mod craft;
 pub mod embedding;
 pub mod fallback;
 pub mod pdf;
+pub mod permission;
 pub mod plan;
 mod script;
 pub mod shaped_text;
@@ -26,6 +27,7 @@ pub use craft::{
 pub use craft_pdf::fonts::{
     Std14, Std14Match, UnicodeCMap, encodings, first_non_win_ansi, fits_win_ansi, win_ansi, win_ansi_byte, win_ansi_char, win_ansi_encodable,
 };
+pub use permission::{EmbedLevel, EmbedPermission, embed_permission};
 pub use plan::{MAX_PLAN_GLYPHS, MAX_TYPE3_GLYPHS, PlannedType3, TextPlan};
 pub use script::{
     GlyphError, GlyphOutline, INTER_REGULAR, MAX_SIGNATURE_CHARS, ScriptOutline, craft_glyph, face_has, japanese_glyph, japanese_glyph_from,
