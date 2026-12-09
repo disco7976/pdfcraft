@@ -1,0 +1,459 @@
+//! The installed-font index, its cache, the registry's paths and the fallback resolver, over
+//! fonts derived from the repository's Inter by editing bytes (no other font enters the tests).
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use pdfcraft_fonts::{ChainRequest, CjkClass, EmbedLevel, FaceResolver, HanRegion};
+
+use super::cache;
+use super::index::{FontIndex, IoStats, MAX_FACE_BYTES, MAX_FACES, MAX_READS_PER_FACE, Sources};
+use super::resolver::{MAX_BIG5_FALLBACKS, SystemResolver};
+
+const INTER: &[u8] = include_bytes!("../../../../assets/fonts/Inter-Regular.ttf");
+const INTER_MEDIUM: &[u8] = include_bytes!("../../../../assets/fonts/Inter-Medium.ttf");
+
+fn tmp(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("pdfcraft-font-index-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn be16(b: &[u8], at: usize) -> u16 {
+    u16::from_be_bytes([b[at], b[at + 1]])
+}
+
+fn be32(b: &[u8], at: usize) -> u32 {
+    u32::from_be_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+/// The tables of a single sfnt, in directory order.
+fn tables(font: &[u8]) -> Vec<([u8; 4], Vec<u8>)> {
+    (0..usize::from(be16(font, 4)))
+        .map(|i| {
+            let r = 12 + 16 * i;
+            let (at, len) = (be32(font, r + 8) as usize, be32(font, r + 12) as usize);
+            (font[r..r + 4].try_into().unwrap(), font[at..at + len].to_vec())
+        })
+        .collect()
+}
+
+fn sfnt(version: &[u8], tables: &[([u8; 4], Vec<u8>)], base: usize) -> Vec<u8> {
+    let refs: Vec<_> = tables.iter().map(|(t, b)| (*t, b.as_slice())).collect();
+    pdfcraft_fonts::write_sfnt(version.try_into().unwrap(), &refs, base as u32).unwrap()
+}
+
+/// A TrueType collection of the single sfnts `fonts`.
+fn ttc(fonts: &[&[u8]]) -> Vec<u8> {
+    let header = 12 + 4 * fonts.len();
+    let mut faces = Vec::new();
+    let mut out = b"ttcf\0\x01\0\0".to_vec();
+    out.extend_from_slice(&(fonts.len() as u32).to_be_bytes());
+    for font in fonts {
+        out.extend_from_slice(&((header + faces.len()) as u32).to_be_bytes());
+        faces.extend(sfnt(&font[..4], &tables(font), header + faces.len()));
+    }
+    out.extend(faces);
+    out
+}
+
+/// A name table (format 0, Windows Unicode) with these family, subfamily and PostScript names,
+/// and a Traditional Chinese (zh-TW) family name when given; `padding` unreferenced bytes follow.
+fn name_table(family: &str, style: &str, postscript: &str, zh_family: Option<&str>, padding: usize) -> Vec<u8> {
+    let mut records = vec![(0x0409u16, 1u16, family), (0x0409, 2, style), (0x0409, 4, family), (0x0409, 6, postscript)];
+    records.extend(zh_family.map(|z| (0x0404, 1, z)));
+    let mut strings = Vec::new();
+    let mut out = Vec::new();
+    out.extend_from_slice(&0u16.to_be_bytes());
+    out.extend_from_slice(&(records.len() as u16).to_be_bytes());
+    out.extend_from_slice(&((6 + 12 * records.len()) as u16).to_be_bytes());
+    for (lang, id, text) in records {
+        let utf16: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        for v in [3u16, 1, lang, id, utf16.len() as u16, strings.len() as u16] {
+            out.extend_from_slice(&v.to_be_bytes());
+        }
+        strings.extend(utf16);
+    }
+    out.extend(strings);
+    out.resize(out.len() + padding, b'x');
+    out
+}
+
+/// Inter renamed, with its OS/2 weight, fsType and code page range 1 replaced.
+struct Face<'a> {
+    family: &'a str,
+    zh: Option<&'a str>,
+    weight: u16,
+    fs_type: u16,
+    big5: bool,
+}
+
+impl Face<'_> {
+    fn of(family: &str) -> Face<'_> {
+        Face { family, zh: None, weight: 400, fs_type: 0, big5: true }
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        let ps: String = self.family.chars().filter(|c| !c.is_whitespace()).collect();
+        let style = if self.weight >= 700 { "Bold" } else { "Regular" };
+        let mut t: Vec<_> = tables(INTER).into_iter().filter(|(t, _)| t != b"name").collect();
+        t.push((*b"name", name_table(self.family, style, &format!("{ps}-{style}"), self.zh, 0)));
+        let os2 = &mut t.iter_mut().find(|(t, _)| t == b"OS/2").unwrap().1;
+        os2[4..6].copy_from_slice(&self.weight.to_be_bytes());
+        os2[8..10].copy_from_slice(&self.fs_type.to_be_bytes());
+        os2[78..82].copy_from_slice(&(if self.big5 { 1u32 << 20 } else { 1 }).to_be_bytes());
+        sfnt(&INTER[..4], &t, 0)
+    }
+}
+
+fn dirs(dir: &Path) -> Sources {
+    Sources { dirs: vec![dir.to_path_buf()], files: Vec::new() }
+}
+
+#[test]
+fn a_per_user_folder_lists_each_face_of_a_collection_within_six_reads_a_face() {
+    let user = tmp("per-user");
+    std::fs::create_dir_all(user.join("sub")).unwrap();
+    let collection = ttc(&[INTER, INTER_MEDIUM]);
+    std::fs::write(user.join("Pair.TTC"), &collection).unwrap();
+    std::fs::write(user.join("sub").join("Inter.ttf"), INTER).unwrap();
+    std::fs::write(user.join("readme.txt"), b"not a font").unwrap();
+    let stats = IoStats::default();
+    let index = FontIndex::build(&dirs(&user), None, &stats);
+    let counts = stats.counts();
+    let _ = std::fs::remove_dir_all(&user);
+
+    assert_eq!(index.files().len(), 2, "the font files only");
+    let faces = index.faces();
+    assert_eq!(faces.len(), 3);
+    let in_collection: Vec<_> = faces.iter().filter(|f| index.file(f).unwrap().path.ends_with("Pair.TTC")).collect();
+    assert_eq!(in_collection.iter().map(|f| f.index).collect::<Vec<_>>(), [0, 1]);
+    assert_ne!(in_collection[0].postscript, in_collection[1].postscript);
+    assert!(in_collection[1].weight > in_collection[0].weight);
+    assert!(faces.iter().all(|f| f.permission.editable() && f.family == f.family_local && !f.flags.contains(super::index::FaceFlags::CFF)));
+    assert!(counts.reads <= (MAX_READS_PER_FACE * faces.len()) as u64, "{counts:?}");
+    assert!(counts.bytes < (collection.len() + INTER.len()) as u64 / 4, "the outlines are never read: {counts:?}");
+    assert_eq!(counts.files_indexed, 2);
+}
+
+#[test]
+fn the_traditional_chinese_family_name_is_kept_beside_the_english_one() {
+    let dir = tmp("zh-name");
+    std::fs::write(dir.join("kai.ttf"), Face { zh: Some("標楷體"), ..Face::of("DFKai-SB") }.bytes()).unwrap();
+    let index = FontIndex::build(&dirs(&dir), None, &IoStats::default());
+    let _ = std::fs::remove_dir_all(&dir);
+    let face = &index.faces()[0];
+    assert_eq!((face.family.as_str(), face.family_local.as_str()), ("DFKai-SB", "標楷體"));
+    assert_eq!(face.class, CjkClass::Kai);
+    assert!(face.big5());
+}
+
+#[test]
+fn a_cached_index_costs_one_metadata_lookup_a_file_and_a_changed_file_alone_is_read_again() {
+    let dir = tmp("cache");
+    let names = ["a.ttf", "b.ttc", "c.otf"];
+    std::fs::write(dir.join(names[0]), INTER).unwrap();
+    std::fs::write(dir.join(names[1]), ttc(&[INTER, INTER_MEDIUM])).unwrap();
+    std::fs::write(dir.join(names[2]), b"not a font, remembered as such").unwrap();
+    let cache_file = cache::cache_path(&dir.join("settings"));
+
+    let cold = IoStats::default();
+    let first = cache::refresh(&dirs(&dir), Some(&cache_file), &cold);
+    assert_eq!(cold.counts().files_indexed, 3);
+    assert!(cache_file.is_file(), "the index is kept");
+    assert_eq!(cache::load(&cache_file).as_ref(), Some(&first));
+
+    let warm = IoStats::default();
+    let second = cache::refresh(&dirs(&dir), Some(&cache_file), &warm);
+    assert_eq!(second, first);
+    let counts = warm.counts();
+    assert_eq!((counts.reads, counts.bytes, counts.files_indexed), (0, 0, 0), "{counts:?}");
+    // The settings folder is in the scanned folder here: one lookup per entry, files and folders.
+    let entries = names.len() as u64 + 3; // settings, settings/cache, the cache file
+    assert_eq!(counts.metadata, entries);
+
+    // A new modification time is a new file: it alone is read again.
+    let changed = std::fs::OpenOptions::new().write(true).open(dir.join(names[0])).unwrap();
+    changed.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000)).unwrap();
+    drop(changed);
+    let after = IoStats::default();
+    let third = cache::refresh(&dirs(&dir), Some(&cache_file), &after);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(after.counts().files_indexed, 1);
+    assert!(after.counts().reads > 0 && after.counts().reads <= MAX_READS_PER_FACE as u64);
+    assert_eq!(third.faces(), first.faces(), "same bytes, same faces");
+    assert_ne!(third.files(), first.files());
+}
+
+/// Bytes that must not crash the index: every face of them is either read or left out.
+fn hostile_fonts() -> Vec<(&'static str, Vec<u8>)> {
+    let mut out: Vec<(&str, Vec<u8>)> = vec![
+        ("empty.ttf", Vec::new()),
+        ("short.ttf", b"\0\x01\0\0\0\x01".to_vec()),
+        ("half.ttf", INTER[..INTER.len() / 2].to_vec()),
+        ("head-only.ttf", INTER[..4096].to_vec()),
+        ("text.otf", b"OTTO this is not a font at all, only text long enough".repeat(10)),
+    ];
+    let header = |count: u32, offsets: &[u32]| {
+        let mut b = b"ttcf\0\x01\0\0".to_vec();
+        b.extend_from_slice(&count.to_be_bytes());
+        for o in offsets {
+            b.extend_from_slice(&o.to_be_bytes());
+        }
+        b
+    };
+    out.push(("count-max.ttc", header(u32::MAX, &[12; 8])));
+    out.push(("offsets-zero.ttc", header(2, &[0, 0])));
+    out.push(("offsets-max.ttc", header(2, &[u32::MAX, u32::MAX - 11])));
+    out.push(("offsets-self.ttc", header(1, &[12])));
+    // A collection claiming a thousand faces, all the same real one: at most 32 are read.
+    let mut many = header(1000, &[]);
+    let at = 12 + 4 * 1000;
+    many.extend((0..1000).flat_map(|_| (at as u32).to_be_bytes()));
+    many.extend(sfnt(&INTER[..4], &tables(INTER), at));
+    out.push(("many.ttc", many));
+    // Directory edits on a real font.
+    let edit = |f: &dyn Fn(&mut Vec<u8>)| {
+        let mut b = INTER.to_vec();
+        f(&mut b);
+        b
+    };
+    let record = |b: &[u8], tag: &[u8; 4]| (0..usize::from(be16(b, 4))).map(|i| 12 + 16 * i).find(|&r| &b[r..r + 4] == tag).unwrap();
+    out.push(("tables-max.ttf", edit(&|b| b[4..6].copy_from_slice(&u16::MAX.to_be_bytes()))));
+    out.push(("tables-zero.ttf", edit(&|b| b[4..6].copy_from_slice(&0u16.to_be_bytes()))));
+    for tag in [b"name", b"head", b"OS/2", b"hhea", b"maxp"] {
+        out.push((
+            "offset-max.ttf",
+            edit(&|b| {
+                let r = record(b, tag);
+                b[r + 8..r + 12].copy_from_slice(&u32::MAX.to_be_bytes());
+            }),
+        ));
+        out.push((
+            "length-max.ttf",
+            edit(&|b| {
+                let r = record(b, tag);
+                b[r + 12..r + 16].copy_from_slice(&u32::MAX.to_be_bytes());
+            }),
+        ));
+        out.push((
+            "offset-zero.ttf",
+            edit(&|b| {
+                let r = record(b, tag);
+                b[r + 8..r + 12].copy_from_slice(&0u32.to_be_bytes());
+            }),
+        ));
+    }
+    // Every wanted table pointing at the same bytes.
+    out.push((
+        "overlap.ttf",
+        edit(&|b| {
+            let at = be32(b, record(b, b"name") + 8);
+            for tag in [b"head", b"OS/2", b"hhea", b"maxp"] {
+                let r = record(b, tag);
+                b[r + 8..r + 12].copy_from_slice(&at.to_be_bytes());
+            }
+        }),
+    ));
+    out
+}
+
+#[test]
+fn malformed_fonts_are_left_out_without_panicking_and_within_the_read_budget() {
+    let dir = tmp("hostile");
+    for (i, (name, bytes)) in hostile_fonts().into_iter().enumerate() {
+        std::fs::write(dir.join(format!("{i:02}-{name}")), bytes).unwrap();
+    }
+    std::fs::create_dir_all(dir.join("folder.ttf")).unwrap();
+    let stats = IoStats::default();
+    let index = FontIndex::build(&dirs(&dir), None, &stats);
+    let counts = stats.counts();
+    let _ = std::fs::remove_dir_all(&dir);
+    let faces = index.faces();
+    let from = |suffix: &str| faces.iter().filter(|f| index.file(f).unwrap().path.to_string_lossy().ends_with(suffix)).count();
+    assert_eq!(from("many.ttc"), MAX_FACES as usize, "a collection is read to 32 faces");
+    for gone in ["empty.ttf", "short.ttf", "text.otf", "count-max.ttc", "offsets-zero.ttc", "offsets-max.ttc", "tables-max.ttf", "tables-zero.ttf"] {
+        assert_eq!(from(gone), 0, "{gone}");
+    }
+    let files = index.files().len() as u64;
+    assert!(counts.reads <= files + MAX_READS_PER_FACE as u64 * faces.len().max(1) as u64 * 2, "{counts:?}");
+}
+
+#[test]
+fn an_os2_table_past_the_end_of_the_file_reads_as_restricted() {
+    let dir = tmp("os2-gone");
+    let mut b = INTER.to_vec();
+    let r = (0..usize::from(be16(&b, 4))).map(|i| 12 + 16 * i).find(|&r| &b[r..r + 4] == b"OS/2").unwrap();
+    b[r + 8..r + 12].copy_from_slice(&u32::MAX.to_be_bytes());
+    std::fs::write(dir.join("f.ttf"), b).unwrap();
+    let index = FontIndex::build(&dirs(&dir), None, &IoStats::default());
+    let _ = std::fs::remove_dir_all(&dir);
+    let face = &index.faces()[0];
+    assert_eq!(face.permission.level, EmbedLevel::Restricted);
+}
+
+#[test]
+fn a_large_name_table_is_read_within_the_face_budget() {
+    let dir = tmp("large-name");
+    let mut t: Vec<_> = tables(INTER).into_iter().filter(|(t, _)| t != b"name").collect();
+    t.push((*b"name", name_table("Big Name", "Regular", "BigName-Regular", None, 700 << 10)));
+    std::fs::write(dir.join("big.ttf"), sfnt(&INTER[..4], &t, 0)).unwrap();
+    let stats = IoStats::default();
+    let index = FontIndex::build(&dirs(&dir), None, &stats);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(index.faces()[0].family, "Big Name", "the records before the cut are read");
+    assert!(stats.counts().bytes <= MAX_FACE_BYTES + (4 << 10), "{:?}", stats.counts());
+}
+
+#[test]
+fn registered_files_join_the_folders_once() {
+    let dir = tmp("registered");
+    let elsewhere = tmp("registered-elsewhere");
+    std::fs::write(dir.join("in-folder.ttf"), INTER).unwrap();
+    std::fs::write(elsewhere.join("own-folder.otf"), INTER_MEDIUM).unwrap();
+    let registered = super::windows::registered_font_files(
+        vec![("A".into(), "in-folder.ttf".into()), ("B".into(), elsewhere.join("own-folder.otf").to_string_lossy().into_owned())],
+        Some(&dir),
+    );
+    let index = FontIndex::build(&Sources { dirs: vec![dir.clone()], files: registered }, None, &IoStats::default());
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&elsewhere);
+    assert_eq!(index.files().len(), 2, "{:?}", index.files());
+    assert_eq!(index.faces().len(), 2);
+}
+
+#[test]
+fn malformed_cache_files_are_discarded() {
+    let dir = tmp("bad-cache");
+    std::fs::write(dir.join("a.ttf"), INTER).unwrap();
+    std::fs::write(dir.join("b.ttc"), ttc(&[INTER, INTER_MEDIUM])).unwrap();
+    let index = FontIndex::build(&dirs(&dir), None, &IoStats::default());
+    let good = cache::encode(&index);
+    assert_eq!(cache::decode(&good).as_ref(), Some(&index));
+    for cut in 0..good.len() {
+        assert!(cache::decode(&good[..cut]).is_none(), "cut at {cut}");
+    }
+    let mut longer = good.clone();
+    longer.push(0);
+    assert!(cache::decode(&longer).is_none(), "trailing bytes");
+    let mut version = good.clone();
+    version[8] = 2;
+    assert!(cache::decode(&version).is_none(), "another version");
+    let mut count = good.clone();
+    count[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(cache::decode(&count).is_none(), "more files than bytes");
+    let mut path_len = good.clone();
+    path_len[16..18].copy_from_slice(&u16::MAX.to_le_bytes());
+    assert!(cache::decode(&path_len).is_none(), "a path longer than allowed");
+    assert!(cache::decode(&vec![0; cache::MAX_CACHE_BYTES + 1]).is_none());
+    // Any single byte changed: never a panic.
+    for i in 0..good.len() {
+        for v in [0u8, 1, 0x7F, 0xFF] {
+            let mut b = good.clone();
+            b[i] = v;
+            let _ = cache::decode(&b);
+        }
+    }
+    // A broken cache file is rebuilt from the fonts and replaced.
+    let cache_file = dir.join("cache.bin");
+    std::fs::write(&cache_file, &good[..good.len() / 2]).unwrap();
+    let stats = IoStats::default();
+    let rebuilt = cache::refresh(&Sources { dirs: vec![dir.clone()], files: Vec::new() }, Some(&cache_file), &stats);
+    assert_eq!(rebuilt.faces(), index.faces());
+    assert_eq!(stats.counts().files_indexed, 2);
+    assert_eq!(cache::load(&cache_file).as_ref(), Some(&rebuilt));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A folder of renamed Inters standing in for Windows' Traditional Chinese faces.
+fn hant_folder(name: &str) -> PathBuf {
+    let dir = tmp(name);
+    let faces = [
+        ("pmingliu.ttf", Face::of("PMingLiU")),
+        ("mingliu-restricted.ttf", Face { fs_type: 0x0002, ..Face::of("MingLiU") }),
+        ("mingliu.ttf", Face::of("MingLiU")),
+        ("msjh.ttf", Face { zh: Some("微軟正黑體"), ..Face::of("Microsoft JhengHei") }),
+        ("msjhbd.ttf", Face { weight: 700, zh: Some("微軟正黑體"), ..Face::of("Microsoft JhengHei") }),
+        ("kai.ttf", Face { zh: Some("標楷體"), ..Face::of("DFKai-SB") }),
+        ("latin.ttf", Face { big5: false, ..Face::of("Latin Only") }),
+        ("preview.ttf", Face { fs_type: 0x0104, ..Face::of("No Subset Big5") }),
+    ];
+    for (file, face) in faces {
+        std::fs::write(dir.join(file), face.bytes()).unwrap();
+    }
+    for i in 0..10 {
+        std::fs::write(dir.join(format!("big5-{i}.ttf")), Face::of(&format!("Vendor Font {i}")).bytes()).unwrap();
+    }
+    dir
+}
+
+fn want(class: CjkClass, bold: bool) -> ChainRequest {
+    ChainRequest { class, bold, region: HanRegion::Hant }
+}
+
+#[test]
+fn traditional_chinese_candidates_follow_the_class_order_then_big5_faces() {
+    let dir = hant_folder("resolver-order");
+    let stats = Arc::new(IoStats::default());
+    let index = Arc::new(FontIndex::build(&dirs(&dir), None, &stats));
+    let resolver = SystemResolver::new(index.clone(), stats);
+    let families = |want: ChainRequest| resolver.plan(&want).iter().map(|f| (f.family.clone(), f.weight)).collect::<Vec<_>>();
+
+    let serif = families(want(CjkClass::Serif, false));
+    assert_eq!(serif[..3], [("PMingLiU".into(), 400), ("MingLiU".into(), 400), ("Microsoft JhengHei".into(), 400)]);
+    assert_eq!(serif.len(), 3 + MAX_BIG5_FALLBACKS, "then at most eight other Big5 families");
+    // DFKai-SB is drawn for Big5 too, though not a serif family.
+    assert!(serif[3..].iter().all(|(f, _)| f.starts_with("Vendor Font") || f == "DFKai-SB"), "{serif:?}");
+    assert!(!serif.iter().any(|(f, _)| f == "Latin Only" || f == "No Subset Big5"), "not Big5, or not to be subset");
+    // The restricted MingLiU is never offered.
+    let mingliu = resolver.plan(&want(CjkClass::Serif, false))[1];
+    assert!(index.file(mingliu).unwrap().path.ends_with("mingliu.ttf"));
+
+    assert_eq!(families(want(CjkClass::Sans, true))[0], ("Microsoft JhengHei".into(), 700), "bold takes the bold face");
+    assert_eq!(families(want(CjkClass::Sans, false))[0], ("Microsoft JhengHei".into(), 400));
+    assert_eq!(families(want(CjkClass::Kai, false))[..2], [("DFKai-SB".into(), 400), ("Microsoft JhengHei".into(), 400)]);
+    assert!(resolver.plan(&ChainRequest { region: HanRegion::Hans, ..want(CjkClass::Sans, false) }).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn prepared_candidates_are_answered_from_memory() {
+    let dir = hant_folder("resolver-memory");
+    let stats = Arc::new(IoStats::default());
+    let index = Arc::new(FontIndex::build(&dirs(&dir), None, &stats));
+    let resolver = SystemResolver::new(index, stats.clone());
+    let kai = want(CjkClass::Kai, false);
+    assert!(resolver.candidates(&kai).is_empty(), "nothing is read to answer");
+    let before = stats.counts();
+    let prepared = resolver.prepare(&kai);
+    let read = stats.counts();
+    assert!(read.reads > before.reads);
+    assert_eq!(prepared.len(), resolver.plan(&kai).len());
+    let answered = resolver.candidates(&kai);
+    assert_eq!(stats.counts(), read, "no I/O once prepared");
+    assert_eq!(answered.iter().map(|f| f.postscript.clone()).collect::<Vec<_>>(), prepared.iter().map(|f| f.postscript.clone()).collect::<Vec<_>>());
+    assert_eq!(&*answered[0].family, "標楷體");
+    assert!(answered[0].coverage.has('A'));
+    let key = pdfcraft_fonts::FaceKey { postscript: answered[0].postscript.to_string(), family: String::new(), index: 0, digest: [0; 16] };
+    assert!(resolver.by_key(&key).is_some());
+    // Preparing again reads nothing: the bytes and coverages are cached.
+    let _ = resolver.prepare(&kai);
+    assert_eq!(stats.counts(), read);
+    assert!(resolver.store().cached_bytes() > 0);
+    resolver.store().release_idle(std::time::Instant::now() + super::resolver::IDLE);
+    assert_eq!(resolver.store().cached_bytes(), 0, "idle bytes are let go");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_changed_since_it_was_indexed_is_not_read() {
+    let dir = tmp("stale");
+    std::fs::write(dir.join("kai.ttf"), Face::of("DFKai-SB").bytes()).unwrap();
+    let stats = Arc::new(IoStats::default());
+    let index = Arc::new(FontIndex::build(&dirs(&dir), None, &stats));
+    std::fs::write(dir.join("kai.ttf"), INTER_MEDIUM).unwrap();
+    let resolver = SystemResolver::new(index, stats);
+    assert!(resolver.prepare(&want(CjkClass::Kai, false)).is_empty(), "another file now: index again first");
+    let _ = std::fs::remove_dir_all(&dir);
+}

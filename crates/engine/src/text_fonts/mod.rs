@@ -1,5 +1,17 @@
 //! Explicit document-font discovery. Interface fallbacks never enter this catalogue.
+//!
+//! [`discover`] lists the openly licensed faces a document may embed whole. The [`index`] lists
+//! every installed face for the per-character fallback chain ([`resolver`]), with a persistent
+//! [`cache`] and the Windows registry's fonts ([`windows`]).
 use std::path::{Path, PathBuf};
+
+pub mod cache;
+pub mod index;
+pub mod resolver;
+pub mod windows;
+
+pub use index::{FaceRecord, FontIndex, IoCounts, IoStats, Sources};
+pub use resolver::SystemResolver;
 
 #[derive(Clone, Debug)]
 pub struct FontFile {
@@ -87,6 +99,9 @@ fn font_content_key(bytes: &[u8]) -> (usize, u64) {
 fn font_extension(path: &Path) -> bool {
     path.extension().and_then(std::ffi::OsStr::to_str).is_some_and(|e| e.eq_ignore_ascii_case("ttf") || e.eq_ignore_ascii_case("otf"))
 }
+
+#[cfg(test)]
+mod index_tests;
 
 #[cfg(test)]
 mod tests {
