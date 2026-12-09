@@ -417,12 +417,34 @@ fn font_groups(
         ];
         match installed {
             None => more.push(HostFontRow::notice(tl!("Finding document fonts…").to_string())),
-            Some([]) => more.push(HostFontRow::notice(tl!("No openly licensed document fonts found. Load a font file.").to_string())),
+            Some([]) => more.push(HostFontRow::notice(tl!("No fonts found. Load a font file.").to_string())),
             Some(_) => {}
         }
         groups.push(more);
+        // Faces whose licence forbids embedding are shown, so their absence isn't a mystery, but
+        // can't be picked: the catalogue below lists only files with a face that may be embedded.
+        let restricted: Vec<_> = installed.unwrap_or_default().iter().filter(|f| !f.embedding.embeddable()).collect();
+        if !restricted.is_empty() {
+            let mut notes: Vec<_> = restricted.iter().take(MAX_RESTRICTED_NOTES).map(|f| HostFontRow::notice(restricted_note(f))).collect();
+            if restricted.len() > MAX_RESTRICTED_NOTES {
+                let more = (restricted.len() - MAX_RESTRICTED_NOTES).to_string();
+                notes.push(HostFontRow::notice(crate::i18n::fmt(tl!("{n} more fonts: Embedding not allowed"), &[("n", &more)])));
+            }
+            groups.push(notes);
+        }
     }
     groups
+}
+
+/// The most faces the picker names whose licence forbids embedding.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_RESTRICTED_NOTES: usize = 32;
+
+/// A face whose licence forbids embedding, as the picker shows it: its name and a short note.
+#[cfg(not(target_arch = "wasm32"))]
+fn restricted_note(font: &pdfcraft_engine::text_fonts::FontFile) -> String {
+    let name = if font.family_local != font.family { format!("{} ({})", font.family_local, face_style(font)) } else { font.face.clone() };
+    crate::i18n::fmt(tl!("{font}: Embedding not allowed"), &[("font", &name)])
 }
 
 /// The face's style as the picker's style rows name it: the face without its family's name.
@@ -431,17 +453,67 @@ fn face_style(font: &pdfcraft_engine::text_fonts::FontFile) -> &str {
     font.face.strip_prefix(font.family.as_str()).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&font.face)
 }
 
-/// The installed font file of `family`, in `style` when one is given: the face of that style, else
-/// the family's plain face, else its first.
+/// The installed face the picker's `family` and `style` rows name. The catalogue the picker lists
+/// says which file and which face of a collection that is, matched by (path, index); a family the
+/// catalogue doesn't know is matched by name: the face of that style, else the family's plain
+/// face, else its first.
 #[cfg(not(target_arch = "wasm32"))]
 fn pick_installed<'a>(
     files: &'a [pdfcraft_engine::text_fonts::FontFile],
+    catalog: &craft::font_catalog::Catalog,
     family: &str,
     style: Option<&str>,
 ) -> Option<&'a pdfcraft_engine::text_fonts::FontFile> {
+    if let Some((info, _)) = catalog.resolve(family, style.unwrap_or_default()) {
+        return info.path.and_then(|path| files.iter().find(|f| f.path == path && f.index == info.index));
+    }
     let of_family = || files.iter().filter(|f| f.family == family);
     let wanted = style.and_then(|style| of_family().find(|f| face_style(f) == style || f.face == style));
     wanted.or_else(|| of_family().find(|f| f.face == f.family || face_style(f) == "Regular")).or_else(|| of_family().next())
+}
+
+/// Why `refusal` keeps a font the user chose out of the document, as the user reads it.
+pub(crate) fn font_refusal_message(refusal: pdfcraft_engine::FontRefusal) -> String {
+    use pdfcraft_engine::{FontRefusal, SubsetOnly};
+    match refusal {
+        FontRefusal::EmbeddingNotAllowed => tl!("This font's licence doesn't allow embedding it in a PDF."),
+        FontRefusal::NoSubsetting => tl!("This font's licence allows embedding it only whole, which is done only for openly licensed fonts."),
+        FontRefusal::SubsetOnly(SubsetOnly::Collection) => tl!("Fonts in a collection (.ttc or .otc) can't be embedded yet."),
+        FontRefusal::SubsetOnly(SubsetOnly::TooLarge) => tl!("Fonts larger than 16 MB can't be embedded yet."),
+        FontRefusal::SubsetOnly(SubsetOnly::NotOpenlyLicensed) => tl!("Only openly licensed fonts can be embedded yet."),
+        FontRefusal::SubsetOnly(SubsetOnly::PreviewPrint) => tl!("Fonts licensed for preview and print only can't be embedded yet."),
+    }
+    .to_string()
+}
+
+/// The [`font_refusal_message`] of an edit refused for a font the user chose.
+pub(crate) fn font_refusal(e: &pdfcraft_engine::EditError) -> Option<String> {
+    e.font_refusal().map(font_refusal_message)
+}
+
+/// Load the installed face the picker's `family` and `style` rows name into `page`, or say why it
+/// can't be: refusals known from the scan are said without reading the file.
+#[cfg(not(target_arch = "wasm32"))]
+fn use_installed(ctx: &egui::Context, app: &mut PdfCraftApp, page: usize, family: &str, style: Option<&str>) {
+    use pdfcraft_engine::{FontRefusal, SubsetOnly};
+    // While the scan runs nothing is listed to pick.
+    let Some(installed) = app.installed_document_fonts(false) else { return };
+    let Some(font) = pick_installed(&installed.files, &installed.catalog, family, style).cloned() else {
+        // A face of a listed file that the scan left out (a variable one).
+        app.notify(tl!("This font can't be embedded in a PDF.").to_string());
+        return;
+    };
+    let refusal = if !font.embedding.embeddable() {
+        Some(FontRefusal::EmbeddingNotAllowed)
+    } else if font.collection {
+        Some(FontRefusal::SubsetOnly(SubsetOnly::Collection))
+    } else {
+        None
+    };
+    match refusal {
+        Some(refusal) => app.notify(font_refusal_message(refusal)),
+        None => app.use_paths(ctx, crate::files::FilePurpose::TextFont { page }, &[font.path]),
+    }
 }
 
 /// Format text for `target`, and its edits applied. The colour swatch's request opens the app's
@@ -699,12 +771,7 @@ impl AddedFontAction {
                 let _ = app.installed_document_fonts(true);
             }
             if let (Some(family), Some(page)) = (self.installed_family, page) {
-                let path = app
-                    .installed_document_fonts(false)
-                    .and_then(|i| pick_installed(&i.files, &family, self.installed_style.as_deref()).map(|f| f.path.clone()));
-                if let Some(path) = path {
-                    app.use_paths(ctx, crate::files::FilePurpose::TextFont { page }, &[path]);
-                }
+                use_installed(ctx, app, page, &family, self.installed_style.as_deref());
             }
         }
         #[cfg(target_arch = "wasm32")]
@@ -841,10 +908,7 @@ fn apply_paragraph(ctx: &egui::Context, app: &mut PdfCraftApp, ed: &mut LineEdit
     }
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(family) = family {
-        let path = app.installed_document_fonts(false).and_then(|i| pick_installed(&i.files, &family, style.as_deref()).map(|f| f.path.clone()));
-        if let Some(path) = path {
-            app.use_paths(ctx, crate::files::FilePurpose::TextFont { page: ed.page }, &[path]);
-        }
+        use_installed(ctx, app, ed.page, &family, style.as_deref());
     }
     #[cfg(target_arch = "wasm32")]
     let _ = (family, style, ctx);
@@ -912,6 +976,73 @@ mod tests {
         let draft = TextDraft::new(0, Some(0), stored.rect, stored.text.clone(), stored);
         app.views[0].session.content.draft = Some(draft.clone());
         draft
+    }
+
+    /// The text of every row of the picker's host groups.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn row_names(installed: Option<&[pdfcraft_engine::text_fonts::FontFile]>) -> Vec<String> {
+        font_groups(Some(&[]), false, installed).iter().flatten().map(|r| r.name.as_str().to_string()).collect()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_picker_says_when_no_font_was_found_and_names_fonts_that_may_not_be_embedded() {
+        use pdfcraft_fonts::embed_permission;
+        assert!(row_names(Some(&[])).iter().any(|r| r == "No fonts found. Load a font file."));
+        let font = |face: &str, fs_type| pdfcraft_engine::text_fonts::FontFile {
+            path: format!("{face}.ttf").into(),
+            index: 0,
+            collection: false,
+            family: face.into(),
+            family_local: face.into(),
+            face: face.into(),
+            embedding: embed_permission(Some(fs_type)),
+        };
+        let fonts = [font("Usable", 0x0008), font("Locked", 0x0002), font("Bitmaps", 0x0200), font("Printable", 0x0004)];
+        let rows = row_names(Some(&fonts));
+        let marked: Vec<_> = rows.iter().filter(|r| r.contains("Embedding not allowed")).collect();
+        assert_eq!(marked.len(), 2, "{rows:?}");
+        assert!(marked.iter().any(|r| r.contains("Locked")) && marked.iter().any(|r| r.contains("Bitmaps")));
+        assert!(!rows.iter().any(|r| r.contains("No fonts found")));
+        // Many are summed up rather than listed one by one.
+        let many: Vec<_> = (0..MAX_RESTRICTED_NOTES + 3).map(|i| font(&format!("Locked{i}"), 0x0002)).collect();
+        let rows = row_names(Some(&many));
+        assert!(rows.iter().filter(|r| r.contains("Embedding not allowed")).count() <= MAX_RESTRICTED_NOTES + 1);
+        assert!(rows.iter().any(|r| r.contains(&(3).to_string()) && r.contains("more fonts")), "{rows:?}");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_style_row_picks_the_collection_face_it_names() {
+        use pdfcraft_engine::text_fonts;
+        let dir = std::env::temp_dir().join(format!("pdfcraft-picker-ttc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // A collection of Inter Regular and Medium: one family, a style row each.
+        let be32 = |b: &[u8], at: usize| u32::from_be_bytes(b[at..at + 4].try_into().unwrap()) as usize;
+        let faces: [&[u8]; 2] = [pdfcraft_fonts::INTER_REGULAR, include_bytes!("../../../../assets/fonts/Inter-Medium.ttf")];
+        let mut body = Vec::new();
+        let mut out = b"ttcf\0\x01\0\0".to_vec();
+        out.extend_from_slice(&(faces.len() as u32).to_be_bytes());
+        let header = 12 + 4 * faces.len();
+        for font in faces {
+            let tables: Vec<([u8; 4], &[u8])> = (0..usize::from(u16::from_be_bytes([font[4], font[5]])))
+                .map(|i| 12 + 16 * i)
+                .map(|r| (font[r..r + 4].try_into().unwrap(), &font[be32(font, r + 8)..be32(font, r + 8) + be32(font, r + 12)]))
+                .collect();
+            out.extend_from_slice(&((header + body.len()) as u32).to_be_bytes());
+            body.extend(pdfcraft_fonts::write_sfnt(font[..4].try_into().unwrap(), &tables, (header + body.len()) as u32).unwrap());
+        }
+        out.extend(body);
+        std::fs::write(dir.join("pair.ttc"), out).unwrap();
+        let files = text_fonts::discover(std::slice::from_ref(&dir));
+        let catalog = craft::font_catalog::Catalog::of_files(files.iter().map(|f| f.path.clone()).collect());
+        let _ = catalog.families();
+        let picked = |style| pick_installed(&files, &catalog, "Inter", Some(style)).map(|f| (f.index, f.face.clone()));
+        let (regular, medium) = (picked("Regular"), picked("Medium"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(regular, Some((0, "Inter-Regular".to_string())));
+        assert_eq!(medium, Some((1, "Inter-Medium".to_string())));
     }
 
     #[test]

@@ -61,6 +61,10 @@ impl FilePurpose {
     }
 }
 
+/// The largest font file Load font… reads: the largest a face is taken from.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_FONT_FILE: u64 = pdfcraft_engine::text_fonts::MAX_LISTED_FILE;
+
 /// The fonts installed on this machine that documents may use, and the catalogue over them.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct InstalledFonts {
@@ -74,7 +78,7 @@ pub(crate) struct InstalledFonts {
 fn picker_request(purpose: FilePurpose, multiple: bool) -> PickRequest {
     let request = if multiple { PickRequest::open_many(purpose.key()) } else { PickRequest::open(purpose.key()) };
     match purpose {
-        FilePurpose::TextFont { .. } => request.filter("TrueType / OpenType font", &["ttf", "otf"]),
+        FilePurpose::TextFont { .. } => request.filter("TrueType / OpenType font", &["ttf", "otf", "ttc", "otc"]),
         FilePurpose::RedactWords => request.filter(tl!("Text"), &["txt"]),
         FilePurpose::CreateMultiple | FilePurpose::CreateMultipleSeparate | FilePurpose::InsertPages | FilePurpose::Combine => {
             let all: Vec<&str> = std::iter::once("pdf").chain(pdfcraft_engine::CONVERTIBLE).collect();
@@ -245,11 +249,16 @@ impl PdfCraftApp {
                 self.notify_fmt("{name} is too large for a word list (at most 1 MB).", &[("name", &name)]);
                 return;
             }
+            if matches!(purpose, FilePurpose::TextFont { .. }) && std::fs::metadata(p).is_ok_and(|m| m.len() > MAX_FONT_FILE) {
+                self.notify_fmt("{name} is too large for a font (at most 96 MB).", &[("name", &name)]);
+                return;
+            }
             let read = if matches!(purpose, FilePurpose::TextFont { .. }) {
                 use std::io::Read;
+                // A font that grew past the limit since is cut short, and refused as broken.
                 std::fs::File::open(p).and_then(|f| {
                     let mut bytes = Vec::new();
-                    f.take((16 << 20) + 1).read_to_end(&mut bytes)?;
+                    f.take(MAX_FONT_FILE + 1).read_to_end(&mut bytes)?;
                     Ok(bytes)
                 })
             } else {
@@ -758,15 +767,19 @@ impl PdfCraftApp {
     pub(crate) fn installed_document_fonts(&mut self, reload: bool) -> Option<&InstalledFonts> {
         use pdfcraft_engine::text_fonts;
         if let Some(done) = self.font_scan.try_recv() {
-            let catalog = Arc::new(craft::font_catalog::Catalog::of_files(done.result.iter().map(|f| f.path.clone()).collect()));
+            // The catalogue lists the files with a face that may be embedded; faces that may not
+            // are listed apart, as notes (`format_text_ui::font_groups`).
+            let mut paths: Vec<_> = done.result.iter().filter(|f| f.embedding.embeddable()).map(|f| f.path.clone()).collect();
+            paths.sort();
+            paths.dedup();
+            let catalog = Arc::new(craft::font_catalog::Catalog::of_files(paths));
             self.document_fonts = Some(InstalledFonts { files: done.result, catalog });
         }
         if reload {
             self.document_fonts = None;
         }
         if self.document_fonts.is_none() && !self.font_scan.contains(&()) {
-            // A face of a collection can't be embedded whole yet: the picker lists single fonts.
-            self.submit_scan(|| text_fonts::discover(&text_fonts::installed_directories()).into_iter().filter(|f| !f.collection).collect());
+            self.submit_scan(text_fonts::discover_installed);
         }
         self.document_fonts.as_ref()
     }

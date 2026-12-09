@@ -177,6 +177,7 @@ reports the persistent choice even with no document open.
 | `CRAFT_FONTS_DIR` | Build time: a [craft-fonts](https://github.com/storytold/craft-fonts) checkout to embed (Japanese fonts) |
 | `CRAFT_I18N_DIR` | Build time: a [craft-i18n](https://github.com/storytold/craft-i18n) checkout, at the commit in `craft-i18n.rev`, whose catalogs the build embeds. Unset, the build is English only; `CRAFT_I18N_REQUIRED=1` makes that an error (see [localization](localization.md)) |
 | `PDFCRAFT_SYSTEM_FONTS` | `0` disables installed-font fallback for both interface text and non-embedded CJK page text in the desktop viewer, Combine thumbnails and accessibility figure previews (`cargo xtask screenshots` sets it). Document fallback is display-only: exports, printing, OCR and automation retain the bundled-font path. |
+| `PDFCRAFT_FONT_POLICY` | `open-only` lets documents take only openly licensed fonts from the user's computer (OFL, Apache, Ubuntu, Bitstream Vera or MIT declared in the name table, no excluded family, nothing Adobe-authored: the policy for the fonts we distribute), as before the per-permission policy; unset or any other value, a font's own OS/2 `fsType` embedding permission decides (see [Fonts and attribution](#fonts-and-attribution)). Read by the Format text font list, Load font…, and automation `text_font_files` and `text_font_import` |
 | `FONTCONFIG_FILE` | On Linux/Unix, the Fontconfig configuration file used to discover installed UI fallback fonts (default: `/etc/fonts/fonts.conf`); relative filenames are resolved under `FONTCONFIG_PATH` |
 | `FONTCONFIG_PATH` | Directory for a relative `FONTCONFIG_FILE` (default: `/etc/fonts`; the first entry of a search path is used) |
 
@@ -206,6 +207,26 @@ to 16 and directory entries to 32,768. Cyclic includes are skipped.
   `RenderConfig::on_screen`). Neither font is embedded, shipped, committed or copied, and nothing drawn
   with them is saved or printed. `PDFCRAFT_SYSTEM_FONTS=0` turns both off; `cargo xtask screenshots`
   sets it.
+- Fonts on the user's computer (installed ones, Load font…, automation `text_font_import`) are judged
+  by their own OS/2 `fsType` embedding permission, as other PDF editors do, not by their licence:
+  `pdfcraft_fonts::embedding::validate_user_font` checks the structure and reads the permission,
+  and the user is responsible for holding a licence for the fonts they install. There is no
+  setting to override a font's permission. The fonts we distribute (craft-fonts, `assets/fonts`)
+  keep the asset policy, `validate_bundled_input`: an open licence declared in the name table, no
+  Source Han / Noto CJK family, nothing Adobe-authored. `PDFCRAFT_FONT_POLICY=open-only` applies
+  that policy to the user's fonts too.
+  - Format text lists every face of the system and per-user font folders (on Windows also the
+    files the `Fonts` registry keys list), `.ttf`, `.otf`, `.ttc` and `.otc` files up to 96 MiB,
+    each face of a collection on its own, read from the installed-font index (a few positioned
+    reads a face, never whole files). Faces whose `fsType` forbids embedding (Restricted, Bitmap
+    only) are listed apart with the note "Embedding not allowed" and are never embedded.
+  - Load font… opens `.ttf`, `.otf`, `.ttc` and `.otc` files up to 96 MiB.
+  - Embedding: an openly licensed standalone font of at most 16 MiB is embedded whole, as before.
+    Any other font that may be embedded (a collection face, a larger font, a font without an open
+    licence, one licensed for preview and print only) needs subset embedding, which is not
+    implemented yet: choosing it says why it can't be used yet (`FontRefusal` in
+    `crates/edit/src/text/editor.rs`). A font that may only be embedded whole (`fsType` no
+    subsetting) is embedded only when it is openly licensed, standalone and at most 16 MiB.
 - `cargo xtask assets` fails when an asset file has no `ATTRIBUTION.toml` entry, an entry's hash is
   missing or wrong, a licence is not on the allowlist or its file is missing, or an image, icon or font
   names Adobe as author, except a font under OFL-1.1 alone. The Adobe non-visual data allowed is the
