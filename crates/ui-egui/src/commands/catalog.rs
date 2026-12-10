@@ -2,7 +2,8 @@
 //! menu-only id, and one [`CommandState`] row per command, so the menus, the palette and the shortcuts read one
 //! enabled, checked and hint rule.
 
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use craft::keymap::{Key, Mods};
 use craft::menu::Chord;
@@ -42,6 +43,9 @@ pub(crate) const CATALOG_ONLY: &[(&str, &str, &str)] = &[
     (DOCUMENT, "Switch to document", "file"),
     ("tool.group", "Tool group", "wrench"),
 ];
+
+/// Catalog-only commands whose rows carry parameters (which panel, document or tool group), each labelled by them.
+const PARAMETERIZED: &[&str] = &[PANEL, DOCUMENT, "tool.group"];
 
 /// Commands whose chords and rows are the framework's clipboard commands.
 const FRAMEWORK_EDIT: &[&str] = &["edit.copy", "edit.paste"];
@@ -151,15 +155,61 @@ pub(crate) fn command_input(app: &mut PdfCraftApp, ctx: &egui::Context) -> Comma
     commands.extend((0..app.recent.len()).map(|index| CommandRef::with_params("file.open_recent", serde_json::json!({ "index": index }))));
     commands.extend((0..app.views.len()).map(|index| CommandRef::with_params(DOCUMENT, serde_json::json!({ "index": index }))));
     commands.extend(PANELS.iter().map(|(_, name, _)| CommandRef::with_params(PANEL, serde_json::json!({ "panel": name }))));
+    let titles = titles(crate::i18n::Lang::from_pref(&app.language));
     let mut states = CommandStates::new();
     for command in commands {
-        let state = state_of(app, ctx, &command, gated);
+        let mut state = state_of(app, ctx, &command, gated);
+        // A row of the recent files, the documents or the panels is labelled by its parameters, not its id.
+        if command.params.is_null()
+            && let Some(title) = titles.get(command.id.as_str())
+        {
+            state = state.title(Arc::clone(title));
+        }
         states.set(command, state);
+    }
+    // The catalog-only commands have no state of their own (enabled, the command's label): a title alone keeps that.
+    for (id, ..) in CATALOG_ONLY.iter().filter(|(id, ..)| !PARAMETERIZED.contains(id)) {
+        if let Some(title) = titles.get(id) {
+            states.set(CommandRef::new(*id), CommandState::new().title(Arc::clone(title)));
+        }
     }
     if *app.command_states != states {
         *app.command_states = states;
     }
     input.states(&app.command_states)
+}
+
+/// Command labels in the interface language, by command id.
+type Titles = HashMap<&'static str, Arc<str>>;
+
+/// Every command's label in `lang`, by id, where it reads differently from the English. The catalog holds the
+/// English labels, and the framework draws a command's control from it (the title bar's and the mode bar's
+/// buttons, their tooltips, the command search), so each state carries the translation as its title. The English
+/// label stays the catalog's, which the command search also matches. Built once per language.
+fn titles(lang: crate::i18n::Lang) -> Arc<Titles> {
+    static BUILT: Mutex<Option<(&'static str, Arc<Titles>)>> = Mutex::new(None);
+    let mut built = BUILT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((code, titles)) = built.as_ref()
+        && *code == lang.code()
+    {
+        return Arc::clone(titles);
+    }
+    let labels = engine::COMMANDS
+        .iter()
+        .map(|spec| (spec.id, spec.label))
+        .chain(EXTRA.iter().map(|(id, label, _)| (*id, *label)))
+        .chain(CATALOG_ONLY.iter().map(|(id, label, _)| (*id, *label)));
+    let mut titles = Titles::new();
+    for (id, label) in labels {
+        let shown = crate::i18n::tr_id(lang, id, label);
+        if shown != label {
+            // The first row of an id is the catalog's (`catalog`).
+            titles.entry(id).or_insert_with(|| Arc::from(shown));
+        }
+    }
+    let titles = Arc::new(titles);
+    *built = Some((lang.code(), Arc::clone(&titles)));
+    titles
 }
 
 fn state_of(app: &PdfCraftApp, ctx: &egui::Context, command: &CommandRef, gated: bool) -> CommandState {

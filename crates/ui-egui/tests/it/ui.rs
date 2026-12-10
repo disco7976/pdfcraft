@@ -2661,6 +2661,40 @@ fn unused_document_tab_space_moves_and_zooms_the_window(os: craft::window::polic
     assert!(h.output().viewport_output[&egui::ViewportId::ROOT].commands.contains(&egui::ViewportCommand::StartDrag));
 }
 
+/// In Traditional Chinese the window shows no English beside its translated menus: the start screen's
+/// words (the framework's, looked up in the app's catalogs) and the title bar's and mode bar's command
+/// buttons, which the framework draws from the command catalog of English labels, show their
+/// translations, as a Traditional Chinese system showed them in English before.
+#[test]
+fn start_screen_and_command_buttons_show_their_translation() {
+    use pdfcraft_ui_egui::i18n::{Lang, tr};
+    const NAME: &str = "start_screen_and_command_buttons_show_their_translation";
+    if support::skip_without_catalogs(NAME) || support::skip_without_glyphs(NAME, "zh-hant", "") {
+        return;
+    }
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(|cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::control::new_app();
+        app.set_option(&egui::Context::default(), "language", "zh-hant").unwrap();
+        app
+    });
+    h.run_steps(6);
+    let chinese = Lang::from_code("zh-hant").expect("zh-hant embedded");
+    let shown = |english: &'static str| {
+        let translated = tr(chinese, english);
+        assert_ne!(translated, english, "zh-hant has {english:?}");
+        translated
+    };
+    h.get_by_label(shown("Pin the folders you open often."));
+    h.state_mut().open_bytes(&egui::Context::default(), "a.pdf", None, support::fixtures::pdf_pages(2)).unwrap();
+    h.run_steps(6);
+    for english in ["Keyboard shortcuts", "Preferences…", "Save", "Print…"] {
+        let label = shown(english);
+        assert!(h.query_by_label(english).is_none(), "{english:?} shows in English");
+        h.get_by(|n| n.role() == egui::accesskit::Role::Button && n.label().as_deref() == Some(label));
+    }
+}
+
 /// The tests find controls by their English labels whatever language the machine is set to. Two of
 /// them, one on a screen of the app's own and one in the framework's shell (the document tabs),
 /// run again here in a process whose OS locale is Taiwan's, where Auto means Traditional Chinese,
