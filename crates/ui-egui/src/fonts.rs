@@ -109,8 +109,16 @@ enum HantLayer {
     /// egui then parses it when it first lays text out, from the embedded bytes (no file is read).
     Stack,
     /// Any other language: the last layer of every family, after the stack's own faces and the
-    /// installed faces the on-demand loader has added. egui asks for it only when a Han or
-    /// Bopomofo character has no face, so the face is not parsed at start-up.
+    /// installed faces the on-demand loader has already added. egui asks for it only when a Han,
+    /// Bopomofo or CJK punctuation character has no face, so the face is not parsed at start-up.
+    ///
+    /// It is not after installed faces the loader has yet to read: the loader reads one only for a
+    /// character drawn as a replacement box, and this provider answers before any box is drawn.
+    /// So a Han character no loaded face has is drawn in this face, not in an installed CJK face
+    /// the machine may have. Putting it after those would need the loader (craft-libs'
+    /// `OnDemandFonts`) to take an in-memory face as its last candidate: egui asks a provider
+    /// once per family and character and keeps a `None`, so this provider can't wait for the
+    /// loader, and finding out what the installed faces cover here would read them up front.
     Lazy(&'static EmbeddedFace),
 }
 
@@ -138,7 +146,8 @@ impl HantLayer {
 /// The bundled Traditional Chinese face as a font provider: egui asks it for a Han, Bopomofo or
 /// CJK punctuation character that none of a family's faces has, and it answers with the face when
 /// the face has that character. Given to the stack as its system provider (the build has none
-/// of its own), which the stack asks after its configured faces.
+/// of its own), which the stack asks after its configured faces and before the on-demand loader
+/// reads an installed face ([`HantLayer::Lazy`]).
 struct BundledHant(&'static EmbeddedFace);
 
 impl FontProvider for BundledHant {
