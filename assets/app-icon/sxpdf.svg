@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<title>SXPDF</title>
+<path d="M102 36 H386 Q404 36 404 54 V366 L294 476 H102 Q84 476 84 458 V54 Q84 36 102 36 Z" fill="#F4E4BC" stroke="#7A4E24" stroke-width="14" stroke-linejoin="round"/>
+<path d="M404 366 Q336 381 318 456 Q309 470 294 476 Z" fill="#DCC48C" stroke="#7A4E24" stroke-width="14" stroke-linejoin="round"/>
+<path d="M128 112 C168 102 198 122 240 112 S322 104 352 112" fill="none" stroke="#4A2E16" stroke-width="15" stroke-linecap="round"/>
+<path d="M128 164 C168 154 198 174 232 164 S306 156 336 164" fill="none" stroke="#4A2E16" stroke-width="15" stroke-linecap="round"/>
+<path d="M128 216 C168 206 198 226 242 216 S326 208 356 216" fill="none" stroke="#4A2E16" stroke-width="15" stroke-linecap="round"/>
+<path d="M128 268 C168 258 198 278 214 268 S270 260 300 268" fill="none" stroke="#4A2E16" stroke-width="15" stroke-linecap="round"/>
+<path d="M128 336 C150 324 176 344 226 336" fill="none" stroke="#4A2E16" stroke-width="15" stroke-linecap="round"/>
+<circle cx="234" cy="342" r="13" fill="#4A2E16"/>
+<g transform="translate(230 336) rotate(-54)">
+<path d="M70 0 C120 -52 260 -64 380 -8 L392 2 C300 34 150 40 70 0 Z" fill="none" stroke="#FBF6E6" stroke-width="16" stroke-linejoin="round"/>
+<path d="M-6 0 L46 -15 L76 -11 L76 11 L46 15 Z" fill="none" stroke="#FBF6E6" stroke-width="16" stroke-linejoin="round"/>
+<path d="M70 0 C120 -52 260 -64 380 -8 L392 2 C300 34 150 40 70 0 Z" fill="#24212E"/>
+<path d="M-6 0 L46 -15 L76 -11 L76 11 L46 15 Z" fill="#24212E"/>
+<path d="M60 0 C160 -6 280 -8 388 -2" fill="none" stroke="#8C86A6" stroke-width="6" stroke-linecap="round"/>
+<path d="M190 -4 L230 -30" stroke="#8C86A6" stroke-width="5" stroke-linecap="round"/>
+<path d="M280 3 L308 17" stroke="#8C86A6" stroke-width="5" stroke-linecap="round"/>
+<path d="M6 0 L40 0" stroke="#FBF6E6" stroke-width="3" stroke-linecap="round"/>
+</g>
+</svg>

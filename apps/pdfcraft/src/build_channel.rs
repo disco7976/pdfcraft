@@ -16,7 +16,7 @@ pub fn is_nightly_version(version: &str) -> bool {
 }
 
 pub fn windows_icon_path(nightly: bool) -> &'static str {
-    if nightly { "../../assets/app-icon/pdfcraft-nightly.ico" } else { "../../assets/app-icon/pdfcraft.ico" }
+    if nightly { "../../assets/app-icon/sxpdf-nightly.ico" } else { "../../assets/app-icon/sxpdf.ico" }
 }
 
 #[cfg(test)]
@@ -25,8 +25,8 @@ mod tests {
 
     #[test]
     fn windows_resource_uses_the_flavor_specific_icon_without_changing_stable() {
-        assert_eq!(windows_icon_path(false), "../../assets/app-icon/pdfcraft.ico");
-        assert_eq!(windows_icon_path(true), "../../assets/app-icon/pdfcraft-nightly.ico");
+        assert_eq!(windows_icon_path(false), "../../assets/app-icon/sxpdf.ico");
+        assert_eq!(windows_icon_path(true), "../../assets/app-icon/sxpdf-nightly.ico");
     }
 
     #[test]

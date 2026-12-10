@@ -194,7 +194,7 @@ class Fixture:
         for relative in (*notices, "packaging/env.sh", "packaging/nightly-common.sh", "packaging/nightly_paths.py",
                          "packaging/macos/nightly.sh", "packaging/macos/nightly-lib.sh",
                          "packaging/macos/Info.plist.in", "packaging/macos/nightly_plist.py",
-                         "assets/app-icon/pdfcraft-nightly.icns"):
+                         "assets/app-icon/sxpdf-nightly.icns"):
             target = checkout / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source / relative, target)
@@ -468,7 +468,7 @@ class Build(unittest.TestCase):
         notice_files.update({f"OFL-{family}.txt": data for family, data in fonts.items()})
         # Shipped Launcher v0.20.3 accepts these leaves only in Resources/docs, except for the root icon.
         expected_files = {f"{resources}/docs/{name}": data for name, data in notice_files.items()}
-        expected_files[f"{resources}/{icon}"] = (source / "assets/app-icon" / icon).read_bytes()
+        expected_files[f"{resources}/{icon}"] = (source / "assets/app-icon/sxpdf-nightly.icns").read_bytes()
         contents = f"{APP}/Contents"
         gui = f"{contents}/MacOS/PdfCraft"
         with zipfile.ZipFile(archive) as zipped:

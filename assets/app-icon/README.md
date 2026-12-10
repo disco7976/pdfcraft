@@ -1,55 +1,63 @@
-# PdfCraft app icon
+# SXPDF app icon
 
-<img src="pdfcraft-small.svg" alt="PdfCraft app icon: an engraved lion's head on red" width="128">
+<img src="sxpdf.svg" alt="SXPDF app icon: a quill pen writing on a sheet of parchment" width="128">
 
-**Creature:** a lion, in a frontal head-and-shoulders portrait, mane running off the bottom of the tile.
+**Subject:** a dark feather quill writing on a warm parchment sheet. The sheet's lower-right corner
+curls up, four lines of handwriting are already on it, and the quill's nib touches the end of the
+fifth line beside a small ink dot.
 
-**Style:** an engraving (woodcut-weight line work) portrait in the Crafting Apps "owl template" framing:
-a full-bleed colour field, no frame or roundel, the animal looking at the viewer and filling the tile.
+**Style:** flat, with a light halo round the quill so it reads on dark taskbars and docks. No tile:
+the sheet itself is the shape.
 
-**Palette:** exactly three colours.
+**Palette:**
 
 | Colour | Hex | Used for |
 |---|---|---|
-| Ink | `#0b0b0c` | line work and the figure's contour |
-| Paper | `#efe9dc` | the figure (the lion's silhouette) |
-| PdfCraft red (app colour) | `#b70228` | the full-bleed field |
+| Parchment | `#F4E4BC` | the sheet |
+| Parchment shade | `#DCC48C` | the curled corner |
+| Edge | `#7A4E24` | the sheet's outline |
+| Ink | `#4A2E16` | the handwriting and the ink dot |
+| Quill | `#24212E` | the feather and nib |
+| Quill highlight | `#8C86A6` | the shaft and the splits in the vane |
+| Halo | `#FBF6E6` | the outline round the quill |
 
-**Tile:** `viewBox="0 0 512 512"`, a rounded square with `rx=112` that clips everything. Windows and Linux
-icons use the full-bleed tile. macOS icons put it on Apple's grid (an 824 px body centred on a transparent
-1024 px canvas).
+Nightly builds use the same drawing on cool grey-blue paper (`#DCE4F0`, `#AFC0D8`, edge `#34507A`).
 
-**Provenance:** the project owner's original drawing, made in ArtCraft (2880 px, keyed to the palette), then
-vectorised (potrace; no filtering or warping).
-Licence: [LICENSE.txt](LICENSE.txt) (`MIT OR Apache-2.0`, like the repo).
+**Small sizes:** `sxpdf-small.svg` is drawn for 16, 20 and 24 px: the sheet and the quill's
+silhouette only, without the handwriting, with heavier outlines and a broader quill.
+
+**Provenance:** original work for SXPDF, written by hand as SVG primitives (no tracing, no
+third-party material). Licence: [LICENSE.txt](LICENSE.txt) (`MIT OR Apache-2.0`, like the repo).
 
 ## Files
 
 | File | What it is |
 |---|---|
-| `pdfcraft.svg` | the master vector (traced at 2048 px); every PNG, `.ico` and `.icns` is rendered from it |
-| `pdfcraft-small.svg` | a lighter vector (traced at 1024 px) for places where size matters, such as this README |
-| `pdfcraft-1024.png` | 1024 px on Apple's grid; also the runtime Dock icon on macOS |
-| `pdfcraft.icns` | macOS icon (16–1024 px) |
-| `pdfcraft.ico` | Windows icon (16–256 px), embedded in `pdfcraft.exe` by `apps/pdfcraft/build.rs` |
+| `sxpdf.svg` | the master vector for 32 px and up |
+| `sxpdf-small.svg` | the master vector for 16-24 px |
+| `sxpdf-1024.png` | 1024 px on Apple's grid (an 824 px body on a transparent 1024 canvas); the runtime Dock icon on macOS |
+| `sxpdf.icns` | macOS icon (16-1024 px, PNG entries) |
+| `sxpdf.ico` | Windows icon: 16, 20, 24, 32, 40, 48, 64 and 128 px as 32-bit bitmaps, 256 px as PNG; embedded in the exe by `apps/pdfcraft/build.rs` |
+| `sxpdf-nightly*` | the same set for nightly builds |
 | `pdfcraft-document.svg` | Windows PDF file icon master: a Lucide document outline, red badge and outlined PDF lettering; no font dependency |
-| `pdfcraft-document.ico` | Windows PDF file icon (16–256 px), embedded as resource 2 in `pdfcraft.exe` |
-| `hicolor/<n>x<n>/apps/ai.storyteller.pdfcraft.png` | Linux hicolor theme, 16–512 px; the 256 px one is the runtime icon on Windows and Linux |
-| `hicolor/scalable/apps/ai.storyteller.pdfcraft.svg` | Linux scalable icon (copy of the master) |
+| `pdfcraft-document.ico` | Windows PDF file icon (16-256 px), embedded as resource 2 in the exe |
+| `hicolor/<n>x<n>/apps/ai.storyteller.pdfcraft.png` | Linux hicolor theme, 16-512 px; the 256 px one is the runtime icon on Windows and Linux |
+| `hicolor/scalable/apps/ai.storyteller.pdfcraft.svg` | Linux scalable icon (copy of `sxpdf.svg`) |
 
-Where it shows: `apps/pdfcraft/src/main.rs` sets the window icon (Dock, taskbar, Alt-Tab, launcher) and the
-Wayland app id `ai.storyteller.pdfcraft`; `packaging/linux/ai.storyteller.pdfcraft.desktop` names the
-hicolor icon.
+The hicolor file name follows the desktop app id `ai.storyteller.pdfcraft`, an internal identifier
+kept from the upstream project (it is never shown).
 
-Windows PDF files use resource 2 (`"pdfcraft.exe",-2`) when PdfCraft is chosen as the default
-reader; the app keeps resource 1. The document outline is adapted from Lucide `file-text`
-1.49.0 (ISC); its badge and outlined lettering are original (`MIT OR Apache-2.0`), covered by
-[LICENSE-document.txt](LICENSE-document.txt). Both icons are embedded, requiring no runtime
-sidecar. This provides a file type icon; first-page thumbnails still need a thumbnail provider.
+Where it shows: `apps/pdfcraft/src/main.rs` sets the window icon (Dock, taskbar, Alt-Tab, launcher);
+`packaging/linux/ai.storyteller.pdfcraft.desktop` names the hicolor icon.
+
+Windows PDF files use resource 2 (`"sxpdf.exe",-2`) when SXPDF is chosen as the default reader; the
+app keeps resource 1. The document outline is adapted from Lucide `file-text` 1.49.0 (ISC); its
+badge and outlined lettering are original (`MIT OR Apache-2.0`), covered by
+[LICENSE-document.txt](LICENSE-document.txt).
 
 ## Regenerate
 
 ```sh
-packaging/icons.sh        # needs resvg and python3; iconutil (macOS) for the .icns
+packaging/icons.sh        # needs resvg and python3 (stdlib only)
 cargo xtask assets        # then update the sha256 values in ATTRIBUTION.toml and run with --write
 ```

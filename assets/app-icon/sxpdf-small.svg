@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<title>SXPDF</title>
+<path d="M102 36 H386 Q404 36 404 54 V326 L254 476 H102 Q84 476 84 458 V54 Q84 36 102 36 Z" fill="#F4E4BC" stroke="#7A4E24" stroke-width="26" stroke-linejoin="round"/>
+<path d="M404 326 Q311 347 287 449 Q275 468 254 476 Z" fill="#DCC48C" stroke="#7A4E24" stroke-width="26" stroke-linejoin="round"/>
+<g transform="translate(230 336) rotate(-54)">
+<path d="M60 0 C110 -88 280 -96 396 -10 L400 6 C300 66 130 70 60 0 Z" fill="none" stroke="#FBF6E6" stroke-width="30" stroke-linejoin="round"/>
+<path d="M-10 0 L44 -30 L84 -24 L84 24 L44 30 Z" fill="none" stroke="#FBF6E6" stroke-width="30" stroke-linejoin="round"/>
+<path d="M60 0 C110 -88 280 -96 396 -10 L400 6 C300 66 130 70 60 0 Z" fill="#24212E"/>
+<path d="M-10 0 L44 -30 L84 -24 L84 24 L44 30 Z" fill="#24212E"/>
+</g>
+</svg>

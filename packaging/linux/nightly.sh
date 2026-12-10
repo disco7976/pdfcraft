@@ -24,7 +24,7 @@ cp "$NIGHTLY_GUI" "$STAGE/pdfcraft-bin"
 chmod 755 "$STAGE/pdfcraft-bin"
 cp "$ROOT/packaging/linux/nightly-launch.sh" "$STAGE/pdfcraft"
 chmod 755 "$STAGE/pdfcraft"
-cp "$ROOT/assets/app-icon/pdfcraft-nightly.png" "$STAGE/pdfcraft-nightly.png"
+cp "$ROOT/assets/app-icon/sxpdf-nightly.png" "$STAGE/pdfcraft-nightly.png"
 nightly_copy_notices "$STAGE"
 # The private mktemp cwd is the helper authority root, not a CLI path parent.
 (cd "$NIGHTLY_WORK" && python3 "$ROOT/packaging/nightly-archive.py" linux stage archive.tar.gz)
