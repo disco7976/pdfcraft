@@ -214,13 +214,85 @@ struct Shaper<'a> {
     subsets: BTreeMap<FaceSlot, EmbeddedSubset>,
 }
 
+/// Where a run of `slot` sits in a line of the chosen font (`primary`, its vertical metrics, and
+/// whether it draws Han): a CJK fallback is centred and sized on it (spec §2.12), anything else
+/// stays as it is. The writer raises (`Ts`) and sizes (`Tf`) each run by it, and the editor shows
+/// the run the same way ([`added_text_runs`](super::added_text_runs)).
+fn slot_placement(chain: &Chain, slot: FaceSlot, primary: Option<VMetrics>, primary_cjk: bool) -> Placement {
+    match (slot, chain.face(slot), primary) {
+        (FaceSlot::Fallback(_), Some(f), Some(p)) if f.is_cjk() => Placement::fallback(&p, primary_cjk, &f.metrics),
+        _ => Placement::NONE,
+    }
+}
+
+/// The chosen font's face (when it has a program), its vertical metrics, and whether it draws
+/// Han: what fallbacks are placed against.
+fn primary_of(t: &AddedText, chosen: &Chosen) -> (Option<Arc<FaceData>>, Option<VMetrics>, bool) {
+    let face = match chosen {
+        Chosen::Resource { face, .. } | Chosen::Face(face) => face.clone(),
+        Chosen::Standard { .. } => None,
+    };
+    let metrics = match chosen {
+        Chosen::Standard { .. } => Some(standard_metrics(t.family)),
+        _ => face.as_ref().map(|f| f.metrics),
+    };
+    let cjk = face.as_ref().is_some_and(|f| f.is_cjk());
+    (face, metrics, cjk)
+}
+
+/// The face of the page font `dict`'s own program, if it embeds one this can read.
+pub(super) fn program_face(doc: &Document, dict: &Dict) -> Option<Arc<FaceData>> {
+    pdfcraft_fonts::pdf::embedded_sfnt(doc, dict)
+        .and_then(|b| FaceData::read(pdfcraft_fonts::FaceBytes::Shared(b.into()), 0, pdfcraft_fonts::FaceOrigin::DocumentSubset).ok())
+        .map(Arc::new)
+}
+
+/// What the item `t` is chosen in, among the page's fonts `taken`: a face the page names by key
+/// (found among `faces`), a page font, or the standard font. `None` when its font resource is not
+/// on the page.
+pub(super) fn chosen_of(doc: &Document, taken: &Dict, t: &AddedText, faces: &dyn FaceResolver) -> Option<Chosen> {
+    let Some(resource) = &t.font_resource else { return Some(Chosen::Standard { resource: String::new() }) };
+    let dict = doc.resolve(taken.get(resource.as_bytes())?).as_dict().cloned()?;
+    if let Some(key) = pdfcraft_fonts::subset::read_face_key(doc, &dict) {
+        return Some(Chosen::Face(faces.by_key(&key)));
+    }
+    let metrics = Metrics::from_dict(doc, &dict);
+    Some(Chosen::Resource { resource: resource.clone(), metrics: Box::new(metrics), face: program_face(doc, &dict) })
+}
+
+/// A run of added text as the writer draws it: `range` in bytes of the item's text (paragraphs
+/// split at `\n`, which belongs to no run), the slot of the chain and its face (`None` for the
+/// standard font, a page font without a program, or [`FaceSlot::None`]), and where it sits.
+#[derive(Clone, Debug)]
+pub struct AddedRun {
+    pub range: std::ops::Range<usize>,
+    pub slot: FaceSlot,
+    pub face: Option<Arc<FaceData>>,
+    pub placement: Placement,
+}
+
+/// The runs of `t` in `chosen`, through the chain [`draw_chained`] draws it with: the same
+/// segmenter and the same placement, so the editor shows what is saved. Reads no file.
+pub(super) fn runs_of(t: &AddedText, chosen: &Chosen, faces: &dyn FaceResolver) -> Vec<AddedRun> {
+    let chain = chain_for(t, chosen, faces);
+    let (face, primary, primary_cjk) = primary_of(t, chosen);
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    for para in t.text.split('\n') {
+        for s in pdfcraft_fonts::segment(para, &chain) {
+            let face = if s.face == FaceSlot::Primary { face.clone() } else { chain.face(s.face).cloned() };
+            let placement = slot_placement(&chain, s.face, primary, primary_cjk);
+            out.push(AddedRun { range: at + s.range.start..at + s.range.end, slot: s.face, face, placement });
+        }
+        at += para.len() + 1;
+    }
+    out
+}
+
 impl Shaper<'_> {
     /// Where a run of `slot` sits: a CJK fallback is centred and sized on the chosen font.
     fn placement(&self, slot: FaceSlot) -> Placement {
-        match (slot, self.chain.face(slot), self.primary) {
-            (FaceSlot::Fallback(_), Some(f), Some(p)) if f.is_cjk() => Placement::fallback(&p, self.primary_cjk, &f.metrics),
-            _ => Placement::NONE,
-        }
+        slot_placement(self.chain, slot, self.primary, self.primary_cjk)
     }
 
     /// A cluster's advance in its face, with the character spacing after each glyph.
@@ -361,16 +433,8 @@ pub(super) fn draw_chained(doc: &mut Document, t: &AddedText, taken: &Dict, with
         .filter(|k| matches!(shown.get(k), Some(Shown::Subset { .. })))
         .filter_map(|k| Some((*k, FaceGlyphs::new(chain.face(*k)?)?)))
         .collect();
-    let chosen_face = match &chosen {
-        Chosen::Resource { face, .. } | Chosen::Face(face) => face.as_ref(),
-        Chosen::Standard { .. } => None,
-    };
-    let primary = match &chosen {
-        Chosen::Standard { .. } => Some(standard_metrics(t.family)),
-        _ => chosen_face.map(|f| f.metrics),
-    };
-    let mut shaper =
-        Shaper { t, chain: &chain, shown, glyphs, primary, primary_cjk: chosen_face.is_some_and(|f| f.is_cjk()), subsets: BTreeMap::new() };
+    let (_, primary, primary_cjk) = primary_of(t, &chosen);
+    let mut shaper = Shaper { t, chain: &chain, shown, glyphs, primary, primary_cjk, subsets: BTreeMap::new() };
     // Lines: each paragraph wrapped by the advances of the faces that draw it.
     let width = (t.rect[2] - t.rect[0]).abs().max(t.size);
     let mut lines: Vec<(String, usize)> = Vec::new();

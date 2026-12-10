@@ -18254,6 +18254,56 @@ fn a_cjk_fallback_run_is_raised_by_the_placement_the_editor_shares() {
     }
 }
 
+#[test]
+fn the_editor_runs_are_the_faces_and_placement_the_writer_draws_with() {
+    let latin = test_face(pdfcraft_fonts::testing::INTER.to_vec(), "TestLatin-Regular");
+    let faces = TestFaces(vec![latin.clone(), han_face()]);
+    let mut doc = fixture();
+    add_in_face(&mut doc, &latin, "AB中文", &faces);
+    let doc = reopen(&doc);
+    let Content::Text(t) = &list_added(&doc)[0].content else { panic!() };
+    let runs = added_text_runs(&doc, 0, t, &faces);
+    let shown: Vec<(&str, Option<&str>)> = runs.iter().map(|r| (&t.text[r.range.clone()], r.face.as_ref().map(|f| &*f.postscript))).collect();
+    assert_eq!(shown, [("AB", Some("TestLatin-Regular")), ("中文", Some("TestHan-Regular"))]);
+    // The writer subset the very face the editor shows, and set the run at the size and rise the
+    // editor offsets it by.
+    let fonts = page_fonts_of(&doc, 0);
+    let (fallback, _) = fonts.iter().find(|(k, _)| k.starts_with("PCFb")).expect("a fallback font");
+    let base = |name: &str| fonts.iter().find(|(k, _)| k == name).map(|(_, f)| String::from_utf8_lossy(f.name(b"BaseFont").unwrap()).into_owned());
+    assert!(base(fallback).unwrap().ends_with("+TestHan-Regular"));
+    let item = added_stream(&doc, 0).unwrap();
+    let size: f64 = item.split(&format!("/{fallback} ")).nth(1).and_then(|r| r.split(' ').next()).unwrap().parse().unwrap();
+    let placement = runs[1].placement;
+    assert!((placement.size(t.size) - size).abs() < 0.001, "{placement:?}: {item}");
+    let rise: f64 = item.split(" Ts").next().and_then(|before| before.rsplit(' ').next()).and_then(|r| r.parse().ok()).unwrap_or(0.0);
+    assert!((placement.rise(t.size) - rise).abs() < 0.001, "{placement:?}: {item}");
+    assert_eq!(runs[0].placement, pdfcraft_fonts::Placement::NONE);
+    // Text no face draws is a run with no face, and a font the page lacks has no runs.
+    let runs = added_text_runs(&doc, 0, &AddedText { text: "中".into(), ..t.clone() }, &TestFaces(vec![]));
+    assert!(runs.iter().all(|r| r.slot == pdfcraft_fonts::FaceSlot::None && r.face.is_none()), "{runs:?}");
+    assert!(added_text_runs(&doc, 0, &AddedText { font_resource: Some("Nope".into()), ..t.clone() }, &faces).is_empty());
+}
+
+#[test]
+fn the_edit_text_preview_takes_each_missing_character_from_the_face_the_rewrite_copies() {
+    let first = test_face(pdfcraft_fonts::testing::inter_as_han_of(pdfcraft_fonts::testing::INTER, "嘅").unwrap(), "TestFirst-Regular");
+    let faces = TestFaces(vec![first, han_face()]);
+    let doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
+    let draft = "ab嘅喆堃";
+    let runs = text::editor_fallback_runs(&doc, 0, "F2", "Arial", false, draft, hant(&faces));
+    let shown: Vec<(&str, Option<&str>)> = runs.iter().map(|r| (&draft[r.range.clone()], r.face.as_ref().map(|f| &*f.postscript))).collect();
+    assert_eq!(shown, [("嘅", Some("TestFirst-Regular")), ("喆堃", Some("TestHan-Regular"))]);
+    // The rewrite draws them from the same faces.
+    let mut written = doc.clone();
+    let (_, subs) = text::rewrite_block_with(&mut written, 0, 0, Some(draft), &text::BlockStyle::default(), hant(&faces)).unwrap();
+    let drawn: Vec<(&str, &str)> = subs.iter().map(|s| (s.used.as_str(), s.chars.as_str())).collect();
+    assert_eq!(drawn, [("TestFirst-Regular", "嘅"), ("TestHan-Regular", "喆堃")]);
+    // What the font shows, or no face draws, has no face of the chain.
+    assert!(text::editor_fallback_runs(&doc, 0, "F2", "Arial", false, "ab", hant(&faces)).is_empty());
+    let none = text::editor_fallback_runs(&doc, 0, "F2", "Arial", false, "ab嘅", hant(&TestFaces(vec![])));
+    assert!(none.iter().all(|r| r.face.as_ref().is_none_or(|f| !f.coverage.has('嘅'))), "{none:?}");
+}
+
 /// Edit text drawing what the page's (subset) font lacks with the faces `faces` offers, as for an
 /// interface in Traditional Chinese.
 fn hant(faces: &TestFaces) -> text::FallbackFaces<'_> {

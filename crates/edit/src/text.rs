@@ -54,10 +54,10 @@ pub use editor::{
     text_editor_fonts, text_editor_fonts_with, text_face_resource, whole_font_check,
 };
 use editor::{builtin_thai_choice, layout_draft};
-pub use fallback::FallbackFaces;
 pub(crate) use fallback::Fallbacks;
 #[cfg(test)]
 use fallback::fallback_face;
+pub use fallback::{EditorFallbackRun, FallbackFaces, editor_fallback_runs};
 use fallback::{
     MAX_TYPE3_GLYPHS, Type3Glyph, chain_request, face_family, needs_type3, no_font_for, same_base_font, same_font, source_encodes, source_family,
     source_program, source_show, source_space, source_width, type3_faces, type3_glyph, write_type3_glyphs,

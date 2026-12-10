@@ -213,6 +213,17 @@ fn validate(c: &Content, faces: &dyn FaceResolver) -> Result<(), EditError> {
     Ok(())
 }
 
+/// The runs added text `t` on `page` is drawn in, each with the face of the fallback chain that
+/// draws it and where it sits (spec §2.10, §2.12): what the editor shows while it is typed, from
+/// the same chain and segmenter as the writer. Empty when its font resource is not on the page.
+/// Reads no file: the resolver answers from faces it has loaded.
+pub fn added_text_runs(doc: &Document, page: usize, t: &AddedText, faces: &dyn FaceResolver) -> Vec<super::AddedRun> {
+    let Some(p) = page_list(doc).into_iter().nth(page) else { return Vec::new() };
+    let pres = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
+    let taken = pres.get(b"Font").map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned()).unwrap_or_default();
+    super::chained::chosen_of(doc, &taken, t, faces).map(|chosen| super::chained::runs_of(t, &chosen, faces)).unwrap_or_default()
+}
+
 /// Write an item's stream (new, or replacing `obj`) and make its resources available to the page.
 fn write(
     doc: &mut Document,

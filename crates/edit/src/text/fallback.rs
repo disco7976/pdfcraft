@@ -507,6 +507,109 @@ pub(crate) fn type3_faces(text: &str, request: &ChainRequest, resolver: &dyn Fac
     Ok((out, hebrew))
 }
 
+/// What [`type3_plan`] gives: the faces in order, whether the text is Hebrew, its unique characters.
+type Type3Plan = (Vec<Arc<FaceData>>, bool, Vec<char>);
+
+/// The faces a Type 3 replacement of `text` draws from, in the order each character tries them,
+/// whether it is Hebrew text, and its unique characters in order of first appearance: the faces
+/// of [`type3_faces`], or the one face that has every character (Japanese text, any region but
+/// Traditional Chinese, keeps one face then, as before the chain). Shared by the writer
+/// ([`type3_font`]) and the editor's preview ([`editor_fallback_runs`]), so both pick one face.
+fn type3_plan(text: &str, request: &ChainRequest, resolver: &dyn FaceResolver) -> Result<Type3Plan, EditError> {
+    let (faces, hebrew) = type3_faces(text, request, resolver)?;
+    // Each unique character once, in order of first appearance.
+    let mut chars = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for ch in text.chars() {
+        if seen.insert(ch) {
+            chars.push(ch);
+        }
+    }
+    // A variation selector has no outline anywhere: it takes a glyph slot of its own, in the font
+    // of the character before it, so the face is chosen by the characters that have outlines.
+    let named: Vec<char> = chars.iter().copied().filter(|ch| !is_variation_selector(*ch)).collect();
+    if named.is_empty() {
+        return Err(EditError::Invalid("replacement text is empty".into()));
+    }
+    let one_face = if hebrew || request.region == HanRegion::Hant {
+        None
+    } else {
+        let refs: Vec<&Arc<FaceData>> = faces.iter().collect();
+        fallback_face(&refs, &named, |face, ch| face.coverage.has(ch)).filter(|face| named.iter().all(|ch| face.coverage.has(*ch))).cloned()
+    };
+    let faces = match one_face {
+        Some(face) => vec![face],
+        None => faces,
+    };
+    Ok((faces, hebrew, chars))
+}
+
+/// A run of a paragraph's draft that Edit text draws with another face than the paragraph's font,
+/// as the editor previews it: `range` is in bytes of the draft, `face` the face whose outlines the
+/// rewrite copies (`None` when no face draws it, which Apply refuses).
+#[derive(Clone, Debug)]
+pub struct EditorFallbackRun {
+    pub range: std::ops::Range<usize>,
+    pub face: Option<Arc<FaceData>>,
+}
+
+/// The runs of `text`, typed in the page font `resource` (named `base_font`) of `page`, that
+/// Edit text draws from fallback faces: the characters the font can't show, each from the face
+/// the rewrite takes its Type 3 outline from ([`type3_plan`], the first face that has it). Text
+/// the font shows whole, or that the standard fonts draw (WinAnsi only), has none. Reads no file:
+/// the resolver answers from faces it has loaded.
+pub fn editor_fallback_runs(
+    doc: &Document,
+    page: usize,
+    resource: &str,
+    base_font: &str,
+    bold: bool,
+    text: &str,
+    faces: FallbackFaces,
+) -> Vec<EditorFallbackRun> {
+    let flat = text.replace('\n', " ");
+    if !needs_type3(&flat) {
+        return Vec::new();
+    }
+    let Ok(p) = page_dict(doc, page) else { return Vec::new() };
+    let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
+    let fonts = res.get(b"Font").map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned()).unwrap_or_default();
+    let metrics = fonts.get(resource.as_bytes()).and_then(|f| doc.dict(f)).map(|d| Metrics::from_dict(doc, &d));
+    let own = |ch: char| ch == '\n' || metrics.as_ref().is_some_and(|m| m.encode(&ch.to_string()).is_some());
+    let missing: String = flat.chars().filter(|ch| !own(*ch)).collect();
+    if missing.is_empty() {
+        return Vec::new();
+    }
+    let request = chain_request(doc, &fonts, resource, base_font, bold, None, faces.region);
+    let plan = type3_plan(&missing, &request, faces.faces).map(|(faces, ..)| faces).unwrap_or_default();
+    let mut runs: Vec<EditorFallbackRun> = Vec::new();
+    for (at, ch) in text.char_indices() {
+        if own(ch) {
+            continue;
+        }
+        let end = at + ch.len_utf8();
+        // A variation selector stays with the character before it.
+        let face = if is_variation_selector(ch) {
+            runs.last().filter(|r| r.range.end == at).and_then(|r| r.face.clone())
+        } else {
+            plan.iter().find(|f| f.coverage.has(ch)).cloned()
+        };
+        match runs.last_mut() {
+            Some(last) if last.range.end == at && same_face(&last.face, &face) => last.range.end = end,
+            _ => runs.push(EditorFallbackRun { range: at..end, face }),
+        }
+    }
+    runs
+}
+
+fn same_face(a: &Option<Arc<FaceData>>, b: &Option<Arc<FaceData>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b) || (a.postscript == b.postscript && a.index == b.index),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
 /// The face of `faces` that draws `ch`: the first that has it, its outline read. `None` when none has it.
 fn first_drawing(faces: &[Arc<FaceData>], ch: char) -> Result<Option<(usize, Vec<u8>, f64)>, EditError> {
     for (i, face) in faces.iter().enumerate().filter(|(_, f)| f.coverage.has(ch)) {
@@ -533,31 +636,7 @@ pub(super) fn type3_font(
     wanted: &str,
     fallbacks: &Fallbacks,
 ) -> Result<Type3Fallback, EditError> {
-    let (faces, hebrew) = type3_faces(text, request, fallbacks.faces.faces)?;
-    // Each unique character once, in order of first appearance.
-    let mut chars = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for ch in text.chars() {
-        if seen.insert(ch) {
-            chars.push(ch);
-        }
-    }
-    // A variation selector has no outline anywhere: it takes a glyph slot of its own below, in the
-    // font of the character before it, so the face is chosen by the characters that have outlines.
-    let named: Vec<char> = chars.iter().copied().filter(|ch| !is_variation_selector(*ch)).collect();
-    if named.is_empty() {
-        return Err(EditError::Invalid("replacement text is empty".into()));
-    }
-    let one_face = if hebrew || request.region == HanRegion::Hant {
-        None
-    } else {
-        let refs: Vec<&Arc<FaceData>> = faces.iter().collect();
-        fallback_face(&refs, &named, |face, ch| face.coverage.has(ch)).filter(|face| named.iter().all(|ch| face.coverage.has(*ch))).cloned()
-    };
-    let faces = match one_face {
-        Some(face) => vec![face],
-        None => faces,
-    };
+    let (faces, hebrew, chars) = type3_plan(text, request, fallbacks.faces.faces)?;
     let per_font = fallbacks.max_glyphs.clamp(1, MAX_TYPE3_GLYPHS);
     // Each face's glyphs, in order of first use; the face of the last character drawn.
     let mut groups: Vec<(usize, Vec<Type3Glyph>)> = Vec::new();

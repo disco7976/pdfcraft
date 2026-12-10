@@ -7,8 +7,8 @@ use super::{
     Content, Dict, Document, EditError, GlyphError, GlyphOutline, Object, PdfString, ShapedScript, align_code, literal, matrix_number, n,
     shaped_glyph, win_ansi,
 };
+use pdfcraft_fonts::FaceResolver;
 use pdfcraft_fonts::shaped_text::{self, ShapedFonts};
-use pdfcraft_fonts::{FaceBytes, FaceData, FaceOrigin, FaceResolver};
 
 pub(super) fn standard_font(t: &AddedText) -> Dict {
     let mut font = Dict::new();
@@ -332,9 +332,7 @@ pub(super) fn draw(
                 let metrics = pdfcraft_fonts::pdf::Metrics::from_dict(doc, &font_dict);
                 // What the font can't show comes from the fallback chain.
                 if metrics.encode(&t.text.replace(['\n', '\r'], "")).is_none() {
-                    let face = pdfcraft_fonts::pdf::embedded_sfnt(doc, &font_dict)
-                        .and_then(|b| FaceData::read(FaceBytes::Shared(b.into()), 0, FaceOrigin::DocumentSubset).ok())
-                        .map(std::sync::Arc::new);
+                    let face = super::chained::program_face(doc, &font_dict);
                     let base = pdfcraft_fonts::pdf::base_font_name(doc, &font_dict);
                     let wanted = base.rsplit('+').next().unwrap_or_default().to_owned();
                     let chosen = Chosen::Resource { resource: resource.clone(), metrics: Box::new(metrics), face };
