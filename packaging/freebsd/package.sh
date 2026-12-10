@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build PdfCraft for FreeBSD and package it:
+# Build SXPDF for FreeBSD and package it:
 #   $DIST/pdfcraft-<version>-freebsd-<arch>.tar.gz   a /usr/local-style tree (bin/, share/)
 #
 # Extract it into /usr/local (or anywhere, and run bin/pdfcraft from there). The desktop entry,
@@ -48,7 +48,7 @@ if [[ -n "${CARGO_BUILD_TARGET:-}" ]] && [[ "$(uname -s)" != FreeBSD ]]; then
 fi
 BASENAME="pdfcraft-$VERSION-freebsd-$ARCH"
 
-echo "==> PdfCraft $VERSION for FreeBSD $ARCH"
+echo "==> SXPDF $VERSION for FreeBSD $ARCH"
 
 if [[ "$SKIP_BUILD" = 0 ]]; then
   (cd "$ROOT" && cargo build --release --locked ${CARGO_BUILD_TARGET:+--target "$CARGO_BUILD_TARGET"} -p pdfcraft -p pdfcraft-cli)

@@ -42,7 +42,7 @@ class NightlyMetadata(unittest.TestCase):
             self.assertNotIn(key, rendered)
         self.assertNotEqual(rendered["CFBundleIdentifier"], stable["CFBundleIdentifier"])
         self.assertEqual(rendered["CFBundleIdentifier"], "ai.storyteller.pdfcraft.nightly")
-        self.assertEqual(rendered["CFBundleExecutable"], "PdfCraft")
+        self.assertEqual(rendered["CFBundleExecutable"], "SXPDF")
         self.assertEqual(rendered["PdfCraftVersion"], VERSION)
         self.assertEqual(rendered["PdfCraftBuildCommit"], COMMIT)
         self.assertTrue(VERSION.startswith(rendered["CFBundleVersion"] + "-nightly."))

@@ -82,7 +82,7 @@ mod web {
             Box::pin(wait(replies, dispatch))
         });
         if let Err(e) = Rc::new(PageApi::new(APP, methods(), request)).install() {
-            eframe::web_sys::console::warn_1(&format!("PdfCraft: couldn't install window.{APP}: {e:?}").into());
+            eframe::web_sys::console::warn_1(&format!("SXPDF: couldn't install window.{APP}: {e:?}").into());
         }
     }
 

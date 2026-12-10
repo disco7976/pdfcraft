@@ -33,10 +33,10 @@ def render(template: bytes, version: str, commit: str) -> bytes:
     for key in ASSOCIATIONS:
         data.pop(key, None)
     data.update(
-        CFBundleDisplayName="PdfCraft Nightly",
-        CFBundleName="PdfCraft Nightly",
+        CFBundleDisplayName="SXPDF Nightly",
+        CFBundleName="SXPDF Nightly",
         CFBundleIdentifier=IDENTIFIER,
-        CFBundleExecutable="PdfCraft",
+        CFBundleExecutable="SXPDF",
         CFBundleIconFile="pdfcraft-nightly",
         CFBundleShortVersionString=match[1],
         CFBundleVersion=match[1],
