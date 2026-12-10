@@ -2,7 +2,9 @@ use super::draw::{draw, params};
 use super::layout::{first_undrawable_with, is_thai, nums, shaped_arabic, thai_error};
 use super::types::{Added, AddedImage, AddedText, CHAR_SPACING_LIMIT, Family, Ink, MarkerScan, TAG};
 use super::{Content, Dict, Document, EditError, GlyphError, MarkKind, ObjRef, Object, Stream, align_from, check, contents, page_list, place_tagged};
-use pdfcraft_fonts::{BundledOnly, FaceResolver, GlyphSubstitution};
+use std::sync::Arc;
+
+use pdfcraft_fonts::{BundledOnly, FaceData, FaceResolver, GlyphSubstitution};
 
 /// A text item's gray or CMYK ink. Items written before inks, and an ink out of range or not
 /// made only of numbers (a `/Gray` name, a `/CMYK` entry that isn't a number), have none: the
@@ -218,10 +220,35 @@ fn validate(c: &Content, faces: &dyn FaceResolver) -> Result<(), EditError> {
 /// the same chain and segmenter as the writer. Empty when its font resource is not on the page.
 /// Reads no file: the resolver answers from faces it has loaded.
 pub fn added_text_runs(doc: &Document, page: usize, t: &AddedText, faces: &dyn FaceResolver) -> Vec<super::AddedRun> {
+    added_text_runs_with(doc, page, t, faces, &mut super::chained::read_program)
+}
+
+/// [`added_text_runs`], with the face of a page font's own program found through `program`,
+/// which may answer from a cache (the program is decompressed and parsed otherwise, on every
+/// keystroke).
+pub fn added_text_runs_with(
+    doc: &Document,
+    page: usize,
+    t: &AddedText,
+    faces: &dyn FaceResolver,
+    program: super::ProgramFace<'_>,
+) -> Vec<super::AddedRun> {
     let Some(p) = page_list(doc).into_iter().nth(page) else { return Vec::new() };
     let pres = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     let taken = pres.get(b"Font").map(|f| doc.resolve(f)).and_then(|f| f.as_dict().cloned()).unwrap_or_default();
-    super::chained::chosen_of(doc, &taken, t, faces).map(|chosen| super::chained::runs_of(t, &chosen, faces)).unwrap_or_default()
+    super::chained::chosen_of(doc, &taken, t, faces, program).map(|chosen| super::chained::runs_of(t, &chosen, faces)).unwrap_or_default()
+}
+
+/// The runs `text` is drawn in when added in `face` (a face the session loaded), or in the
+/// standard font of `t`'s family when `None`: which characters the chosen font draws, which a
+/// fallback face draws and why, and which no face draws ([`FaceSlot::None`](pdfcraft_fonts::FaceSlot::None)).
+/// Needs no document. Reads no file.
+pub fn coverage_runs(t: &AddedText, face: Option<Arc<FaceData>>, faces: &dyn FaceResolver) -> Vec<super::AddedRun> {
+    let chosen = match face {
+        Some(f) => super::chained::Chosen::Face(Some(f)),
+        None => super::chained::Chosen::Standard { resource: String::new() },
+    };
+    super::chained::runs_of(t, &chosen, faces)
 }
 
 /// Write an item's stream (new, or replacing `obj`) and make its resources available to the page.

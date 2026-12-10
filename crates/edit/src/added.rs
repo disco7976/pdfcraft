@@ -20,7 +20,7 @@ mod layout;
 mod store;
 mod types;
 
-pub use chained::AddedRun;
+pub use chained::{AddedRun, ProgramFace};
 pub(crate) use draw::thai_glyph_resources;
 #[cfg(test)]
 use draw::{GLYPHS_PER_FONT, LaidLine, draw_laid_shaped};
@@ -34,7 +34,8 @@ pub use layout::{PASTE_STEP, first_undrawable, first_undrawable_with, lines, pas
 #[cfg(test)]
 use pdfcraft_fonts::ShapedCluster;
 pub use store::{
-    add_content, add_content_with, added_text_runs, delete_content, isolate_content, list_added, scan_markers, update_content, update_content_with,
+    add_content, add_content_with, added_text_runs, added_text_runs_with, coverage_runs, delete_content, isolate_content, list_added, scan_markers,
+    update_content, update_content_with,
 };
 pub use types::{Added, AddedImage, AddedText, Align, CHAR_SPACING_LIMIT, Family, Ink, MarkerScan};
 

@@ -95,6 +95,22 @@ impl TextFaces {
     }
 }
 
+impl TextFaces {
+    /// The chosen face named `name` (its PostScript or family name, either case), the one loaded
+    /// last when several are.
+    pub fn find(&self, name: &str) -> Option<Arc<FaceData>> {
+        let chosen = self.chosen.lock().ok()?;
+        chosen
+            .iter()
+            .rev()
+            .map(|(_, f)| f)
+            .find(|f| {
+                f.postscript.eq_ignore_ascii_case(name) || f.family.eq_ignore_ascii_case(name) || f.family.to_lowercase() == name.to_lowercase()
+            })
+            .cloned()
+    }
+}
+
 impl FaceResolver for TextFaces {
     fn candidates(&self, want: &ChainRequest) -> Vec<Arc<FaceData>> {
         self.fallback().candidates(want)

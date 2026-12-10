@@ -250,14 +250,25 @@ pub(super) fn program_face(doc: &Document, dict: &Dict) -> Option<Arc<FaceData>>
 /// What the item `t` is chosen in, among the page's fonts `taken`: a face the page names by key
 /// (found among `faces`), a page font, or the standard font. `None` when its font resource is not
 /// on the page.
-pub(super) fn chosen_of(doc: &Document, taken: &Dict, t: &AddedText, faces: &dyn FaceResolver) -> Option<Chosen> {
+pub(super) fn chosen_of(doc: &Document, taken: &Dict, t: &AddedText, faces: &dyn FaceResolver, program: ProgramFace<'_>) -> Option<Chosen> {
     let Some(resource) = &t.font_resource else { return Some(Chosen::Standard { resource: String::new() }) };
     let dict = doc.resolve(taken.get(resource.as_bytes())?).as_dict().cloned()?;
     if let Some(key) = pdfcraft_fonts::subset::read_face_key(doc, &dict) {
         return Some(Chosen::Face(faces.by_key(&key)));
     }
     let metrics = Metrics::from_dict(doc, &dict);
-    Some(Chosen::Resource { resource: resource.clone(), metrics: Box::new(metrics), face: program_face(doc, &dict) })
+    let face = program(resource, &mut || program_face(doc, &dict));
+    Some(Chosen::Resource { resource: resource.clone(), metrics: Box::new(metrics), face })
+}
+
+/// How the face of a page font's own program is found: given the resource name and the read
+/// ([`program_face`], which decompresses and parses the program), a caller may answer from a
+/// cache instead of reading it again.
+pub type ProgramFace<'a> = &'a mut dyn FnMut(&str, &mut dyn FnMut() -> Option<Arc<FaceData>>) -> Option<Arc<FaceData>>;
+
+/// Read the program every time: no cache.
+pub(super) fn read_program(_: &str, read: &mut dyn FnMut() -> Option<Arc<FaceData>>) -> Option<Arc<FaceData>> {
+    read()
 }
 
 /// A run of added text as the writer draws it: `range` in bytes of the item's text (paragraphs
@@ -269,6 +280,8 @@ pub struct AddedRun {
     pub slot: FaceSlot,
     pub face: Option<Arc<FaceData>>,
     pub placement: Placement,
+    /// Why the run isn't drawn with the chosen font; `None` when it is, or with no chosen font.
+    pub why: Option<SubstReason>,
 }
 
 /// The runs of `t` in `chosen`, through the chain [`draw_chained`] draws it with: the same
@@ -282,7 +295,7 @@ pub(super) fn runs_of(t: &AddedText, chosen: &Chosen, faces: &dyn FaceResolver) 
         for s in pdfcraft_fonts::segment(para, &chain) {
             let face = if s.face == FaceSlot::Primary { face.clone() } else { chain.face(s.face).cloned() };
             let placement = slot_placement(&chain, s.face, primary, primary_cjk);
-            out.push(AddedRun { range: at + s.range.start..at + s.range.end, slot: s.face, face, placement });
+            out.push(AddedRun { range: at + s.range.start..at + s.range.end, slot: s.face, face, placement, why: s.why });
         }
         at += para.len() + 1;
     }

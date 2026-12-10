@@ -180,3 +180,49 @@ fn edit_text_draws_traditional_characters_the_page_font_lacks_from_the_session_s
         assert!(text.contains("ab嘅喆堃"), "the text reads back as typed: {text:?}");
     }
 }
+
+/// The report the badge counts is read from the fonts the edits wrote: the same entries the edits
+/// said, and the same after saving and reopening, in Add text and in Edit text alike.
+#[test]
+fn the_substitution_report_is_rebuilt_from_the_saved_file() {
+    let (mut s, id) = session();
+    assert!(s.get(id).unwrap().font_substitutions().is_empty(), "a new page has none");
+    let notices = add_in(&mut s, id, INTER.to_vec(), "ABC中文");
+    let said = substitutions(&notices);
+    let report = s.get(id).unwrap().font_substitutions();
+    let han = report.iter().find(|r| r.used == "TestHan").unwrap_or_else(|| panic!("{report:?}"));
+    let told = said.iter().find(|r| r.used == "TestHan").unwrap();
+    assert_eq!((han.page, &han.wanted, han.why), (told.page, &told.wanted, told.why), "the report names what the edit said");
+    assert!(han.chars.contains('中') && han.chars.contains('文') && !han.chars.contains('A'), "{han:?}");
+    let count = s.get(id).unwrap().substituted_chars();
+    assert!(count >= 2, "{count}");
+
+    let reopened = s.open("saved.pdf", None, s.save_bytes(id).unwrap(), None).unwrap();
+    let again = s.get(reopened).unwrap().font_substitutions();
+    assert_eq!(*again, *report, "the report survives saving and reopening");
+    assert_eq!(s.get(reopened).unwrap().substituted_chars(), count);
+
+    // Undo takes the text away, and the report with it.
+    s.undo(id).unwrap();
+    assert!(s.get(id).unwrap().font_substitutions().iter().all(|r| r.used != "TestHan"), "{:?}", s.get(id).unwrap().font_substitutions());
+}
+
+/// Coverage of text in a loaded face: what it draws, what a fallback draws and why, and what no
+/// face draws, without a document.
+#[test]
+fn coverage_says_which_face_draws_each_run() {
+    let (s, _) = session();
+    let key = s.load_text_face(Arc::from(INTER.to_vec()), 0, FaceOrigin::UserFile).unwrap();
+    let runs = s.text_font_coverage("AB中\u{10FFFD}", Some(&key.postscript), false).unwrap();
+    let text = "AB中\u{10FFFD}";
+    let of = |c: char| runs.iter().find(|r| text[r.range.clone()].contains(c)).unwrap_or_else(|| panic!("{runs:?}"));
+    assert_eq!(of('A').slot, pdfcraft_fonts::FaceSlot::Primary);
+    assert_eq!(of('A').why, None);
+    let han = of('中');
+    assert!(matches!(han.slot, pdfcraft_fonts::FaceSlot::Fallback(_)), "{han:?}");
+    assert_eq!((han.face.as_ref().map(|f| f.family.to_string()), han.why), (Some("TestHan".into()), Some(SubstReason::MissingGlyph)));
+    assert_eq!(of('\u{10FFFD}').slot, pdfcraft_fonts::FaceSlot::None, "a private-use character no face has");
+    assert!(s.text_font_coverage("x", Some("NoSuchFont-Regular"), false).is_err(), "an unknown font is refused by name");
+    let standard = s.text_font_coverage("AB中", None, false).unwrap();
+    assert!(standard.iter().any(|r| matches!(r.slot, pdfcraft_fonts::FaceSlot::Fallback(_))), "the standard font draws no Han: {standard:?}");
+}

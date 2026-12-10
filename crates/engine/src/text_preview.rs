@@ -145,14 +145,6 @@ impl Document {
         self.editor.as_ref().and_then(|e| pdfcraft_edit::text::text_editor_fonts_with(&e.cos, page, faces).ok()).unwrap_or_default()
     }
 
-    /// The runs added text `t` on `page` is drawn in, each with the face of the fallback chain
-    /// that draws it and where it sits, from the chain and segmenter Add text writes with
-    /// ([`pdfcraft_edit::added_text_runs`]): what the editor shows while it is typed. `faces` is
-    /// the session's ([`Session::text_faces`](crate::Session::text_faces)). Reads no file.
-    pub fn added_text_runs(&self, page: usize, t: &crate::AddedText, faces: &dyn pdfcraft_fonts::FaceResolver) -> Vec<crate::AddedRun> {
-        self.editor.as_ref().and_then(|e| guard(|| pdfcraft_edit::added_text_runs(&e.cos, page, t, faces)).ok()).unwrap_or_default()
-    }
-
     /// The runs of a paragraph draft typed in the page font `resource` that Edit text draws from
     /// fallback faces, each with the face its Type 3 outlines are copied from
     /// ([`pdfcraft_edit::text::editor_fallback_runs`]), for the editor to show them in that face.

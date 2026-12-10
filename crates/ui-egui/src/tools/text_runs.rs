@@ -336,6 +336,7 @@ mod tests {
             slot: pdfcraft_fonts::FaceSlot::Fallback(0),
             face: Some(han.clone()),
             placement: pdfcraft_fonts::Placement { scale: 1.1, rise_em: 0.1 },
+            why: Some(pdfcraft_fonts::SubstReason::MissingGlyph),
         };
         let shown = added_runs(std::slice::from_ref(&run), &ready);
         assert_eq!((shown[0].family.clone(), shown[0].scale, shown[0].rise_em), (None, 1.0, 0.0), "the interface family, unmoved, while it loads");

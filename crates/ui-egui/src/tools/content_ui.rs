@@ -101,7 +101,7 @@ impl RunsMemo {
             return runs;
         }
         let t = AddedText { text: d.text.clone(), ..d.style.clone() };
-        let runs = Arc::new(doc.added_text_runs(d.page, &t, faces.resolver()));
+        let runs = Arc::new(doc.added_text_runs(d.page, &t, faces.resolver(), generation));
         *self.0.borrow_mut() = Some(((d.page, d.text.clone(), d.style.clone(), generation), Arc::clone(&runs)));
         runs
     }
@@ -2115,7 +2115,7 @@ mod tests {
         // Every face the text could take, served before typing starts (the queue's job).
         let probe = AddedText { text: "AB中文ㄓ".into(), ..cv.draft.as_ref().unwrap().style.clone() };
         let mut ready = crate::text_runs::ReadyFaces::new();
-        let defs = served(&doc.added_text_runs(0, &probe, cv.faces.resolver()), &mut ready);
+        let defs = served(&doc.added_text_runs(0, &probe, cv.faces.resolver(), cv.faces.generation()), &mut ready);
         cv.draft.as_mut().unwrap().faces = ready;
         let ctx = egui::Context::default();
         ctx.set_fonts(defs);

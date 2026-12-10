@@ -1323,6 +1323,31 @@ impl Metrics {
         self.unicode.text(code)
     }
 
+    /// The characters the font's Unicode mapping gives, each once, in code order: at most `limit`
+    /// codes are read (a range counts each of its codes). For a subset PdfCraft wrote, these are
+    /// the characters it has glyphs for.
+    pub fn mapped_text(&self, limit: usize) -> String {
+        let u = &self.unicode;
+        let mut codes: Vec<u32> = u.explicit.keys().copied().take(limit).collect();
+        for r in &u.ranges {
+            let room = limit.saturating_sub(codes.len());
+            codes.extend((r.lo..=r.hi).take(room));
+        }
+        codes.extend(u.encoding.keys().copied().take(limit.saturating_sub(codes.len())));
+        codes.sort_unstable();
+        codes.dedup();
+        let mut seen = std::collections::HashSet::new();
+        let mut out = String::new();
+        for code in codes {
+            for c in self.text_of(code).iter().flat_map(|t| t.chars()) {
+                if seen.insert(c) {
+                    out.push(c);
+                }
+            }
+        }
+        out
+    }
+
     /// Whether the font has a glyph for `code` (subset fonts lack the glyphs they don't use).
     /// Only asked for codes the font's Unicode mapping gives: a subset's `ToUnicode` lists the
     /// glyphs it kept, while its `/W` leaves out those of the default width (#1443).

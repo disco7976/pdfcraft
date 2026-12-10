@@ -77,10 +77,13 @@ mod page_streams;
 pub use convert_colours::{ColourTarget, ConvertColours, Converted as ColoursConverted, ImageRecolour, convert_colours};
 pub use hairlines::{Fixed as HairlinesFixed, Hairlines, fix_hairlines};
 pub mod added;
+mod substitutions;
 pub use added::{
-    Added, AddedImage, AddedRun, AddedText, Align, Content, Family, Ink, MarkerScan, add_content, add_content_with, added_text_runs, delete_content,
-    first_undrawable, first_undrawable_with, isolate_content, list_added, scan_markers, update_content, update_content_with,
+    Added, AddedImage, AddedRun, AddedText, Align, Content, Family, Ink, MarkerScan, ProgramFace, add_content, add_content_with, added_text_runs,
+    added_text_runs_with, coverage_runs, delete_content, first_undrawable, first_undrawable_with, isolate_content, list_added, scan_markers,
+    update_content, update_content_with,
 };
+pub use substitutions::{MAX_REPORTED_FONTS, font_substitutions};
 
 mod apply;
 mod marks;
