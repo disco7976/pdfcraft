@@ -176,9 +176,13 @@ const INTER_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/Inter-Medium.t
 const INTER_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf");
 const JETBRAINS_MONO: &[u8] = include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf");
 
-/// The OS locale tag, which orders the regional Han faces when the interface language has none.
+/// The OS locale tag, which orders the regional Han faces when the interface language has none;
+/// the one `i18n::pin_system_locale` pinned in its place.
 #[cfg(not(target_arch = "wasm32"))]
 fn os_locale() -> Option<String> {
+    if let Some(tag) = crate::i18n::pinned_locale() {
+        return Some(tag.to_owned());
+    }
     static LOCALE: LazyLock<Option<String>> =
         LazyLock::new(|| ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(|name| std::env::var(name).ok().filter(|v| !v.is_empty())));
     LOCALE.clone()

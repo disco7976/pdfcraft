@@ -44,6 +44,7 @@ fn harness() -> (Harness<'static, PdfCraftApp>, Arc<ScriptedFiles>) {
     let host = Arc::new(Host::builder(AppInfo { id: "pdfcraft", name: "PdfCraft", version: "0" }).jobs(jobs.clone()).files(files.clone()).build());
 
     let (intake, _sender) = FileIntake::new(Wake::none());
+    crate::support::english_system();
     let services = AppServices::new(
         Wake::none(),
         Clipboard::new(EventClipboard::new(|| 0, |_| Ok(0))),

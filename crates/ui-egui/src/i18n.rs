@@ -402,16 +402,47 @@ pub fn lang_from_tag(tag: &str) -> Option<Lang> {
     cands.iter().find_map(|c| Lang::from_code(c))
 }
 
+/// The system language, once [`system_lang`] has read it or [`pin_system_locale`] has set it.
+static SYSTEM: OnceLock<Lang> = OnceLock::new();
+
+/// The locale tag [`pin_system_locale`] stands in for the OS's.
+static PINNED_LOCALE: OnceLock<String> = OnceLock::new();
+
 /// The system language (cached). English when it can't be determined.
 pub fn system_lang() -> Lang {
     // Tests drive the UI by its English labels whatever the developer's locale is. This covers
     // the unit tests; the integration tests link the library as it ships, where `cfg!(test)` is
-    // off, so each of their harnesses pins the `language` option to `en` instead.
+    // off, so their harnesses call `pin_system_locale` instead.
     if cfg!(test) {
         return Lang::EN;
     }
-    static SYSTEM: OnceLock<Lang> = OnceLock::new();
     *SYSTEM.get_or_init(detect_system_lang)
+}
+
+/// Makes this process read `tag` (`en-US`, `zh_TW.UTF-8`) as the OS locale instead of the OS's
+/// own: Auto (`language = "auto"`, the default) then resolves to its language, in the app and in
+/// the framework's shell alike, and the interface fonts order the Han faces by it. For test
+/// harnesses, which drive the UI by its English labels whatever the machine's language is, and for
+/// an embedder that must not follow the OS.
+///
+/// It must come before anything reads the system language; `true` when the pin holds (also when
+/// an earlier call pinned the same tag), `false` when the language was already read or pinned
+/// otherwise, or `tag` names no language PdfCraft offers.
+pub fn pin_system_locale(tag: &str) -> bool {
+    let tag = tag.trim();
+    let Some(lang) = lang_from_tag(tag) else { return false };
+    if SYSTEM.get().is_some_and(|read| *read != lang) || PINNED_LOCALE.get().is_some_and(|pinned| pinned != tag) {
+        return false;
+    }
+    let language = *SYSTEM.get_or_init(|| lang) == lang;
+    let locale = PINNED_LOCALE.get_or_init(|| tag.to_owned()) == tag;
+    language && locale
+}
+
+/// The tag [`pin_system_locale`] pinned, when one was.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn pinned_locale() -> Option<&'static str> {
+    PINNED_LOCALE.get().map(String::as_str)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

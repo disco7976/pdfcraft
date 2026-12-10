@@ -127,6 +127,7 @@ pub(crate) fn clipboard_app(ctx: &egui::Context, copies: &Copies) -> PdfCraftApp
             Ok(0)
         },
     ));
+    crate::support::english_system();
     let services = pdfcraft_ui_egui::AppServices::new(
         craft::host::Wake::none(),
         clipboard,

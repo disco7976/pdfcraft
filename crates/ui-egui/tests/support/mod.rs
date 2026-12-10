@@ -5,6 +5,9 @@ pub fn new_app() -> pdfcraft_ui_egui::PdfCraftApp {
     use craft::platform::clipboard::{Clipboard, SystemClipboard};
     use craft::platform::open::FileIntake;
     use craft::platform::watch::FileWatch;
+    // The tests find controls by their English labels, and the app follows the OS language while
+    // `language` is Auto: read US English as the OS locale whatever the machine's is.
+    assert!(pdfcraft_ui_egui::i18n::pin_system_locale("en-US"), "the system language was read before the test pinned it");
     let host = Host::builder(AppInfo { id: "pdfcraft", name: "PdfCraft", version: "test" }).build();
     let services = pdfcraft_ui_egui::AppServices::new(
         Wake::none(),

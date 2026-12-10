@@ -170,6 +170,7 @@ fn services() -> AppServices {
     let recovery = std::env::temp_dir().join(format!("pdfcraft-pointer-{}", std::process::id()));
     let (intake, _sender) = craft::platform::open::FileIntake::new(Wake::none());
     let watch = craft::platform::watch::FileWatch::new(Wake::none()).inline();
+    crate::support::english_system();
     AppServices::new(Wake::none(), clipboard, Some(recovery), None, intake, watch)
 }
 

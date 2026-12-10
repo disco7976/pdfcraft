@@ -22,6 +22,8 @@ fn catalog(code: &str) -> String {
 /// The interface stack for the language `code` (English when it is not embedded), as one set of
 /// definitions: each family's chain, including the faces asked after the system fonts.
 fn definitions(code: &str) -> FontDefinitions {
+    // The OS locale orders the Han faces of a language that has no region of its own (English).
+    crate::support::english_system();
     ui_fonts(Lang::from_code(code).unwrap_or(Lang::EN)).stack().flat_definitions()
 }
 

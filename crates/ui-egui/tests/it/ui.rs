@@ -1625,6 +1625,7 @@ fn host_app(jobs: std::sync::Arc<dyn craft::host::Jobs>, intake: craft::platform
     use craft::platform::watch::FileWatch;
     let info = AppInfo { id: "pdfcraft", name: "PdfCraft", version: "0" };
     let host = Host::builder(info).jobs(jobs).files(std::sync::Arc::new(ScriptedFiles::new())).build();
+    crate::support::english_system();
     let services = pdfcraft_ui_egui::AppServices::new(
         Wake::none(),
         Clipboard::new(SystemClipboard::new()),
@@ -2628,6 +2629,7 @@ fn unused_document_tab_space_moves_and_zooms_the_window(os: craft::window::polic
     use craft::ui::testing::windows::set_os;
     use craft::window::policy::{self, Backend, Desktop, Runtime, TitleBarPref, WindowKind};
     let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).with_step_dt(1.0 / 60.0).build_eframe(|cc| {
+        support::english_system();
         let desktop = Desktop { kind: Default::default(), ssd: None, gtk_theme: None, icon_theme: None };
         let frame = policy::decide(os, Runtime::Native, Backend::X11, &desktop, WindowKind::Main, TitleBarPref::Integrated, None);
         assert!(os != policy::Os::Mac || matches!(frame.frame, policy::Frame::Inset(_)), "macOS draws an inset title bar");
@@ -2657,6 +2659,34 @@ fn unused_document_tab_space_moves_and_zooms_the_window(os: craft::window::polic
     support::input::one_frame(&mut h, [button(true)]);
     support::input::one_frame(&mut h, [egui::Event::PointerMoved(empty + egui::vec2(20.0, 0.0))]);
     assert!(h.output().viewport_output[&egui::ViewportId::ROOT].commands.contains(&egui::ViewportCommand::StartDrag));
+}
+
+/// The tests find controls by their English labels whatever language the machine is set to. Two of
+/// them, one on a screen of the app's own and one in the framework's shell (the document tabs),
+/// run again here in a process whose OS locale is Taiwan's, where Auto means Traditional Chinese,
+/// and pass there as here.
+#[test]
+fn tests_pass_on_a_traditional_chinese_system() {
+    const LOCALE: &str = "zh_TW.UTF-8";
+    if !pdfcraft_ui_egui::i18n::catalogs_embedded() {
+        eprintln!("skipped: built without craft-i18n, so every language reads English");
+        return;
+    }
+    let chinese = pdfcraft_ui_egui::i18n::lang_from_tag(LOCALE).expect("Traditional Chinese is embedded");
+    assert_ne!(chinese, pdfcraft_ui_egui::i18n::Lang::EN);
+    assert_ne!(pdfcraft_ui_egui::i18n::tr(chinese, "Documents"), "Documents", "the shell's label differs in Traditional Chinese");
+    let exe = std::env::current_exe().expect("the test executable");
+    for test in ["ui::unused_document_tab_space_moves_and_maximizes_the_integrated_window", "ocr::ocr_verify_screen_controls_keyboard_and_accept"] {
+        let out = std::process::Command::new(&exe)
+            .args(["--exact", test, "--test-threads=1"])
+            .env("LC_ALL", LOCALE)
+            .env("LC_MESSAGES", LOCALE)
+            .env("LANG", LOCALE)
+            .output()
+            .expect("the test executable runs");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && stdout.contains("1 passed"), "{test} under {LOCALE}:\n{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
+    }
 }
 
 /// #8999: the reader, rather than the zoom spin button, gets keys after a click beside a page.

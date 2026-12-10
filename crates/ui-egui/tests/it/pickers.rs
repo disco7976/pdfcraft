@@ -109,6 +109,7 @@ fn rig_with_file_service(docs: &[usize], files: Arc<ScriptedFiles>, file_service
     let host = Arc::new(Host::builder(AppInfo { id: "pdfcraft", name: "PdfCraft", version: "0" }).jobs(jobs.clone()).files(file_service).build());
 
     let (intake, sender) = FileIntake::new(Wake::none());
+    crate::support::english_system();
     let services = AppServices::new(
         Wake::none(),
         Clipboard::new(EventClipboard::new(|| 0, |_| Ok(0))),

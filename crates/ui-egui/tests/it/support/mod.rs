@@ -98,10 +98,22 @@ pub fn shown_notice(h: &Harness<'_, PdfCraftApp>) -> Option<String> {
     })
 }
 
+/// Makes this test process read US English as the OS locale, whatever the machine's is: the tests
+/// find controls by their English labels, and the app and the framework's shell both follow the OS
+/// language while `language` is Auto (the default). Every `AppServices` a test builds and every
+/// runtime install comes after it, so no test depends on the host's language.
+pub fn english_system() {
+    assert!(pdfcraft_ui_egui::i18n::pin_system_locale(ENGLISH_SYSTEM), "the system language was read before the test pinned it");
+}
+
+/// The OS locale every test process reads ([`english_system`]).
+pub const ENGLISH_SYSTEM: &str = "en-US";
+
 /// The services the tests give the app: no wake, no autosave folder, the GitHub update source, a fresh
 /// file intake and an inline file watch, over `clipboard`.
 pub fn services(clipboard: RecordingClipboard) -> AppServices {
     let (intake, _sender) = FileIntake::new(Wake::none());
+    english_system();
     AppServices::new(Wake::none(), Clipboard::new(clipboard), None, None, intake, FileWatch::new(Wake::none()).inline())
 }
 
@@ -155,6 +167,7 @@ pub fn install_runtime(ctx: &egui::Context) {
 
 /// Install a runtime with the supplied desktop topology.
 pub fn install_runtime_with(ctx: &egui::Context, windows: Arc<dyn craft::window::system::WindowSystem>) {
+    english_system();
     let spec = InstallSpec::new(ShellInfo::default(), windows);
     embed::install(ctx, spec, &pdfcraft_ui_egui::fonts::ui_fonts(i18n::Lang::EN)).expect("the runtime installs on a fresh context");
     pin_shell_os(ctx);

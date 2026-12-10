@@ -35,6 +35,7 @@ pub(crate) fn services() -> AppServices {
 
 /// `services()` whose update check asks `update_source` in place of GitHub.
 pub(crate) fn services_asking(update_source: Option<craft::update::updater::CheckSource>) -> AppServices {
+    crate::support::english_system();
     AppServices::new(
         Wake::none(),
         craft::platform::clipboard::Clipboard::new(craft::platform::clipboard::SystemClipboard::new()),
