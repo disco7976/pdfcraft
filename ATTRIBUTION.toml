@@ -22,6 +22,17 @@ usage = "README: OCR review. Shows only PdfCraft UI, its Lucide icons and a synt
 sha256 = "ea7485b151e27ad3fd2a2dac079436ab11745d42032201a029bb20f819c6af8f"
 
 [[asset]]
+path = "crates/ui-egui/i18n/zh-hant/pdfcraft.tsv"
+title = "SXPDF Traditional Chinese (Taiwan) interface rows over the pinned craft-i18n zh-hant catalog"
+author = "SXPDF contributors (AI-assisted, Claude Code)"
+source = "this repository"
+licence = "MIT OR Apache-2.0"
+licence_file = "LICENSE-MIT"
+kind = "translation"
+usage = "Interface text in Traditional Chinese, merged into the embedded zh-hant PdfCraft catalog by crates/ui-egui/build.rs: rows the craft-i18n commit in craft-i18n.rev lacks or keeps in English. Clean-room translations written from the meaning of PdfCraft's English labels"
+sha256 = "7e1830c1db3a7a8a836d782c92c674c8d788510cc08f96d895573a2ddf88a934"
+
+[[asset]]
 path = "assets/icons/accessibility.svg"
 title = "Lucide icon \"accessibility\""
 author = "Lucide Contributors (portions Cole Bemis, Feather)"
