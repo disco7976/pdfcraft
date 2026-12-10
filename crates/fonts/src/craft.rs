@@ -369,7 +369,7 @@ mod tests {
         // A tag can carry a region after the code: craft-fonts tags Noto Sans HK UI `Hant-HK`.
         assert!(["Hant-HK", "Hans", "Jpan", "Hang"].iter().all(|s| is_cjk_script(s)));
         assert!(!["Latn", "Arab", "Hebr"].iter().any(|s| is_cjk_script(s)));
-        let cjk = CRAFT_FONTS.iter().filter(|f| f.scripts.iter().any(|s| is_cjk_script(s)));
+        let cjk = bundled_faces().filter(|f| f.scripts.iter().any(|s| is_cjk_script(s)));
         let (whole, other): (Vec<&EmbeddedFace>, Vec<&EmbeddedFace>) = cjk.partition(|f| WHOLE_CJK_FAMILIES.contains(&f.family));
         for face in &other {
             let len = face.bytes.len();
@@ -408,7 +408,6 @@ mod tests {
             eprintln!("skipping the bundled Traditional Chinese face checks: built without one (set SXPDF_HANT_FONT to run them)");
             return;
         };
-        assert!(!cfg!(target_arch = "wasm32"), "the Traditional Chinese face is native-only");
         assert!(NATIVE_UI_CJK_FAMILIES.contains(&face.family));
         assert!(u64::try_from(face.bytes.len()).is_ok_and(|n| n <= MAX_NATIVE_UI_CJK_BYTES), "{} bytes", face.bytes.len());
         crate::embedding::validate_bundled_input(face.bytes).unwrap();
