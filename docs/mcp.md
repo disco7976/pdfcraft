@@ -7,7 +7,7 @@ writes of the document tools, including commands invoked through the common tool
 tools (`ui_*`, `control_call`) act in the open window, which holds them to the agent folders of its
 own settings, not to `--root` ([Agents in the open window](#agents-in-the-open-window)). Logs stay
 on stderr. There are two
-setups: plain `pdfcraft-cli mcp` also reaches the open PdfCraft window while agents may use it
+setups: plain `pdfcraft-cli mcp` also reaches the open SXPDF window while agents may use it
 ([In the open window](#in-the-open-window)), and `pdfcraft-cli mcp --headless` always works without
 a window, in the folders the command is given ([Without a window](#without-a-window)).
 
@@ -17,7 +17,7 @@ script is read or server is started. Prefix a directory name beginning with `--`
 
 ## Install
 
-From the root of a PdfCraft checkout, with Rust 1.95+ and a native linker installed
+From the root of a SXPDF checkout, with Rust 1.95+ and a native linker installed
 (see [development](development.md) for build and environment notes):
 
 ```sh
@@ -62,11 +62,11 @@ the next.
 
 ### In the open window
 
-1. Turn on agents in PdfCraft: in *Preferences › AI Integrations*, check *Let AI agents use
+1. Turn on agents in SXPDF: in *Preferences › AI Integrations*, check *Let AI agents use
    this window* (off by default) and keep *Allow Agent Control* on. *Control Port* picks the
    port; 0 is any free port. With the suite's `AI-MCP` flag on (`ArtCraft/flags.toml` or
    `CRAFT_FLAGS`), that page has no such setting: turn on *Let AI agents use Craft apps* in the
-   ArtCraft Launcher's *Settings › AI agents* instead.
+   launcher's *Settings › AI agents* instead.
    [Agents in the open window](#agents-in-the-open-window) says how the window publishes itself
    and which folders agents may use.
 2. Register plain `pdfcraft-cli mcp` by its absolute path, with no port, token or folders:
@@ -77,7 +77,7 @@ the next.
 
 The command finds the open window by itself, through the `agent-connection.json` file the window
 publishes in its settings folder. It checks the setting when the client starts it: turn agents
-on first, or restart the client after. While agents may not use PdfCraft, the same entry works as
+on first, or restart the client after. While agents may not use SXPDF, the same entry works as
 a session without a window, confined only by the `--root` or the folders the command is given
 (none in the entry above); [Without a window](#without-a-window) gives it folders.
 
@@ -172,18 +172,18 @@ software on the computer.
 
 *Preferences › AI Integrations › Let AI agents use this window* lets agents into the open window
 (off by default; *Allow Agent Control* off still keeps them out). With the suite's `AI-MCP` flag on
-(`ArtCraft/flags.toml` or `CRAFT_FLAGS`), the ArtCraft Launcher's *Settings › AI agents* switch
+(`ArtCraft/flags.toml` or `CRAFT_FLAGS`), the launcher's *Settings › AI agents* switch
 (*Let AI agents use Craft apps*) decides instead, and the page has no setting of its own; *Allow
 Agent Control* still vetoes it but is not on the page then: if it was saved off, turn the flag off and
-restart PdfCraft, tick *Allow Agent Control* in Preferences, then turn the flag back on and restart
-PdfCraft again (the window reads the flag when it starts). The agent
+restart SXPDF, tick *Allow Agent Control* in Preferences, then turn the flag back on and restart
+SXPDF again (the window reads the flag when it starts). The agent
 folders and the closed-app choice stay on the page in both cases. Only the person changes these
 settings: a click or key an agent sends can't tick it, a change made by an agent's request is
-refused, and while PdfCraft runs with `--control` the settings can't be changed. PdfCraft writes
+refused, and while SXPDF runs with `--control` the settings can't be changed. SXPDF writes
 no client configuration of its own; you register plain `pdfcraft-cli mcp`
 ([In the open window](#in-the-open-window)).
 
-- **The window.** While agents may use PdfCraft, the window serves its control channel to agents
+- **The window.** While agents may use SXPDF, the window serves its control channel to agents
   on `127.0.0.1` and publishes where in its settings folder: `agent-connection.json` (port, process
   id, the token file's path) and the token file `agent-control.token` (made once, owner-only on
   Unix). The port is the *Control Port* setting (0: any free port); a port that is taken is tried
@@ -192,7 +192,7 @@ no client configuration of its own; you register plain `pdfcraft-cli mcp`
   nightly lets no agents in.
 - **The agent folders.** Agents open files from the *read folder* and save to the *write folder*
   of the agent settings (`agents.json` in the settings folder); an empty one is
-  `Documents/ArtCraft/Agents/PdfCraft`, made when first used. Every file an
+  `Documents/SXPDF/Agents`, made when first used. Every file an
   agent's request opens or saves in the window, and every file pick it answers, must lie there:
   `ui.open`, the files a click or key it sent opens, Save and Save As, exports. Outside it the
   request gets the refusal (`automation path rejected: outside the read root …`). Agents can't
@@ -214,8 +214,8 @@ no client configuration of its own; you register plain `pdfcraft-cli mcp`
   - `agent_folders` tells the agent which folders it may use (`read_folder`, `write_folder`, and
     `confined`).
   - With the app closed, the closed-app choice decides (`--when-closed` overrides it; the default
-    is launch): **launch** starts PdfCraft and waits for it, **headless** works without a window in the agent folders, and
-    **error** says to open PdfCraft.
+    is launch): **launch** starts SXPDF and waits for it, **headless** works without a window in the agent folders, and
+    **error** says to open SXPDF.
   - The command's own `--automation-read-root` and `--automation-write-root` replace the agent
     folders as a pair, as given: a root left out grants none of its access, rather than falling
     back to Preferences. The window holds every agent request to its own agent folders (a Save
@@ -223,7 +223,7 @@ no client configuration of its own; you register plain `pdfcraft-cli mcp`
     command's window tools are off and say so; the document tools still work. With the same
     folders, each window request carries them (`agents.call`), and the window runs it only if
     they are still its agent folders when it gets there.
-  - While agents may not use PdfCraft, `mcp` works as before: no window, and only the folders the
+  - While agents may not use SXPDF, `mcp` works as before: no window, and only the folders the
     command was given. `--headless` always works that way.
 
 ## Tools
