@@ -50,16 +50,24 @@ pub fn names_at(bytes: &[u8], index: u32) -> Result<(String, String), String> {
 /// The English (else first) family and PostScript names of `f`.
 pub(crate) fn face_names(f: &FontRef) -> Result<(String, String), String> {
     use skrifa::string::StringId;
-    let name = |id| {
-        f.localized_strings(id)
-            .find(|s| s.language() == Some("en"))
-            .or_else(|| f.localized_strings(id).next())
-            .map(|s| s.to_string())
-            .filter(|s| !s.is_empty() && s.len() <= 128)
-    };
-    let family = name(StringId::FAMILY_NAME).ok_or("the font has no family name")?;
-    let postscript = name(StringId::POSTSCRIPT_NAME).unwrap_or_else(|| family.replace(' ', ""));
+    let family = english_or_first(f, StringId::FAMILY_NAME).ok_or("the font has no family name")?;
+    let postscript = english_or_first(f, StringId::POSTSCRIPT_NAME).unwrap_or_else(|| family.replace(' ', ""));
     Ok((family, postscript))
+}
+
+/// `f`'s `id` name in English (a Windows `en-US` record or a Macintosh English one, then any
+/// other English), else its first record, when that is not empty and at most 128 bytes. Records
+/// are sorted by language ID, so a Windows font with names in Traditional Chinese (0x0404) lists
+/// them before its US English ones (0x0409): the first record alone is not the English name.
+pub(crate) fn english_or_first(f: &FontRef, id: skrifa::string::StringId) -> Option<String> {
+    let english = |exact: bool| {
+        f.localized_strings(id).find(|s| s.language().is_some_and(|l| if exact { l == "en-US" || l == "en" } else { l.starts_with("en-") }))
+    };
+    english(true)
+        .or_else(|| english(false))
+        .or_else(|| f.localized_strings(id).next())
+        .map(|s| s.to_string())
+        .filter(|s| !s.is_empty() && s.len() <= 128)
 }
 
 /// A font we distribute (craft-fonts, `assets/`) or, under [`FontPolicy::OpenOnly`], any font a

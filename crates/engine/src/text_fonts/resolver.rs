@@ -23,9 +23,11 @@ pub const IDLE: Duration = Duration::from_secs(5 * 60);
 /// The most faces tried after the named families: any face drawn for Big5.
 pub const MAX_BIG5_FALLBACKS: usize = 8;
 
-/// A least-recently-used cache bounded by entries and by the summed weight of its values.
+/// A least-recently-used cache bounded by entries and by the summed weight of its values. Pinned
+/// entries count toward the bounds but are never the ones let go to make room.
 struct Lru<K, V> {
     entries: Vec<(K, V, u64, u64, Instant)>,
+    pinned: Vec<K>,
     tick: u64,
     weight: u64,
     max_weight: u64,
@@ -34,7 +36,7 @@ struct Lru<K, V> {
 
 impl<K: PartialEq, V: Clone> Lru<K, V> {
     fn new(max_weight: u64, max_entries: usize) -> Self {
-        Self { entries: Vec::new(), tick: 0, weight: 0, max_weight, max_entries }
+        Self { entries: Vec::new(), pinned: Vec::new(), tick: 0, weight: 0, max_weight, max_entries }
     }
 
     fn get(&mut self, key: &K, now: Instant) -> Option<V> {
@@ -53,9 +55,21 @@ impl<K: PartialEq, V: Clone> Lru<K, V> {
         self.entries.push((key, value, weight, self.tick, now));
         self.weight += weight;
         while self.entries.len() > 1 && (self.weight > self.max_weight || self.entries.len() > self.max_entries) {
-            let Some(oldest) = self.entries.iter().enumerate().min_by_key(|(_, e)| e.3).map(|(i, _)| i) else { break };
+            let last = self.tick;
+            let Some(oldest) =
+                self.entries.iter().enumerate().filter(|(_, e)| e.3 != last && !self.pinned.contains(&e.0)).min_by_key(|(_, e)| e.3).map(|(i, _)| i)
+            else {
+                break;
+            };
             let gone = self.entries.swap_remove(oldest);
             self.weight -= gone.2;
+        }
+    }
+
+    /// Keep `key` whenever room is made for another.
+    fn pin(&mut self, key: K) {
+        if !self.pinned.contains(&key) {
+            self.pinned.push(key);
         }
     }
 
@@ -111,6 +125,14 @@ impl FaceStore {
         let coverage = Arc::new(Coverage::of_face(&bytes, face.index, MAX_CMAP_BYTES).ok()?);
         self.coverage.lock().ok()?.insert(key, coverage.clone(), 1, now);
         Some(coverage)
+    }
+
+    /// Keep the file `face` comes from in memory from now on: room for other files is made
+    /// without it. [`Self::release_idle`] still lets it go.
+    pub fn pin(&self, face: &FaceRecord) {
+        if let Ok(mut bytes) = self.bytes.lock() {
+            bytes.pin(face.file);
+        }
     }
 
     /// The bytes and coverage of `face` if both are already in memory: no I/O.
@@ -230,8 +252,19 @@ impl SystemResolver {
 
     /// Read what the faces planned for `want` need (file bytes, coverage), so that
     /// [`FaceResolver::candidates`] can answer without I/O. Run it off the interface thread.
+    ///
+    /// The first face planned (the class's own family, Microsoft JhengHei for sans) stays in
+    /// memory: the bytes of the faces after it may be let go when the files of other requests
+    /// fill the cache, and then the chain does without them, but never without the face the
+    /// class asks for first.
     pub fn prepare(&self, want: &ChainRequest) -> Vec<Arc<FaceData>> {
-        self.plan(want).into_iter().filter_map(|f| self.store.coverage(&self.index, f).and_then(|_| self.assemble(f))).collect()
+        let plan = self.plan(want);
+        if let Some(first) = plan.first() {
+            self.store.pin(first);
+        }
+        plan.into_iter()
+            .filter_map(|f| self.store.coverage(&self.index, f).and_then(|_| self.store.bytes(&self.index, f)).and_then(|_| self.assemble(f)))
+            .collect()
     }
 
     /// `face` as the chain uses it, from memory only.
@@ -287,5 +320,22 @@ mod tests {
         assert_eq!((by_count.get(&3, now), by_count.get(&4, now), by_count.get(&2, now)), (Some(3), Some(4), None));
         by_count.insert(4, 40, 1, now);
         assert_eq!((by_count.entries.len(), by_count.get(&4, now)), (2, Some(40)), "a key is replaced, not repeated");
+    }
+
+    /// The file of the face a class asks for first (Microsoft JhengHei for sans) is pinned when it
+    /// is prepared: the files the other requests read after it never push it out, or the chain
+    /// would go without it and fall to the bundled face.
+    #[test]
+    fn a_pinned_value_stays_however_much_is_added_after_it() {
+        let now = Instant::now();
+        let mut cache = Lru::new(10, usize::MAX);
+        cache.pin(1);
+        cache.insert(1, 'a', 6, now);
+        for k in 2..6 {
+            cache.insert(k, 'x', 6, now);
+        }
+        assert_eq!((cache.get(&1, now), cache.get(&5, now), cache.get(&4, now)), (Some('a'), Some('x'), None), "the pinned and the newest");
+        cache.remove_where(|_, _| true);
+        assert_eq!(cache.weight, 0, "idle release still lets it go");
     }
 }

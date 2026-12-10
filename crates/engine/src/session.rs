@@ -63,6 +63,19 @@ pub struct Session {
     /// The faces added text is drawn with: the ones the user chose, and the fallbacks (the
     /// bundled faces only unless the app offers the installed ones, [`Session::set_fallback_faces`]).
     pub(crate) text_faces: Arc<crate::text_fonts::TextFaces>,
+    /// The edits that drew text with the fallbacks while better ones were on their way, and the
+    /// text edits after them, by document: drawn again when the faces come
+    /// ([`Session::set_fallback_faces`]).
+    pub(crate) provisional: Vec<Provisional>,
+}
+
+/// The last edits of one document, the first of them drawing text with the fallbacks while the
+/// installed faces were being read: run again on the state before them once the faces come, if
+/// the document is still as they left it (`generation`).
+pub(crate) struct Provisional {
+    pub(crate) id: DocId,
+    pub(crate) edits: Vec<Edit>,
+    pub(crate) generation: u64,
 }
 
 impl Session {
@@ -82,8 +95,28 @@ impl Session {
 
     /// Offer fallbacks for added text from `fallback` from now on (the installed fonts, say).
     /// Automation and the browser keep the bundled faces only.
-    pub fn set_fallback_faces(&self, fallback: Arc<dyn pdfcraft_fonts::FaceResolver>) {
+    ///
+    /// Text drawn with the fallbacks while they were on their way
+    /// ([`Session::expect_fallback_faces`]) is drawn again with these, when its document is still
+    /// as those edits left it: the edits run again on the state before them, as the same undo
+    /// steps (spec §2.3: an installed face of the wanted style comes before the bundled one).
+    /// Returns the documents drawn again, whose views must be refreshed.
+    pub fn set_fallback_faces(&mut self, fallback: Arc<dyn pdfcraft_fonts::FaceResolver>) -> Vec<DocId> {
         self.text_faces.set_fallback(fallback);
+        self.redraw_provisional()
+    }
+
+    /// The installed faces are being read: text drawn with the fallbacks until they come
+    /// ([`Session::set_fallback_faces`]) is drawn again then.
+    pub fn expect_fallback_faces(&self) {
+        self.text_faces.set_pending(true);
+    }
+
+    /// The installed faces won't come (reading them failed, or they are turned off): what was
+    /// drawn with the bundled faces stays so.
+    pub fn fallback_faces_unavailable(&mut self) {
+        self.text_faces.set_pending(false);
+        self.provisional.clear();
     }
 
     /// The interface language (a BCP 47 tag): which Han glyph forms Edit text falls back to when

@@ -155,7 +155,125 @@ impl Session {
         let Some(mut begun) = self.begin_edit(id, edit)? else { return Ok(None) };
         // `next` is a copy: if the edit fails or crashes, the document is unchanged.
         let checked = run_checked_edit(&mut begun.next, &begun.edit, &mut begun.cx);
-        self.finish_edit(id, begun, checked)
+        // While better fallbacks are on their way, the edit is kept to run again once they come.
+        let replay = self.text_faces.pending().then(|| (begun.edit.clone(), begun.generation));
+        let done = self.finish_edit(id, begun, checked)?;
+        if let Some((edit, before)) = replay {
+            self.note_provisional(id, edit, before);
+        }
+        Ok(done)
+    }
+
+    /// `edit` was applied to document `id` (at `before`, its generation then) while better
+    /// fallbacks were on their way: an edit that draws text beyond ASCII (which the fallbacks may
+    /// draw what its font lacks of, reported or not) starts the edits run again when they come,
+    /// and any other text edit joins those the document already has. Any other kind of edit (one
+    /// that need not give the same result twice: a date, a script) ends them, and what they drew
+    /// stays as it is.
+    fn note_provisional(&mut self, id: DocId, edit: Edit, before: u64) {
+        let Ok(generation) = self.doc_mut(id).map(|d| d.generation) else { return };
+        let again = matches!(
+            edit,
+            Edit::AddText { .. }
+                | Edit::UpdateContent { .. }
+                | Edit::DeleteContent { .. }
+                | Edit::PasteContent { .. }
+                | Edit::EditTextLine { .. }
+                | Edit::EditTextBlock { .. }
+                | Edit::RegisterTextFace { .. }
+                | Edit::RegisterTextFont { .. }
+        );
+        let at = self.provisional.iter().position(|p| p.id == id);
+        match at.and_then(|i| self.provisional.get_mut(i)) {
+            Some(p) if again && p.generation == before => {
+                p.edits.push(edit);
+                p.generation = generation;
+            }
+            _ => {
+                if let Some(i) = at {
+                    self.provisional.remove(i);
+                }
+                // Text in ASCII alone is drawn by its font or the bundled Latin face, never by
+                // the installed faces: it is the same once they come.
+                let text = match &edit {
+                    Edit::AddText { text, .. } => Some(text.text.as_str()),
+                    Edit::UpdateContent { content: crate::AddedContent::Text(t), .. }
+                    | Edit::PasteContent { content: crate::AddedContent::Text(t), .. } => Some(t.text.as_str()),
+                    Edit::EditTextLine { text, .. } | Edit::EditTextBlock { text, .. } => Some(text.as_str()),
+                    _ => None,
+                };
+                if text.is_some_and(|t| !t.is_ascii()) {
+                    self.provisional.push(crate::session::Provisional { id, edits: vec![edit], generation });
+                }
+            }
+        }
+    }
+
+    /// Run the edits that drew text while better fallbacks were on their way again, with the
+    /// faces the session has now: each document still as they left them gets the new drawing in
+    /// their place, as the same undo steps. Returns the documents drawn again.
+    pub(crate) fn redraw_provisional(&mut self) -> Vec<DocId> {
+        let mut redrawn = Vec::new();
+        for p in std::mem::take(&mut self.provisional) {
+            if self.redraw(&p) {
+                redrawn.push(p.id);
+            }
+        }
+        redrawn
+    }
+
+    /// [`Self::redraw_provisional`] of one document; `false` when it changed since the edits (an
+    /// undo, a save, another edit) or running them again failed, and it is left as it was.
+    fn redraw(&mut self, p: &crate::session::Provisional) -> bool {
+        let now = self.now();
+        let today = self.today();
+        let faces: Arc<dyn pdfcraft_fonts::FaceResolver> = self.text_faces.clone();
+        let text_region = self.text_faces.region();
+        let Ok(doc) = self.doc_mut(p.id) else { return false };
+        let pages = doc.info.pages.len();
+        let salt = doc.generation ^ (p.id.0 << 48);
+        if doc.generation != p.generation {
+            return false;
+        }
+        let Some(editor) = doc.editor.as_mut() else { return false };
+        let Some(start) = editor.undo.len().checked_sub(p.edits.len()) else { return false };
+        let Some(base) = editor.undo.get(start).map(|u| u.1.clone()) else { return false };
+        // The state before each edit, the first being the undo step's own, and the last result.
+        let mut states = vec![base];
+        for (i, edit) in p.edits.iter().enumerate() {
+            let Some(mut next) = states.last().cloned() else { return false };
+            let mut cx = EditCtx::new(now, salt ^ i as u64);
+            cx.pages = pages;
+            cx.today = today;
+            cx.faces = faces.clone();
+            cx.text_region = text_region;
+            if run_checked_edit(&mut next, edit, &mut cx).is_err() {
+                return false;
+            }
+            states.push(next);
+        }
+        let Some(result) = states.pop() else { return false };
+        let previous: Vec<_> = editor.undo.iter().skip(start + 1).map(|u| u.1.clone()).collect();
+        let current = std::mem::replace(&mut editor.cos, result);
+        for (step, state) in editor.undo.iter_mut().skip(start + 1).zip(states.into_iter().skip(1)) {
+            step.1 = state;
+        }
+        if !matches!(guard(|| Self::refresh(doc)), Ok(Ok(()))) {
+            // Put back what was there: it showed.
+            if let Some(editor) = doc.editor.as_mut() {
+                editor.cos = current;
+                for (step, state) in editor.undo.iter_mut().skip(start + 1).zip(previous) {
+                    step.1 = state;
+                }
+            }
+            if !matches!(guard(|| Self::refresh(doc)), Ok(Ok(()))) {
+                Self::show_released(doc);
+            }
+            return false;
+        }
+        doc.edit_notices.clear();
+        doc.generation += 1;
+        true
     }
 
     /// The first part of [`Session::apply`]: check that `edit` may be made, and make the copy of

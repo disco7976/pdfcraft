@@ -4,7 +4,7 @@
 //!
 //! Pure functions over bytes: reading the tables from a file is the caller's (crates/engine).
 
-use skrifa::{FontRef, MetadataProvider, raw::TableProvider, string::StringId};
+use skrifa::{FontRef, raw::TableProvider, string::StringId};
 
 use crate::class::{CjkClass, classify};
 use crate::permission::EmbedPermission;
@@ -41,16 +41,13 @@ pub struct FaceSummary {
     pub metrics: VMetrics,
 }
 
-/// The longest name kept, in bytes; a longer record is not used.
-const MAX_NAME_LEN: usize = 128;
-
 impl FaceSummary {
     /// The summary of `font`. Fails without a family name or a valid `head` (units per em); every
     /// other table may be missing or damaged.
     pub fn read(font: &FontRef) -> Result<Self, String> {
         let (family, postscript) = crate::embedding::face_names(font)?;
         let family_local = crate::face::localized(font, StringId::FAMILY_NAME).unwrap_or_else(|| family.clone());
-        let style = english_or_first(font, StringId::SUBFAMILY_NAME).unwrap_or_default();
+        let style = crate::embedding::english_or_first(font, StringId::SUBFAMILY_NAME).unwrap_or_default();
         let metrics = VMetrics::read(font).ok_or("the font has no valid units per em")?;
         let os2 = font.os2().ok();
         let code_pages = os2.as_ref().map_or([0; 2], |t| [t.ul_code_page_range_1().unwrap_or(0), t.ul_code_page_range_2().unwrap_or(0)]);
@@ -88,15 +85,6 @@ pub fn face_count(bytes: &[u8], max: u32) -> u32 {
 /// [`FaceSummary::read`] of face `index` of a single font or a collection.
 pub fn summary_of(bytes: &[u8], index: u32) -> Result<FaceSummary, String> {
     FaceSummary::read(&FontRef::from_index(bytes, index).map_err(|e| e.to_string())?)
-}
-
-/// `id`'s English record, else its first, when it is not empty and at most [`MAX_NAME_LEN`] bytes.
-fn english_or_first(font: &FontRef, id: StringId) -> Option<String> {
-    font.localized_strings(id)
-        .find(|s| s.language() == Some("en"))
-        .or_else(|| font.localized_strings(id).next())
-        .map(|s| s.to_string())
-        .filter(|s| !s.is_empty() && s.len() <= MAX_NAME_LEN)
 }
 
 /// A single sfnt of `tables` (each a tag and its bytes), as if placed `base` bytes into its file

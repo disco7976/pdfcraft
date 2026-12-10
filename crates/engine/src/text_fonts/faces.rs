@@ -2,7 +2,7 @@
 //! font file loaded), found by their [`FaceKey`], and a resolver for the fallbacks (the bundled
 //! faces only, or the installed ones on the desktop).
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use pdfcraft_fonts::{BundledOnly, ChainRequest, CjkClass, FaceBytes, FaceData, FaceKey, FaceOrigin, FaceResolver, HanRegion};
@@ -20,6 +20,9 @@ pub struct TextFaces {
     /// Counts the changes to what the faces answer, so a caller that keeps an answer knows when to
     /// ask again ([`Self::generation`]).
     generation: AtomicU64,
+    /// Better fallbacks are on their way (the installed faces are being read): what is drawn
+    /// with the fallbacks now may be drawn again once they come ([`Self::set_fallback`]).
+    pending: AtomicBool,
 }
 
 impl Default for TextFaces {
@@ -36,7 +39,13 @@ impl std::fmt::Debug for TextFaces {
 
 impl TextFaces {
     pub fn new(fallback: Arc<dyn FaceResolver>) -> Self {
-        Self { chosen: Mutex::new(Vec::new()), fallback: RwLock::new(fallback), region: RwLock::new(None), generation: AtomicU64::new(0) }
+        Self {
+            chosen: Mutex::new(Vec::new()),
+            fallback: RwLock::new(fallback),
+            region: RwLock::new(None),
+            generation: AtomicU64::new(0),
+            pending: AtomicBool::new(false),
+        }
     }
 
     /// A number that changes whenever a face is loaded or the fallbacks or region change: an
@@ -63,12 +72,23 @@ impl TextFaces {
         self.region.read().ok().and_then(|r| *r)
     }
 
-    /// Offer fallbacks from `fallback` from now on.
+    /// Offer fallbacks from `fallback` from now on; they are no longer [`Self::pending`].
     pub fn set_fallback(&self, fallback: Arc<dyn FaceResolver>) {
         if let Ok(mut f) = self.fallback.write() {
             *f = fallback;
         }
+        self.pending.store(false, Ordering::Relaxed);
         self.changed();
+    }
+
+    /// Say that better fallbacks are (`true`) or are no longer (`false`) on their way.
+    pub fn set_pending(&self, pending: bool) {
+        self.pending.store(pending, Ordering::Relaxed);
+    }
+
+    /// Whether better fallbacks are on their way: the installed faces are being read.
+    pub fn pending(&self) -> bool {
+        self.pending.load(Ordering::Relaxed)
     }
 
     fn fallback(&self) -> Arc<dyn FaceResolver> {
@@ -153,9 +173,20 @@ pub fn whole_font_refusal(bytes: &[u8]) -> Option<pdfcraft_edit::text::FontRefus
 }
 
 /// Whether added text may take fallbacks from the fonts installed on this computer: not in the
-/// browser, and not when `PDFCRAFT_SYSTEM_FONTS=0`.
+/// browser, not when `PDFCRAFT_SYSTEM_FONTS=0`, and not once [`keep_bundled_fallbacks`] was called.
 pub fn system_fonts_allowed() -> bool {
-    !cfg!(target_arch = "wasm32") && std::env::var_os("PDFCRAFT_SYSTEM_FONTS").is_none_or(|v| v != "0")
+    !cfg!(target_arch = "wasm32") && !BUNDLED_FALLBACKS.load(Ordering::Relaxed) && std::env::var_os("PDFCRAFT_SYSTEM_FONTS").is_none_or(|v| v != "0")
+}
+
+/// [`keep_bundled_fallbacks`] was called.
+static BUNDLED_FALLBACKS: AtomicBool = AtomicBool::new(false);
+
+/// Keep added and edited text's fallbacks to the bundled faces in this process, as
+/// `PDFCRAFT_SYSTEM_FONTS=0` does, without changing the interface fonts: for a test harness whose
+/// outcome must not depend on the fonts installed where it runs (a Big5 face that also draws
+/// emoji, say).
+pub fn keep_bundled_fallbacks() {
+    BUNDLED_FALLBACKS.store(true, Ordering::Relaxed);
 }
 
 /// The installed faces as fallbacks, for the Traditional Chinese text `wants` describe: the index
@@ -167,14 +198,20 @@ pub fn system_resolver(settings_dir: Option<&std::path::Path>, wants: &[ChainReq
     if !system_fonts_allowed() {
         return None;
     }
+    Some(resolver_of(&super::Sources::system(), settings_dir, wants))
+}
+
+/// [`system_resolver`] over the fonts of `sources`, whatever the environment allows.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn resolver_of(sources: &super::Sources, settings_dir: Option<&std::path::Path>, wants: &[ChainRequest]) -> Arc<super::SystemResolver> {
     let stats = Arc::new(super::IoStats::default());
     let cache = settings_dir.map(super::cache::cache_path);
-    let index = super::cache::refresh(&super::Sources::system(), cache.as_deref(), &stats);
+    let index = super::cache::refresh(sources, cache.as_deref(), &stats);
     let resolver = super::SystemResolver::new(Arc::new(index), stats);
     for want in wants {
         resolver.prepare(want);
     }
-    Some(Arc::new(resolver))
+    Arc::new(resolver)
 }
 
 #[cfg(test)]

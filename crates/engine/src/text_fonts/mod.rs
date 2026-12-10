@@ -15,9 +15,9 @@ pub mod index;
 pub mod resolver;
 pub mod windows;
 
+pub use faces::{TextFaces, keep_bundled_fallbacks, system_fonts_allowed, whole_font_refusal};
 #[cfg(not(target_arch = "wasm32"))]
-pub use faces::system_resolver;
-pub use faces::{TextFaces, system_fonts_allowed, whole_font_refusal};
+pub use faces::{resolver_of, system_resolver};
 pub use index::{FaceRecord, FontIndex, IoCounts, IoStats, Sources, io_on_this_thread};
 pub use resolver::SystemResolver;
 

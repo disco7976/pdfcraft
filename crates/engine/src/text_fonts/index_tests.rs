@@ -63,6 +63,9 @@ fn ttc(fonts: &[&[u8]]) -> Vec<u8> {
 fn name_table(family: &str, style: &str, postscript: &str, zh_family: Option<&str>, padding: usize) -> Vec<u8> {
     let mut records = vec![(0x0409u16, 1u16, family), (0x0409, 2, style), (0x0409, 4, family), (0x0409, 6, postscript)];
     records.extend(zh_family.map(|z| (0x0404, 1, z)));
+    // Sorted by language as the format requires: a Windows font's Traditional Chinese (0x0404)
+    // names come before its US English (0x0409) ones.
+    records.sort_by_key(|&(lang, id, _)| (lang, id));
     let mut strings = Vec::new();
     let mut out = Vec::new();
     out.extend_from_slice(&0u16.to_be_bytes());
@@ -570,4 +573,124 @@ fn chinese_after_a_latin_face_of_a_per_user_collection_is_drawn_from_an_installe
     };
     assert_ne!(render(s.get(re).unwrap().display.clone()), render(blank), "the reopened page has ink");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Windows' own Traditional Chinese collections, from stand-ins: Microsoft JhengHei (`msjh.ttc`,
+/// its UI face second; editable embedding, 0x0008) and its bold, PMingLiU and MingLiU
+/// (`mingliu.ttc`), DFKai-SB (`kaiu.ttf`), each with its Chinese family name listed before the
+/// English one, in `%WINDIR%\Fonts` of a folder standing for the system drive. The font
+/// folders.
+fn windows_fonts(root: &Path, han: &str) -> Vec<PathBuf> {
+    let env = super::windows::WinEnv { windir: Some(root.join("Windows")), local_app_data: Some(root.join("AppData")) };
+    let fonts = env.fonts_dir().unwrap();
+    std::fs::create_dir_all(&fonts).unwrap();
+    let han = pdfcraft_fonts::testing::inter_as_han_of(INTER, han).unwrap();
+    let face = |family, zh, weight| Face { base: &han, zh, weight, fs_type: 0x0008, ..Face::of(family) }.bytes();
+    let jhenghei = face("Microsoft JhengHei", Some("微軟正黑體"), 400);
+    let ui = face("Microsoft JhengHei UI", None, 400);
+    std::fs::write(fonts.join("msjh.ttc"), ttc(&[&jhenghei, &ui])).unwrap();
+    std::fs::write(fonts.join("msjhbd.ttc"), ttc(&[&face("Microsoft JhengHei", Some("微軟正黑體"), 700)])).unwrap();
+    let (pming, ming) = (face("PMingLiU", Some("新細明體"), 400), face("MingLiU", Some("細明體"), 400));
+    std::fs::write(fonts.join("mingliu.ttc"), ttc(&[&ming, &pming])).unwrap();
+    std::fs::write(fonts.join("kaiu.ttf"), face("DFKai-SB", Some("標楷體"), 400)).unwrap();
+    env.font_dirs()
+}
+
+/// The requests the app prepares: sans, serif and kai, upright and bold.
+fn app_wants() -> Vec<ChainRequest> {
+    [CjkClass::Sans, CjkClass::Serif, CjkClass::Kai].into_iter().flat_map(|class| [false, true].map(|bold| want(class, bold))).collect()
+}
+
+#[test]
+fn windows_collections_are_found_by_their_english_family_names_listed_after_the_chinese_ones() {
+    let root = tmp("win-names");
+    let sources = Sources { dirs: windows_fonts(&root, "中文"), files: Vec::new() };
+    let resolver = super::resolver_of(&sources, None, &app_wants());
+    let first = |class, bold| resolver.plan(&want(class, bold)).first().map(|f| (f.family.clone(), f.family_local.clone(), f.index, f.weight));
+    let jhenghei = |weight| Some(("Microsoft JhengHei".to_string(), "微軟正黑體".to_string(), 0, weight));
+    assert_eq!(first(CjkClass::Sans, false), jhenghei(400), "Helvetica's class, sans, asks for Microsoft JhengHei first");
+    assert_eq!(first(CjkClass::Sans, true), jhenghei(700));
+    assert_eq!(first(CjkClass::Serif, false), Some(("PMingLiU".into(), "新細明體".into(), 1, 400)), "the collection's second face");
+    assert_eq!(first(CjkClass::Kai, false), Some(("DFKai-SB".into(), "標楷體".into(), 0, 400)));
+    let sans = resolver.candidates(&want(CjkClass::Sans, false));
+    assert_eq!(sans.first().map(|f| (&*f.family, f.coverage.has('中'))), Some(("微軟正黑體", true)), "answered from memory once prepared");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The installed faces are read off the interface thread, and the user may type before they
+/// come: Chinese added in Helvetica, or written in a page's paragraph (Edit text), is drawn with
+/// the bundled faces meanwhile, and again with Microsoft JhengHei once the faces come, as the
+/// same undo step, so the saved file has JhengHei's glyphs and the report names it.
+#[test]
+fn text_drawn_while_the_installed_faces_are_read_is_drawn_again_with_microsoft_jhenghei() {
+    use crate::{Edit, Session};
+    const TEXT: &str = "中文字是驢倉頡米";
+    let root = tmp("win-pending");
+    let sources = Sources { dirs: windows_fonts(&root, TEXT), files: Vec::new() };
+    let settings = root.join("settings");
+    // A page with Latin text for Edit text to add to.
+    let mut s = Session::new();
+    let blank = s.create_blank(300.0, 200.0, 1).unwrap();
+    let id = s.open("blank.pdf", None, blank.clone(), None).unwrap();
+    let latin = pdfcraft_edit::AddedText { rect: [20.0, 120.0, 280.0, 180.0], text: "ab".into(), size: 18.0, ..Default::default() };
+    s.apply(id, Edit::AddText { page: 0, text: latin.clone() }).unwrap();
+    let with_latin = s.save_bytes(id).unwrap();
+    let edits: [(&[u8], Edit); 3] = [
+        (&blank, Edit::AddText { page: 0, text: pdfcraft_edit::AddedText { text: TEXT.into(), ..latin } }),
+        (&with_latin, Edit::EditTextLine { page: 0, line: 0, text: format!("ab{TEXT}") }),
+        (&with_latin, Edit::EditTextBlock { page: 0, block: 0, text: format!("ab{TEXT}"), style: Default::default() }),
+    ];
+    for (start, edit) in edits {
+        let mut s = Session::new();
+        s.set_text_language("zh-TW");
+        s.expect_fallback_faces();
+        let id = s.open("a.pdf", None, Arc::new(start.to_vec()), None).unwrap();
+        s.apply(id, edit.clone()).unwrap();
+        let used = |s: &Session| {
+            s.get(id)
+                .unwrap()
+                .font_substitutions()
+                .iter()
+                .filter(|r| TEXT.chars().any(|c| r.chars.contains(c)))
+                .map(|r| r.used.clone())
+                .collect::<Vec<_>>()
+        };
+        let before = used(&s);
+        assert!(!before.is_empty() && !before.iter().any(|u| u == "微軟正黑體"), "the faces are still being read: {before:?}");
+
+        let resolver = super::resolver_of(&sources, Some(&settings), &app_wants());
+        assert_eq!(s.set_fallback_faces(resolver), [id], "{edit:?}");
+        assert_eq!(used(&s), ["微軟正黑體"], "{edit:?}");
+        // The saved file says so too: its report is rebuilt from the fonts written.
+        let saved = s.save_bytes(id).unwrap();
+        let reopened = s.open("saved.pdf", None, saved, None).unwrap();
+        let report = s.get(reopened).unwrap().font_substitutions();
+        assert!(report.iter().any(|r| r.used == "微軟正黑體" && TEXT.chars().all(|c| r.chars.contains(c))), "{edit:?}: {report:?}");
+        assert!(report.iter().all(|r| r.used == "微軟正黑體" || !TEXT.chars().any(|c| r.chars.contains(c))), "{edit:?}: {report:?}");
+        // One undo step takes the text away, as it did before the faces came.
+        s.undo(id).unwrap();
+        assert!(used(&s).is_empty(), "{edit:?}");
+        assert!(s.undo(id).is_err(), "{edit:?}: no step was added");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The faces come after the document changed in another way (an undo here): what was drawn
+/// stays as it is, and nothing else is touched.
+#[test]
+fn text_is_not_drawn_again_once_its_document_changed_otherwise() {
+    use crate::{Edit, Session};
+    let root = tmp("win-changed");
+    let sources = Sources { dirs: windows_fonts(&root, "中文"), files: Vec::new() };
+    let mut s = Session::new();
+    s.expect_fallback_faces();
+    let blank = s.create_blank(300.0, 200.0, 1).unwrap();
+    let id = s.open("blank.pdf", None, blank, None).unwrap();
+    let t = pdfcraft_edit::AddedText { rect: [20.0, 120.0, 280.0, 180.0], text: "中文".into(), size: 18.0, ..Default::default() };
+    s.apply(id, Edit::AddText { page: 0, text: t }).unwrap();
+    s.undo(id).unwrap();
+    assert!(s.set_fallback_faces(super::resolver_of(&sources, None, &app_wants())).is_empty());
+    s.redo(id).unwrap();
+    assert!(!s.get(id).unwrap().font_substitutions().iter().any(|r| r.used == "微軟正黑體"), "the redone step is the one undone");
+    let _ = std::fs::remove_dir_all(&root);
 }
