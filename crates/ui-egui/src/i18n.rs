@@ -7,7 +7,9 @@
 //! The catalogs live in [storytold/craft-i18n](https://github.com/storytold/craft-i18n)
 //! (`locales/<code>/common.tsv`, shared by the Crafting Apps, and `pdfcraft.tsv`), not in this
 //! repository. `build.rs` embeds them from `CRAFT_I18N_DIR` (CI and releases check out the commit
-//! in `craft-i18n.rev`); without it the build is English only. Lookup, fallback (PdfCraft's rows
+//! in `craft-i18n.rev`); without it the build is English only. SXPDF's overlay, `i18n/<code>/pdfcraft.tsv`
+//! in this crate, adds the rows the pinned commit lacks (`build.rs` merges it in; Traditional Chinese
+//! only). Lookup, fallback (PdfCraft's rows
 //! over shared ones), plural forms (CLDR) and language names are the `craft-i18n` crate's
 //! (craft-libs). Which languages are offered, how the system locale picks one, right to left and
 //! `{name}` placeholders stay here.

@@ -1,11 +1,11 @@
 # Traditional Chinese (zh-hant) wording for the font substitution notices
 
-PdfCraft keeps no translation catalogs: `tl!` looks strings up in storytold/craft-i18n, embedded
-from `CRAFT_I18N_DIR` at the commit in `craft-i18n.rev` (see [../localization.md](../localization.md)).
-There is no in-repository override, so these rows are the zh-hant translations for the notices of
-the CJK font fallback work (spec `cjk-font-fallback.md` §2.9, milestone M7), to be added to
-`locales/zh-hant/pdfcraft.tsv` in the i18n source this fork builds with, and `craft-i18n.rev` moved
-to the commit that has them. Until then these strings show in English.
+`tl!` looks strings up in storytold/craft-i18n, embedded from `CRAFT_I18N_DIR` at the commit in
+`craft-i18n.rev` (see [../localization.md](../localization.md)). The pinned commit lacks these rows,
+so SXPDF carries them in its in-repository overlay, `crates/ui-egui/i18n/zh-hant/pdfcraft.tsv`, which
+`crates/ui-egui/build.rs` merges into the embedded zh-hant catalog (spec `cjk-font-fallback.md`
+§2.9, milestone M7). `i18n::tests::traditional_chinese_has_the_font_notices_and_the_chrome` checks
+that each is still looked up and translated. Once craft-i18n has them, the overlay rows can go.
 
 The wording follows §2.9 of the spec. Placeholders are kept as in the English key; a trailing `…`
 is kept.

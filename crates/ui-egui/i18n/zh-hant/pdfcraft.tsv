@@ -1,0 +1,597 @@
+# SXPDF's Traditional Chinese (Taiwan) rows over craft-i18n's locales/zh-hant/pdfcraft.tsv at the
+# commit in craft-i18n.rev. crates/ui-egui/build.rs merges them into the embedded catalog: a row
+# here replaces the upstream row of the same (context, English) key, and the rest are added.
+# Same format as craft-i18n's catalogs: context <TAB> English <TAB> translation; `{name}`
+# placeholders and a trailing "…" kept as in the English. Taiwan vocabulary (檔案、列印、偏好設定).
+#
+# Clean room: written from the plain meaning of the English text in ordinary computing vocabulary.
+# No other product's localisation, string table or translated UI was consulted or copied.
+
+# Font substitution notices of the CJK font fallback work (M7; docs/i18n/zh-hant-font-notices.md).
+	“{font}” lacks {n} characters ({chars}); they are shown in “{fallback}”.	「{font}」缺少 {n} 個字（{chars}），已改用「{fallback}」顯示。
+	The licence of “{font}” doesn't allow embedding it in a PDF; “{fallback}” is used instead.	「{font}」的授權不允許內嵌到 PDF，已改用「{fallback}」。
+	“{font}” may only be embedded whole; “{fallback}” is used instead.	「{font}」不允許部分內嵌，已改用「{fallback}」。
+	“{font}” isn't installed on this computer; new text uses “{fallback}”.	這台電腦沒有安裝「{font}」，新輸入的字改用「{fallback}」。
+	“{font}” can't be embedded in a PDF; “{fallback}” is used instead.	「{font}」無法內嵌到 PDF，已改用「{fallback}」。
+	No font on this computer can draw “{c}” ({code}). Choose a font that has it (Load font… or Installed fonts…).	這台電腦上沒有字型可以顯示「{c}」（{code}）。請選擇含有此字的字型（載入字型…或已安裝的字型…）。
+	Font substitutions: {n}	字型替換：{n}
+	{n} characters in this document use a substitute font. Select to review them before printing.	此文件有 {n} 個字使用替代字型，列印前可點此查看。
+	Page {page}: “{font}” → “{fallback}”: {chars} ({count})	第 {page} 頁：「{font}」→「{fallback}」：{chars}（{count}）
+	Missing characters	字型缺字
+	Licence doesn't allow embedding	授權不允許內嵌
+	Partial embedding not allowed	不允許部分內嵌
+	Bitmap-only font	點陣字型
+	Variable font	可變字型
+	Font not installed	未安裝此字型
+	Font file too large	字型檔過大
+	Substitute for “{font}” ({why})	「{font}」的替代字型（{why}）
+	{n} characters use a substitute font.	有 {n} 個字使用替代字型。
+	Review…	查看…
+	List the characters that use a substitute font	列出使用替代字型的字
+	Font substitutions	字型替換
+	No text in this document uses a substitute font.	此文件沒有使用替代字型的文字。
+	These characters are drawn with another font than the one chosen for them, because that font lacks them or may not be embedded.	這些字因原字型缺字或不允許內嵌，改用其他字型顯示。
+@id	view.font_substitutions	字型替換…
+@plural	{n} character|{n} characters	共 {n} 字
+
+# Start screen, title bar and menu rows the pinned catalog lacks (shown in English on a zh-TW system).
+	Add Bates numbering to files…	為檔案加上 Bates 編號…
+	Created	建立日期
+	Dock navigation rail on Left	將導覽列停靠在左側
+	Dock navigation rail on Right	將導覽列停靠在右側
+	Document Tabs	文件分頁
+	Enhance scanned file…	增強掃描檔案…
+	Files you open show here.	開啟過的檔案會顯示在這裡。
+	Folder unavailable	無法使用資料夾
+	Font substitutions…	字型替換…
+	Freehand-Highlight	手繪醒目提示
+	Full screen mode with menu bar	全螢幕模式（顯示選單列）
+	Last Opened	最近開啟
+	Looking for files…	正在尋找檔案…
+	New bookmarks from text styles…	從文字樣式建立書籤…
+	No files	沒有檔案
+	Page properties…	頁面屬性…
+	Pin Folder…	釘選資料夾…
+	Pin the folders you open often.	釘選你常開啟的資料夾。
+	Pinned Folders	釘選的資料夾
+	Pinned folder	釘選的資料夾
+	Recent file	最近開啟的檔案
+	Reset side panels	重設側邊面板
+	Select all	全選
+	Show more	顯示更多
+	Show or hide the Tools panel	顯示或隱藏工具面板
+	Show or hide the side panel	顯示或隱藏側邊面板
+	The newest {shown} of {total}	最新的 {shown} 個（共 {total} 個）
+	Title Bar	標題列
+	Unpin {name}	取消釘選「{name}」
+	{title} *	{title} *
+
+# The framework's words in the window: the dock, the tabs, the canvas and the page view.
+	Change view	變更檢視
+	Choose a workspace	選擇工作區
+	Close panel window	關閉面板視窗
+	Close {name}	關閉 {name}
+	Close {tab}	關閉 {tab}
+	Collapse column to icons	將欄收合為圖示
+	Crop corner, bottom left	裁切角點，左下
+	Crop corner, bottom right	裁切角點，右下
+	Crop corner, top left	裁切角點，左上
+	Crop corner, top right	裁切角點，右上
+	Crop edge, bottom	裁切邊緣，下
+	Crop edge, left	裁切邊緣，左
+	Crop edge, right	裁切邊緣，右
+	Crop edge, top	裁切邊緣，上
+	Crop frame	裁切框
+	Document preview	文件預覽
+	Expand column	展開欄
+	Fill Screen	填滿螢幕
+	Fit Screen	符合螢幕
+	H:	高：
+	Has animations	含有動畫
+	Horizontal ruler	水平尺規
+	Horizontal scroll bar	水平捲軸
+	More tabs	更多分頁
+	Move panel column	移動面板欄
+	Move panel window	移動面板視窗
+	Move tab group	移動分頁群組
+	New Slide	新增投影片
+	Page text	頁面文字
+	Page {page} of {count}	第 {page} 頁，共 {count} 頁
+	Pane options	窗格選項
+	Panel Menu	面板選單
+	Paste bookmarks	貼上書籤
+	Pasteboard	頁面周圍區域
+	Reset View	重設檢視
+	Reset Zero Point	重設零點
+	Resize Windows to Fit	調整視窗大小以符合
+	Resize views	調整檢視大小
+	Rotation compass	旋轉羅盤
+	Ruler origin	尺規原點
+	Ruler units	尺規單位
+	Scroll All Windows	捲動所有視窗
+	Scroll bars	捲軸
+	Scroll down	向下捲動
+	Scroll left	向左捲動
+	Scroll right	向右捲動
+	Scroll up	向上捲動
+	Scrubby Zoom	拖曳縮放
+	Show in one column	以單欄顯示
+	Show in two columns	以雙欄顯示
+	Show navigation controls at the Top	在頂端顯示導覽控制項
+	Show navigation controls in the Rail	在導覽列中顯示導覽控制項
+	Side panel	側邊面板
+	Switch theme	切換佈景主題
+	Switch to document	切換到文件
+	Toggle fit	切換符合方式
+	Tool group	工具群組
+	Vertical ruler	垂直尺規
+	Vertical scroll bar	垂直捲軸
+	View {n}	檢視 {n}
+	Visible area horizontal position	可見區域水平位置
+	Visible area vertical position	可見區域垂直位置
+	Whole frame	整個框
+	Zoom direction	縮放方向
+	{tab}, modified	{tab}，已修改
+	Dock	面板停駐區
+	Main menu	主選單
+
+# Interface labels and messages the code names that the pinned catalog lacks.
+	1 line	1 行
+	A font isn't embedded	有字型未內嵌
+	A halftone has a HalftoneName	半色調含有 HalftoneName
+	A name is longer than 127 bytes	有名稱超過 127 個位元組
+	A run numbers at most {n} files.	一次最多為 {n} 個檔案編號。
+	A string is longer than 32767 bytes	有字串超過 32767 個位元組
+	A {} action isn't allowed	不允許 {} 動作
+	A {} annotation has additional actions	{} 註解含有附加動作
+	Accessibility Report	無障礙檢查報告
+	Accessibility results	無障礙檢查結果
+	Action	動作
+	Action name	動作名稱
+	Add 3D model	新增 3D 模型
+	Add Bates Numbering to Files	為檔案加上 Bates 編號
+	Add tab to group	將分頁加入群組
+	Add tab to new group	將分頁加入新群組
+	Add the files to number.	請加入要編號的檔案。
+	Added text frame	新增的文字框
+	An integer is outside the 32-bit range	有整數超出 32 位元範圍
+	Answer	回答
+	At most (MB)	上限（MB）
+	Background removal	移除背景
+	Based on {name}	以「{name}」為基礎
+	Beside each original	放在各原始檔旁
+	Black and white (binarize)	黑白（二值化）
+	Bookmark	書籤
+	Border	框線
+	Bottom margin	下邊界
+	Built-in	內建
+	By name at time, date	由姓名於時間、日期
+	Calculation	計算
+	Calculation order links	計算順序連結
+	Camera image	相機影像
+	Cancel re-read	取消重新辨識
+	Card size	卡片大小
+	Category	類別
+	Certificate chain	憑證鏈
+	Certificate details	憑證詳細資料
+	Change Author	變更作者
+	Change Keywords	變更關鍵字
+	Change Subject	變更主旨
+	Change Title	變更標題
+	Change marked text	變更標記的文字
+	Check for updates when SXPDF starts	SXPDF 啟動時檢查更新
+	Choices	選項
+	Choose a folder for the numbered copies	選擇存放編號副本的資料夾
+	Choose a photo	選擇相片
+	Choose where the number goes.	請選擇編號的位置。
+	Cleaning up scans	正在清理掃描頁面
+	Close group	關閉群組
+	Code set	代碼集
+	Columns and rows must each be 1 to 99.	欄數與列數都必須介於 1 到 99。
+	Comb characters:	格狀字元數：
+	Combine engines	合併引擎結果
+	Comment under the pointer	指標下的註解
+	Copy field into grid	將欄位複製成網格
+	Copy into Grid	複製成網格
+	Copy into Grid…	複製成網格…
+	Copy name ending	副本檔名結尾
+	Copy version info	複製版本資訊
+	Corrected text	校正後的文字
+	Create PDF from Images	從影像建立 PDF
+	Create links	建立連結
+	Creep:	爬移補償：
+	Crop image	裁切影像
+	Custom calculation script:	自訂計算指令碼：
+	Custom properties	自訂內容
+	Custom scale	自訂比例
+	Custom stamp	自訂印章
+	Custom stamps	自訂印章
+	Custom text	自訂文字
+	Custom zoom (%)	自訂縮放（%）
+	DPI	DPI
+	Delete page?	要刪除頁面嗎？
+	Despeckle	去除雜點
+	Detailed Report	詳細報告
+	Detecting paper…	正在偵測紙張…
+	Differences	差異
+	Digital IDs	數位 ID
+	Document view	文件檢視
+	Downloaded measurements.	已下載測量結果。
+	Drop to add the files	放開以加入檔案
+	Drop to open the files	放開以開啟檔案
+	Duplicate tab	複製分頁
+	Edge shadow removal	移除邊緣陰影
+	Edit attachment description	編輯附件說明
+	Edit description	編輯說明
+	Edit toolbar	編輯工具列
+	Engine	引擎
+	Enhance	增強
+	Enhance Scanned File	增強掃描檔案
+	Enhancing scans… image {d} of {t}	正在增強掃描… 第 {d}/{t} 張影像
+	Enter valid page numbers	請輸入有效的頁碼
+	Esc leaves full screen	按 Esc 離開全螢幕
+	Exporting	正在匯出
+	Figure	圖形
+	Filename	檔案名稱
+	Files, numbered in this order	檔案（依此順序編號）
+	Filters	篩選條件
+	Flatten Fill & Sign	平面化填寫與簽署內容
+	Form field on page {p} isn't tagged	第 {p} 頁的表單欄位未加標籤
+	Form mode	表單模式
+	Frame	框
+	From page	起始頁
+	General & Interface	一般與介面
+	Group name	群組名稱
+	Header and footer text	頁首與頁尾文字
+	Held for a capture	等待擷取中
+	Highlight Style	醒目提示樣式
+	Horizontal offset from centre	與中心的水平偏移
+	Image resolution	影像解析度
+	Import bookmarks	匯入書籤
+	In a bar at the top	在頂端的工具列中
+	In a folder I choose	放在我選擇的資料夾
+	In the rail	在導覽列中
+	Inherit Zoom	沿用縮放比例
+	Invert middle-button drag	反轉中鍵拖曳方向
+	Left margin	左邊界
+	Let AI agents use this window	允許 AI 代理程式使用此視窗
+	Level {n}	第 {n} 層
+	Limit characters:	字元數上限：
+	Line Style	線條樣式
+	Line Thickness	線條粗細
+	Line ending {n}	線端 {n}
+	Link Type	連結類型
+	Look	外觀
+	Mark differences	標示差異
+	Mark the selected text instead	改為標記選取的文字
+	Marked content	標記內容
+	Measure diameter	測量直徑
+	Measure radius	測量半徑
+	Measuring…	正在測量…
+	Modes	模式
+	Move to another group	移至其他群組
+	My stamps	我的印章
+	Navigation rail side	導覽列位置
+	New bookmarks from text styles	從文字樣式建立書籤
+	New group	新增群組
+	New tab in group	在群組中開新分頁
+	No document language is set	未設定文件語言
+	No fonts found. Load a font file.	找不到字型。請載入字型檔。
+	No free file name for {name}	無法為「{name}」找到可用的檔名
+	No scanned pages were cleaned up.	沒有清理任何掃描頁面。
+	Nothing was numbered: {reason}	未編號任何檔案：{reason}
+	OCR options	OCR 選項
+	Operation:	運算：
+	Optimizing	正在最佳化
+	Optimizing… reading page {d} of {t}	正在最佳化… 讀取第 {d}/{t} 頁
+	Optimizing… reading the pages	正在最佳化… 讀取頁面
+	Overlay text source	覆蓋文字來源
+	PDF/A and PDF/UA	PDF/A 與 PDF/UA
+	PDF/A problems	PDF/A 問題
+	Page Properties	頁面屬性
+	Page Setup…	頁面設定…
+	Page actions	頁面動作
+	Page content	頁面內容
+	Page length	頁面長度
+	Page navigation controls	頁面導覽控制項
+	Page number format	頁碼格式
+	Page {pages}	第 {pages} 頁
+	Page {page}: {reading} {label}	第 {page} 頁：{reading} {label}
+	Page {page}: {reason}	第 {page} 頁：{reason}
+	Page {page}: {what}.	第 {page} 頁：{what}。
+	Page {p} doesn't tab in structure order	第 {p} 頁的 Tab 順序未依結構順序
+	Page {p}: {n} untagged content item	第 {p} 頁：{n} 個未加標籤的內容項目
+	Page {p}: {n} untagged content items	第 {p} 頁：{n} 個未加標籤的內容項目
+	Page {} has additional actions	第 {} 頁含有附加動作
+	Pages to read	要辨識的頁面
+	Pages {pages}	第 {pages} 頁
+	Picture	圖片
+	Pictures	圖片
+	Pin tab	釘選分頁
+	Prepare grouped text	準備分組文字
+	Re-reading the page…	正在重新辨識頁面…
+	Re-reading the region…	正在重新辨識區域…
+	Reading the drawing for snapping…	正在讀取圖面以供貼齊…
+	Real distance	實際距離
+	Recognizing text	正在辨識文字
+	Redacted area	已遮蔽區域
+	Remove from group	從群組移除
+	Remove scan speckle	去除掃描雜點
+	Remove {standard} identification	移除 {standard} 識別
+	Replace it	取代
+	Report created	已建立報告
+	Right margin	右邊界
+	Rule Name	規則名稱
+	Rules	規則
+	Run form script	執行表單指令碼
+	Save as {level}	另存為 {level}
+	Save copies	儲存副本
+	Saved measurements: {n}	已儲存的測量結果：{n}
+	Saved signatures	已儲存的簽名
+	Search for	搜尋
+	Search results	搜尋結果
+	Select one field to copy it into a grid	請選取一個欄位以複製成網格
+	Select the text it should mark first	請先選取要標記的文字
+	Selected link	選取的連結
+	Selected object	選取的物件
+	Selected objects	選取的物件
+	Show tab numbers	顯示分頁編號
+	Signature actions	簽名動作
+	Signature is invalid	簽名無效
+	Signature is valid	簽名有效
+	Signature photo	簽名相片
+	Signature preview	簽名預覽
+	Signature validity is unknown	簽名有效性未知
+	Skip	略過
+	Snapshot area	快照區域
+	Special:	特殊：
+	Split by	分割依據
+	Split view documents	分割檢視的文件
+	Start number	起始編號
+	Step to add	要加入的步驟
+	Straighten skewed text lines	拉直傾斜的文字行
+	Strategy	策略
+	Suffix	字尾
+	Supported files	支援的檔案
+	Tab Order	Tab 順序
+	Tab group	分頁群組
+	Table cells	表格儲存格
+	Tag properties	標籤內容
+	Tesseract	Tesseract
+	Text box actions	文字方塊動作
+	The date language can't be used.	無法使用此日期語言。
+	The date pattern can't be used.	無法使用此日期格式。
+	The document has no title	文件沒有標題
+	The field table could not be added.	無法加入欄位表格。
+	The first page is numbered {label}.	第一頁的頁碼為 {label}。
+	The font {} isn't embedded	字型 {} 未內嵌
+	The page can't be previewed	無法預覽此頁面
+	The photo could not be read.	無法讀取相片。
+	The signature could not be read ({}).	無法讀取簽名（{}）。
+	The signature has no valid byte range.	簽名沒有有效的位元組範圍。
+	The signer's identity is valid.	簽署者身分有效。
+	The start number must be at least 1.	起始編號至少須為 1。
+	The timestamp has no valid byte range.	時間戳記沒有有效的位元組範圍。
+	The trailer has no file identifier (ID)	檔案結尾區段沒有檔案識別碼（ID）
+	There is no document to print.	沒有可列印的文件。
+	This document lists no layers to show.	此文件沒有列出可顯示的圖層。
+	This font can't be embedded in a PDF.	此字型無法內嵌到 PDF。
+	To page	結束頁
+	Toolbar	工具列
+	Top margin	上邊界
+	Unpin tab	取消釘選分頁
+	Unsigned signature field	未簽署的簽名欄位
+	Unspecified	未指定
+	Unsupported measurements: {n}	不支援的測量結果：{n}
+	Use Column Order	使用欄順序
+	Use Document Structure	使用文件結構
+	Use Row Order	使用列順序
+	Validation	驗證
+	Vertical offset from centre	與中心的垂直偏移
+	Which header and footer:	哪個頁首與頁尾：
+	Working	處理中
+	X	X
+	Y	Y
+	a table has 1 to {max} columns	表格須有 1 到 {max} 欄
+	a table has 1 to {max} rows	表格須有 1 到 {max} 列
+	bold	粗體
+	comments	註解
+	couldn't number {name}: {e}	無法為「{name}」編號：{e}
+	couldn't open {name}: {e}	無法開啟「{name}」：{e}
+	couldn't read {name}: {e}	無法讀取「{name}」：{e}
+	document security store	文件安全性存放區
+	document structure	文件結構
+	form fill	表單填寫
+	italic	斜體
+	links	連結
+	locked field	已鎖定的欄位
+	metadata	中繼資料
+	no alternate text	沒有替代文字
+	no header cells (TH)	沒有標題儲存格（TH）
+	no summary	沒有摘要
+	not in a TR	不在 TR 中
+	not in a Table, THead, TBody or TFoot	不在 Table、THead、TBody 或 TFoot 中
+	not in an L (list)	不在 L（清單）中
+	not in an LI (list item)	不在 LI（清單項目）中
+	other changes	其他變更
+	page content	頁面內容
+	page {n} is out of range (1–{count})	第 {n} 頁超出範圍（1–{count}）
+	pages added or removed	新增或移除的頁面
+	part of the content isn't drawn	部分內容未繪出
+	pt	pt
+	the file has no content	檔案沒有內容
+	the file says {size}	檔案標示為 {size}
+	the new document could not be opened	無法開啟新文件
+	the numbers run out at {name}	編號在「{name}」用盡
+	the signed version could not be read	無法讀取已簽署的版本
+	to (of {n})	至（共 {n}）
+	two copies would be named {name}	兩個副本會同名為「{name}」
+	{font}, {size} pt	{font}，{size} pt
+	{font}: Embedding not allowed	{font}：不允許內嵌
+	{list} and {last}	{list}和{last}
+	{name} (pinned)	{name}（已釘選）
+	{name} already exists	「{name}」已存在
+	{name} has no pages	「{name}」沒有頁面
+	{name} is password-protected	「{name}」受密碼保護
+	{name}: Click to expand	{name}：按一下以展開
+	{n} lines	{n} 行
+	{n} more fonts: Embedding not allowed	另有 {n} 個字型：不允許內嵌
+	{n} pages and no bookmarks	{n} 頁且沒有書籤
+	{page} is not a page number or label	{page} 不是頁碼或頁面標籤
+	{ty} element on page {p}: {what}	第 {p} 頁的 {ty} 元素：{what}
+	{ty} element: {what}	{ty} 元素：{what}
+	{} annotation on page {p} isn't tagged	第 {p} 頁的 {} 註解未加標籤
+	{} annotations aren't allowed	不允許 {} 註解
+	… and {n} more	…以及另外 {n} 項
+
+# Rows the pinned catalog has with the English text as their translation (scanning, folder search, large files).
+	1 page was scanned.	已掃描 1 頁。
+	A cover on the scanner is open.	掃描器的蓋子沒有關上。
+	A link or special file, which isn't followed	連結或特殊檔案，不會跟隨開啟
+	Advanced…	進階…
+	Alignment	對齊
+	Auto-deskew	自動校正傾斜
+	Bed	平台
+	Brightness	亮度
+	Cancel reverse sides	取消掃描反面
+	Check that the feeder has paper, or wait for the scanner to finish, then choose Continue.	請確認進紙器有紙，或等掃描器完成，然後選擇「繼續」。
+	Check that the feeder has paper, or wait for the scanner to finish, then choose Try again.	請確認進紙器有紙，或等掃描器完成，然後選擇「重試」。
+	Check the scanner is on and connected, then choose Continue.	請確認掃描器已開機並連接，然後選擇「繼續」。
+	Check the scanner is on and connected, then choose Try again.	請確認掃描器已開機並連接，然後選擇「重試」。
+	Clear region	清除區域
+	Clear the jam and load the remaining sheets squarely, then choose Continue.	請排除卡紙，將剩下的紙張放正，然後選擇「繼續」。
+	Clear the jam and load the sheets squarely, then choose Try again.	請排除卡紙，將紙張放正，然後選擇「重試」。
+	Close the feeder cover and check the paper, then choose Continue.	請蓋上進紙器蓋板並檢查紙張，然後選擇「繼續」。
+	Close the feeder cover and check the paper, then choose Try again.	請蓋上進紙器蓋板並檢查紙張，然後選擇「重試」。
+	Color document	彩色文件
+	Comment	註解
+	Connected by USB.	透過 USB 連接。
+	Connected over the network (Web Services). Options come from that driver, not the USB one.	透過網路連接（Web Services）。選項來自該驅動程式，而非 USB 驅動程式。
+	Continue scanning	繼續掃描
+	Continue scanning fronts	繼續掃描正面
+	Continue scanning reverse sides	繼續掃描反面
+	Contrast	對比
+	Couldn't be read: {reason}	無法讀取：{reason}
+	Drag on the preview to choose a region. An empty selection scans the whole area.	在預覽上拖曳以選擇區域。未選取時會掃描整個範圍。
+	Driver default	驅動程式預設值
+	Duplex	雙面
+	Duplex is not offered.	不提供雙面掃描。
+	Feeder	進紙器
+	Finish	完成
+	Folder	資料夾
+	front(s)	張正面
+	Fronts scanned: {n}. Flip the sheet on the bed, then choose Scan reverse sides.	已掃描正面：{n}。請將平台上的紙張翻面，然後選擇「掃描反面」。
+	Fronts scanned: {n}. Flip the stack so the last sheet is on top, reload it, then choose Scan reverse sides.	已掃描正面：{n}。請將整疊紙翻面，讓最後一張在最上面，重新放入後選擇「掃描反面」。
+	Full area	整個範圍
+	Insert scanned pages	插入掃描的頁面
+	Intent	用途
+	Invert tones	反轉色調
+	Lamp	燈管
+	Lamp on	燈管開啟
+	Large scan	大型掃描
+	Larger than 512 MiB	大於 512 MiB
+	Listing scanners…	正在列出掃描器…
+	Listing the folder…	正在列出資料夾內容…
+	Load more sheets, then choose Continue; or choose Finish to keep what was scanned.	請放入更多紙張後選擇「繼續」；或選擇「完成」以保留已掃描的內容。
+	Load sheets in the feeder, then choose Try again.	請在進紙器放入紙張，然後選擇「重試」。
+	Load to edit	載入以編輯
+	Loading {name}…	正在載入「{name}」…
+	Look at the scanner for a message or an open door or cover, fix what it shows, then choose Continue.	請查看掃描器上的訊息或是否有未關上的門或蓋子，依指示處理後選擇「繼續」。
+	Look at the scanner for a message or an open door or cover, fix what it shows, then choose Try again.	請查看掃描器上的訊息或是否有未關上的門或蓋子，依指示處理後選擇「重試」。
+	Lowering this forgets the oldest files. At 0 there is no list.	調低此值會忘記最舊的檔案。設為 0 則不保留清單。
+	Manual duplex needs one reverse side for each front.	手動雙面掃描需要每張正面各有一張反面。
+	Matches: {matches}. Files with matches: {files}. PDFs read to the end: {searched} of {found}.	符合項目：{matches}。含符合項目的檔案：{files}。完整讀取的 PDF：{searched}/{found}。
+	Mirror	鏡像
+	Mirror the page	鏡像翻轉頁面
+	No pages were scanned.	未掃描任何頁面。
+	No scanner is connected.	未連接掃描器。
+	Not searched: {n}	未搜尋：{n}
+	Open the cover, clear any jam or sheets fed together, load the remaining sheets squarely, then choose Continue.	請打開蓋子，排除卡紙或重疊送入的紙張，將剩下的紙張放正，然後選擇「繼續」。
+	Open the cover, clear any jam or sheets fed together, load the sheets squarely, then choose Try again.	請打開蓋子，排除卡紙或重疊送入的紙張，將紙張放正，然後選擇「重試」。
+	Optical resolution {x} × {y} dpi.	光學解析度 {x} × {y} dpi。
+	Orientation	方向
+	Pages that couldn't be read: {n}	無法讀取的頁面：{n}
+	Photometric	色彩模式
+	Pixels	像素
+	Preview is for the bed. Set a region in inches below, or leave it empty for the whole sheet.	預覽僅適用於平台。請在下方以英吋設定區域，或留空以掃描整張紙。
+	Preview uses the bed. Switch the source to Bed, or scan without a preview.	預覽會使用平台。請將來源切換為「平台」，或不預覽直接掃描。
+	Reading file {n} of {total}: {name}	正在讀取第 {n}/{total} 個檔案：{name}
+	Recent files to keep	保留的最近使用檔案數
+	Refresh lists scanners. It does not feed paper.	「重新整理」會列出掃描器，不會送紙。
+	Region in inches. Leave the width or the height at zero to scan the whole area.	區域以英吋為單位。寬度或高度設為 0 即掃描整個範圍。
+	reverse side(s)	張反面
+	Reverse sides	反面
+	Reverse sides interleaved.	已交錯插入反面。
+	Scan interrupted	掃描已中斷
+	Scan reverse side now (1 front)	立即掃描反面（1 張正面）
+	Scan reverse sides	掃描反面
+	Scan reverse sides now ({n} fronts)	立即掃描反面（{n} 張正面）
+	Scan the front, flip the sheet on the bed, then scan the reverse side.	請先掃描正面，將平台上的紙張翻面，再掃描反面。
+	Scan the fronts before the reverse sides.	請先掃描正面，再掃描反面。
+	Scan the fronts, flip the stack (last sheet on top), then scan the reverse sides. Pages are interleaved front, back, …	請先掃描正面，將整疊紙翻面（最後一張在最上面），再掃描反面。頁面會交錯排列為正面、反面、…
+	Scan the missing reverse sides, then choose Finish.	請掃描缺少的反面，然後選擇「完成」。
+	Scanner settings	掃描器設定
+	Scanning front {n} of {t}…	正在掃描正面 {n}/{t}…
+	Scanning front {n}…	正在掃描正面 {n}…
+	Scanning reverse side {n} of {t}…	正在掃描反面 {n}/{t}…
+	Scanning reverse side {n}…	正在掃描反面 {n}…
+	Search a folder	搜尋資料夾
+	Search a folder…	搜尋資料夾…
+	Searching a folder needs the desktop app	搜尋資料夾需要桌面版應用程式
+	Secured	受保護
+	Separate the sheets and load the remaining ones, then choose Continue.	請將紙張分開並放入剩下的紙張，然後選擇「繼續」。
+	Separate the sheets and load them again, then choose Try again.	請將紙張分開後重新放入，然後選擇「重試」。
+	Settings this source offers. Leave a control alone to keep the driver’s value.	此來源提供的設定。不變更的控制項會保留驅動程式的值。
+	Shortcut	快速鍵
+	Show the current page number over the document	在文件上顯示目前頁碼
+	Stop	停止
+	Stopped at {limit} matches.	已在 {limit} 個符合項目時停止。
+	Stopped before the end.	在結束前停止。
+	Stopped: too many files took too long to read.	已停止：太多檔案讀取時間過長。
+	Straighten the page	拉直頁面
+	Subscript	下標
+	Superscript	上標
+	Switch the scanner off and on again, wait until it is ready, then choose Continue.	請將掃描器關機再重新開機，等它就緒後選擇「繼續」。
+	Switch the scanner off and on again, wait until it is ready, then choose Try again.	請將掃描器關機再重新開機，等它就緒後選擇「重試」。
+	The bed scans one page at a time. Scan one front, flip it, then scan its reverse side.	平台一次只能掃描一頁。請掃描一張正面，翻面後再掃描其反面。
+	The driver may accept a turn and leave the picture as it was.	驅動程式可能接受旋轉設定，但影像維持原樣。
+	The driver reports a paper jam.	驅動程式回報卡紙。
+	The driver reports a sheet waiting. The bit can stay on after the tray is empty.	驅動程式回報有紙張待送入。紙匣清空後此狀態仍可能保留。
+	The feeder ran out of paper.	進紙器沒有紙了。
+	The feeder took more than one sheet.	進紙器一次送入多張紙。
+	The fronts already scanned are kept for the reverse-side pass.	已掃描的正面會保留，供掃描反面時使用。
+	The pages already scanned were kept in the document.	已掃描的頁面已保留在文件中。
+	The preview could not be shown.	無法顯示預覽。
+	The rest are left out of this list.	其餘項目未列在此清單中。
+	The reverse sides already scanned are kept.	已掃描的反面會保留。
+	The reverse sides were cancelled: their document was closed.	已取消掃描反面：其文件已關閉。
+	The scan could not be started.	無法開始掃描。
+	The scan produced no pages.	掃描沒有產生任何頁面。
+	The scan was cancelled at the scanner.	已在掃描器上取消掃描。
+	The scan was interrupted.	掃描已中斷。
+	The scan was stopped: its document was closed.	掃描已停止：其文件已關閉。
+	The scanner has a paper jam.	掃描器卡紙。
+	The scanner is busy, or the feeder has no paper.	掃描器忙碌中，或進紙器沒有紙。
+	The scanner is busy.	掃描器忙碌中。
+	The scanner is offline or needs attention.	掃描器離線或需要處理。
+	The scanner list could not be refreshed.	無法重新整理掃描器清單。
+	The scanner needs attention.	掃描器需要處理。
+	The scanner reported a lamp or device error.	掃描器回報燈管或裝置錯誤。
+	The scanner reported a paper problem (a jam or several sheets fed together).	掃描器回報紙張問題（卡紙或多張紙重疊送入）。
+	The search stopped unexpectedly.	搜尋意外停止。
+	This folder is too large or too deep to search all of it.	此資料夾太大或層級太深，無法完整搜尋。
+	This large file is being read from disk to save memory, so it can't be edited, filled in or signed yet.	這個大型檔案為節省記憶體而直接從磁碟讀取，因此暫時無法編輯、填寫或簽署。
+	Threshold	臨界值
+	To print this large file, load all of it first with Load to edit.	要列印這個大型檔案，請先用「載入以編輯」完整載入。
+	Took too long to read	讀取時間過長
+	Transfer format: {format}.	傳輸格式：{format}。
+	Turned left	向左旋轉
+	Upside down	上下顛倒
+	Vertical resolution	垂直解析度
+	Wait for the scanner to finish, or close any other program using it, then choose Continue.	請等掃描器完成，或關閉其他正在使用它的程式，然後選擇「繼續」。
+	Wait for the scanner to finish, or close any other program using it, then choose Try again.	請等掃描器完成，或關閉其他正在使用它的程式，然後選擇「重試」。
+	Will use the bed.	將使用平台。
+	Will use the feeder.	將使用進紙器。
+	{n} of {m} pages were scanned.	已掃描 {n}/{m} 頁。
+	{n} pages were scanned.	已掃描 {n} 頁。
+	{w} × {h} in, {pxw} × {pxh} pixels, {size}	{w} × {h} 英吋，{pxw} × {pxh} 像素，{size}

@@ -635,6 +635,16 @@ fn unused_id_rows() -> String {
 /// All tools, the engine's own wordings, and every key of every embedded PdfCraft catalog (which
 /// covers contextual, plural and dynamically looked-up strings the scan can't see).
 fn english_keys() -> std::collections::BTreeSet<(String, String)> {
+    let mut keys = code_keys();
+    for (_, _, app) in CRAFT_I18N {
+        keys.extend(rows(app).into_iter().filter(|(context, ..)| context != "@id").map(|(context, source, _)| (context, source)));
+    }
+    keys
+}
+
+/// The plain keys the code itself names: the UI source's literals, the commands, All tools and the
+/// engine's own wordings ([`english_keys`] without the catalogs' keys).
+fn code_keys() -> std::collections::BTreeSet<(String, String)> {
     use std::collections::BTreeSet;
     let mut plain: BTreeSet<String> = ui_literals();
     let mut add = |s: &str| {
@@ -666,11 +676,7 @@ fn english_keys() -> std::collections::BTreeSet<(String, String)> {
     engine.into_iter().flatten().for_each(|s| add(s));
     pdfcraft_engine::sign::AppearanceLabels::default().fields().into_iter().for_each(|(_, label)| add(label));
     // (context, source) keys; `@id` rows only reword a command label, which is in `plain`.
-    let mut keys: BTreeSet<(String, String)> = plain.into_iter().map(|s| (String::new(), s)).collect();
-    for (_, _, app) in CRAFT_I18N {
-        keys.extend(rows(app).into_iter().filter(|(context, ..)| context != "@id").map(|(context, source, _)| (context, source)));
-    }
-    keys
+    plain.into_iter().map(|s| (String::new(), s)).collect()
 }
 
 /// The translation gaps report (`cargo xtask i18n-report`, a step of `cargo xtask ci`): for
@@ -694,14 +700,7 @@ fn translation_gaps_report() {
     let mut report = format!("Translation gaps: {} English strings; {} catalog rows skipped (they show in English)\n", keys.len(), problems.len());
     for lang in Lang::all().filter(|l| *l != Lang::EN) {
         let found = |context: &str, source: &str| lang.i18n().get(lang.lang, context, source).map(str::to_owned);
-        let missing: Vec<&(String, String)> = keys
-            .iter()
-            .filter(|(context, source)| match context.as_str() {
-                "" => found("", source).is_none(),
-                // A contextual lookup falls back to the plain translation.
-                context => found(context, source).is_none() && (context == "@plural" || found("", source).is_none()),
-            })
-            .collect();
+        let missing = gaps(lang, &keys);
         let kept = keys.iter().filter(|(context, source)| context.is_empty() && found("", source).as_ref() == Some(source)).count();
         let mut line = format!("  {:<8} {:>5} missing, {kept:>4} kept in English", lang.code(), missing.len());
         for (i, (context, source)) in missing.iter().take(SHOWN).enumerate() {
@@ -721,6 +720,142 @@ fn translation_gaps_report() {
     }
     report.push_str(&unused_id_rows());
     println!("{REPORT_START}\n{report}{REPORT_END}");
+}
+
+/// The keys of `keys` that `lang` shows in English for want of a row.
+fn gaps(lang: Lang, keys: &std::collections::BTreeSet<(String, String)>) -> Vec<&(String, String)> {
+    let found = |context: &str, source: &str| lang.i18n().get(lang.lang, context, source).is_some();
+    keys.iter()
+        .filter(|(context, source)| match context.as_str() {
+            "" => !found("", source),
+            // A contextual lookup falls back to the plain translation.
+            context => !found(context, source) && (context == "@plural" || !found("", source)),
+        })
+        .collect()
+}
+
+/// The strings a real Traditional Chinese (Taiwan) system showed in English beside translated ones
+/// — the start screen's and the title and mode bars' — and the font substitution notices of the
+/// CJK font work (docs/i18n/zh-hant-font-notices.md). Each is a key PdfCraft or the shell looks up.
+const ZH_HANT_REQUIRED: &[(&str, &str)] = &[
+    ("", "Pin the folders you open often."),
+    ("", "Last Opened"),
+    ("", "Keyboard shortcuts"),
+    ("", "Preferences…"),
+    ("", "Save"),
+    ("", "Print…"),
+    ("", "“{font}” lacks {n} characters ({chars}); they are shown in “{fallback}”."),
+    ("", "The licence of “{font}” doesn't allow embedding it in a PDF; “{fallback}” is used instead."),
+    ("", "“{font}” may only be embedded whole; “{fallback}” is used instead."),
+    ("", "“{font}” isn't installed on this computer; new text uses “{fallback}”."),
+    ("", "“{font}” can't be embedded in a PDF; “{fallback}” is used instead."),
+    ("", "No font on this computer can draw “{c}” ({code}). Choose a font that has it (Load font… or Installed fonts…)."),
+    ("", "Font substitutions: {n}"),
+    ("", "{n} characters in this document use a substitute font. Select to review them before printing."),
+    ("", "Page {page}: “{font}” → “{fallback}”: {chars} ({count})"),
+    ("@plural", "{n} character|{n} characters"),
+    ("", "Missing characters"),
+    ("", "Licence doesn't allow embedding"),
+    ("", "Partial embedding not allowed"),
+    ("", "Bitmap-only font"),
+    ("", "Variable font"),
+    ("", "Font not installed"),
+    ("", "Font file too large"),
+    ("", "Substitute for “{font}” ({why})"),
+    ("", "{n} characters use a substitute font."),
+    ("", "Review…"),
+    ("", "List the characters that use a substitute font"),
+    ("", "Font substitutions"),
+    ("", "No text in this document uses a substitute font."),
+    ("", "These characters are drawn with another font than the one chosen for them, because that font lacks them or may not be embedded."),
+];
+
+/// Traditional Chinese has every string of [`ZH_HANT_REQUIRED`], each still a key the code looks
+/// up (a reworded English string would leave its row unused), and the View menu's command for
+/// the substitutions list has its `@id` row.
+#[test]
+fn traditional_chinese_has_the_font_notices_and_the_chrome() {
+    needs_catalogs!();
+    let lang = Lang::from_code("zh-hant").expect("zh-hant embedded");
+    let mut keys = english_keys();
+    keys.extend(chrome_keys());
+    for (context, source) in ZH_HANT_REQUIRED {
+        let key = (context.to_string(), source.to_string());
+        // The scan sees no plural call: the substitution list's count is `font_notices.rs`'.
+        let plural = source.split_once('|').is_some_and(|(one, other)| include_str!("../font_notices.rs").contains(&format!("{one:?}, {other:?}")));
+        let looked_up = keys.contains(&key) || plural;
+        assert!(looked_up, "{context:?} {source:?} is no longer looked up");
+        let translated = lang.i18n().get(lang.lang, context, source);
+        assert!(translated.is_some_and(|t| t != *source), "zh-hant lacks {context:?} {source:?}");
+    }
+    assert!(own_id(lang, "view.font_substitutions", "Font substitutions…"), "the menu row of the substitutions list");
+}
+
+/// The keys of the window's chrome: the command labels (menus, title and mode bars, the command
+/// search), All tools, the menu-only rows, and the framework's words for the start screen, the
+/// dock, the tabs, the canvas and the page view.
+fn chrome_keys() -> std::collections::BTreeSet<(String, String)> {
+    use craft::i18n::WordSet as _;
+    let mut plain: Vec<&str> = Vec::new();
+    for command in pdfcraft_engine::commands::COMMANDS {
+        plain.push(command.label);
+        plain.extend(command.menu);
+    }
+    for group in pdfcraft_engine::catalog::TOOL_GROUPS {
+        plain.push(group.label);
+        for section in group.sections {
+            plain.push(section.title);
+            plain.extend(section.items.iter().map(|item| item.label));
+        }
+    }
+    plain.extend(crate::menus::EXTRA.iter().map(|(_, label, _)| *label));
+    plain.extend(crate::commands::catalog::CATALOG_ONLY.iter().map(|(_, label, _)| *label));
+    let mut keys: std::collections::BTreeSet<(String, String)> = plain.into_iter().map(|s| (String::new(), s.to_owned())).collect();
+    // The framework's own words in the window: the start screen, the dock, the tabs, the canvas and the page view.
+    let words: [&[craft::i18n::Word]; 8] = [
+        craft::ui::shell::ShellWords::WORDS,
+        craft::ui::docking::DockWords::WORDS,
+        craft::ui::tabs::TabWords::WORDS,
+        craft::ui::tabs::StripWords::WORDS,
+        craft::ui::canvas::CanvasWords::WORDS,
+        craft::ui::canvas::SplitWords::WORDS,
+        craft::pages::ui::PageViewWords::WORDS,
+        craft::pages::ui::ThumbnailWords::WORDS,
+    ];
+    keys.extend(words.into_iter().flatten().map(|w| (w.context.to_owned(), w.english.to_owned())));
+    keys
+}
+
+/// Traditional Chinese coverage: every key PdfCraft looks up, and the start screen's words, that
+/// it shows in English, listed in full with their count. It reports and never fails: a missing
+/// translation shows in English (AGENTS.md), and new English strings arrive before their rows.
+#[test]
+fn traditional_chinese_coverage_report() {
+    needs_catalogs!();
+    let lang = Lang::from_code("zh-hant").expect("zh-hant embedded");
+    let mut keys = english_keys();
+    keys.extend(chrome_keys());
+    let chrome = chrome_keys();
+    let missing = gaps(lang, &keys);
+    let code = code_keys();
+    let in_chrome = missing.iter().filter(|key| chrome.contains(*key)).count();
+    let in_code = missing.iter().filter(|key| code.contains(*key)).count();
+    println!(
+        "zh-hant: {} of {} keys show in English: {in_chrome} of the {} commands, menus, tools and framework words; {in_code} named in the code; the rest only in other languages' catalogs (contextual, plural and dynamically looked-up rows)",
+        missing.len(),
+        keys.len(),
+        chrome.len()
+    );
+    for key @ (context, source) in missing {
+        let mark = if chrome.contains(key) {
+            "chrome"
+        } else if code.contains(key) {
+            "code"
+        } else {
+            "catalogs"
+        };
+        println!("{mark}\t{context}\t{}", source.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t"));
+    }
 }
 
 /// The lines `cargo xtask i18n-report` prints from the test output lie between these.

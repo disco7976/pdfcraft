@@ -13,6 +13,8 @@
 //!   catalog) entry per locale that has a `pdfcraft.tsv`. Unset, or not a checkout (a warning),
 //!   it is empty and the interface is English only; with `CRAFT_I18N_REQUIRED=1` (CI and releases)
 //!   that is an error instead. Recipe: craft-i18n's `docs/integration.md`.
+//! - `i18n/<locale>/pdfcraft.tsv` in this crate: this fork's rows over a locale's PdfCraft catalog
+//!   (`with_overlay`), for wording the pinned craft-i18n commit lacks. Read only with `CRAFT_I18N_DIR`.
 
 use std::fmt::Write as _;
 
@@ -50,6 +52,8 @@ fn craft_i18n() -> String {
     println!("cargo::rerun-if-env-changed=CRAFT_I18N_DIR");
     println!("cargo::rerun-if-env-changed=CRAFT_I18N_REQUIRED");
     println!("cargo::rerun-if-changed=../cos/src/product.rs");
+    // The whole folder, so that an overlay added for another locale reruns the script too.
+    println!("cargo::rerun-if-changed={OVERLAY_DIR}");
     let required = std::env::var("CRAFT_I18N_REQUIRED").is_ok_and(|v| v.trim() == "1");
     let entries = match std::env::var_os("CRAFT_I18N_DIR").filter(|d| !d.is_empty()) {
         // Not canonicalized: on Windows that gives `\\?\C:\…`, which `include_str!` can't read.
@@ -93,6 +97,7 @@ fn app_catalog(code: &str, path: &std::path::Path) -> std::path::PathBuf {
         }
     };
     let copy = out.join("i18n").join(code).join(APP_CATALOG);
+    let text = with_overlay(code, text);
     let renamed = text.replace(product::UPSTREAM_NAME, product::PRODUCT_NAME);
     match std::fs::create_dir_all(copy.parent().unwrap_or(&out)).and_then(|()| std::fs::write(&copy, renamed)) {
         Ok(()) => copy,
@@ -101,6 +106,54 @@ fn app_catalog(code: &str, path: &std::path::Path) -> std::path::PathBuf {
             path.to_path_buf()
         }
     }
+}
+
+/// This fork's own rows for a locale: `i18n/<locale>/pdfcraft.tsv` in this crate, in the catalog
+/// format. They fill gaps of the craft-i18n catalog at the pinned commit (and reword a row of it)
+/// without a fork of craft-i18n.
+const OVERLAY_DIR: &str = "i18n";
+
+/// `text`, the craft-i18n app catalog of `code`, with this fork's overlay rows for it: an overlay
+/// row replaces the catalog's row of the same (context, English) key and the rest are added at the
+/// end. `text` as it is when there is no overlay for `code`.
+fn with_overlay(code: &str, text: String) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(OVERLAY_DIR).join(code).join(APP_CATALOG);
+    let overlay = match std::fs::read_to_string(&path) {
+        Ok(overlay) => overlay,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return text,
+        Err(e) => {
+            println!("cargo::warning=reading {}: {e}; the catalog is embedded without it", path.display());
+            return text;
+        }
+    };
+    merge_rows(&text, &overlay)
+}
+
+/// The (context, English) key of a catalog row; none for a comment or a blank line.
+fn row_key(line: &str) -> Option<(&str, &str)> {
+    if line.starts_with('#') || line.trim().is_empty() {
+        return None;
+    }
+    let mut columns = line.split('\t');
+    Some((columns.next()?, columns.next()?))
+}
+
+/// `base` with the rows of `over` in place of its rows of the same key, and the others appended.
+fn merge_rows(base: &str, over: &str) -> String {
+    let rows: Vec<&str> = over.lines().map(|l| l.trim_end_matches('\r')).filter(|l| row_key(l).is_some()).collect();
+    let keys: std::collections::HashSet<(&str, &str)> = rows.iter().filter_map(|l| row_key(l)).collect();
+    let mut out: String =
+        base.lines().filter(|l| !row_key(l.trim_end_matches('\r')).is_some_and(|k| keys.contains(&k))).fold(String::new(), |mut o, l| {
+            o.push_str(l);
+            o.push('\n');
+            o
+        });
+    out.push_str("\n# SXPDF overlay (crates/ui-egui/i18n): rows this fork adds or rewords.\n");
+    for row in rows {
+        out.push_str(row);
+        out.push('\n');
+    }
+    out
 }
 
 /// One embedded locale: its code, its `common.tsv` if it has one, and its PdfCraft catalog.
