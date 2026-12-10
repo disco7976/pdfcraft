@@ -4,7 +4,8 @@ name: sxpdf Windows
 # included, on a GitHub-hosted Windows runner for every push to an `sxpdf/**` branch, plus lints on
 # Linux. Upstream's workflows only run on main, release, pull requests, schedules and releases, so
 # none of them run for these pushes. The setup mirrors craft-common-actions' gate-setup: the
-# craft-fonts commit ci.yml pins (with CRAFT_FONTS_REQUIRED), craft-i18n at craft-i18n.rev, stable
+# craft-fonts commit ci.yml pins (with CRAFT_FONTS_REQUIRED), plus the pinned Traditional Chinese
+# font (SXPDF_HANT_FONT, which CRAFT_FONTS_REQUIRED then makes required), craft-i18n at craft-i18n.rev, stable
 # Rust (the repository has no rust-toolchain.toml) and cargo-nextest 0.9.150.
 on:
   push:
@@ -25,6 +26,13 @@ env:
   RUST_BACKTRACE: 1
   # Same craft-fonts commit as ci.yml's gate.
   CRAFT_FONTS_REF: b076417b5880bd4154bd22f00695b1d28c6bea83
+  # The bundled Traditional Chinese face (crates/fonts/build.rs, SXPDF_HANT_FONT): LXGW WenKai TC
+  # Regular from its upstream v1.530 release, and its OFL from the tagged commit, both checked by
+  # SHA-256. craft-fonts has no Traditional Chinese manifest at the pinned commit.
+  HANT_FONT_URL: https://github.com/lxgw/LxgwWenkaiTC/releases/download/v1.530/LXGWWenKaiTC-Regular.ttf
+  HANT_FONT_SHA256: 6662480a3f95b4a90c80b189c679617a48adce3a505118a6af63ce5a482b83fa
+  HANT_LICENCE_URL: https://raw.githubusercontent.com/lxgw/LxgwWenkaiTC/c52809f35e5f3a03e90d1c7bac9011adac48e7cf/OFL.txt
+  HANT_LICENCE_SHA256: 1a13783bf4337242834b60309cdcdbeb566ae3f923576fdbba8b78db9d174def
 
 jobs:
   test-windows:
@@ -61,6 +69,17 @@ jobs:
         run: |
           echo "CRAFT_FONTS_DIR=$GITHUB_WORKSPACE/craft-fonts" >> "$GITHUB_ENV"
           echo "CRAFT_FONTS_REQUIRED=1" >> "$GITHUB_ENV"
+      - name: Fetch the Traditional Chinese font
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/hant-font"
+          mkdir -p "$dir"
+          curl --fail --location --silent --show-error --retry 3 -o "$dir/LXGWWenKaiTC-Regular.ttf" "$HANT_FONT_URL"
+          curl --fail --location --silent --show-error --retry 3 -o "$dir/OFL.txt" "$HANT_LICENCE_URL"
+          echo "$HANT_FONT_SHA256  $dir/LXGWWenKaiTC-Regular.ttf" | sha256sum --check --strict
+          echo "$HANT_LICENCE_SHA256  $dir/OFL.txt" | sha256sum --check --strict
+          echo "SXPDF_HANT_FONT=$dir/LXGWWenKaiTC-Regular.ttf" >> "$GITHUB_ENV"
       # Checks out craft-i18n at craft-i18n.rev and sets CRAFT_I18N_DIR and CRAFT_I18N_REQUIRED=1.
       - name: Check out craft-i18n
         uses: storytold/craft-common-actions/actions/checkout-craft-i18n@main
@@ -123,6 +142,17 @@ jobs:
         run: |
           echo "CRAFT_FONTS_DIR=$GITHUB_WORKSPACE/craft-fonts" >> "$GITHUB_ENV"
           echo "CRAFT_FONTS_REQUIRED=1" >> "$GITHUB_ENV"
+      - name: Fetch the Traditional Chinese font
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/hant-font"
+          mkdir -p "$dir"
+          curl --fail --location --silent --show-error --retry 3 -o "$dir/LXGWWenKaiTC-Regular.ttf" "$HANT_FONT_URL"
+          curl --fail --location --silent --show-error --retry 3 -o "$dir/OFL.txt" "$HANT_LICENCE_URL"
+          echo "$HANT_FONT_SHA256  $dir/LXGWWenKaiTC-Regular.ttf" | sha256sum --check --strict
+          echo "$HANT_LICENCE_SHA256  $dir/OFL.txt" | sha256sum --check --strict
+          echo "SXPDF_HANT_FONT=$dir/LXGWWenKaiTC-Regular.ttf" >> "$GITHUB_ENV"
       - name: Check out craft-i18n
         uses: storytold/craft-common-actions/actions/checkout-craft-i18n@main
       # The egui/winit/rfd build dependencies, as in ci.yml's gate.
