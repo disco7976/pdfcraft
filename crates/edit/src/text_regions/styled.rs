@@ -1,30 +1,154 @@
 use super::super::interp::TextState;
 use super::grouping::{across, is_centred, row_rect};
 use super::{
-    BlockStyle, Dict, Document, EditError, EmbeddedFace, HashMap, LineEdit, MAX_TYPE3_GLYPHS, Matrix, Metrics, Object, Op, PdfString, Pieces,
-    RangeStyle, TextBlock, TextLine, Type3Glyph, builtin_thai_choice, coincident_ops, content_streams, fallback_face, japanese_glyph_from,
-    needs_type3, no_fallback_font, no_glyph_for, page_dict, reveal_ops, rewritten_contents, row_break, source_encodes, source_family, source_program,
-    source_show, source_space, source_width, splice, type3_faces, type3_glyph, write_type3_glyphs,
+    BlockStyle, Dict, Document, EditError, Fallbacks, HashMap, LineEdit, MAX_TYPE3_GLYPHS, Matrix, Metrics, Object, Op, PdfString, Pieces,
+    RangeStyle, TextBlock, TextLine, Type3Glyph, builtin_thai_choice, chain_request, coincident_ops, content_streams, face_family, needs_type3,
+    no_font_for, page_dict, reveal_ops, rewritten_contents, row_break, source_encodes, source_family, source_program, source_show, source_space,
+    source_width, splice, strip_subset_tag, type3_faces, type3_glyph, write_type3_glyphs,
 };
+use pdfcraft_fonts::{ChainRequest, FaceData, SubstReason};
+use std::sync::Arc;
 
 // The draft is capped at 4 MiB; also bound the outline data prepared across all fallback faces.
 // A glyph budget worth 64 full batches (15,360 glyphs with the production batch size).
 // Lowering the internal batch size for tests lowers the budget by the same ratio.
 const MAX_STYLED_FALLBACK_BATCHES: usize = 64;
 
+/// The glyphs one face draws for what one font lacks, written as Type 3 fonts once every outline
+/// of the edit is read.
 struct FallbackGroup {
-    face: &'static EmbeddedFace,
+    face: Arc<FaceData>,
+    /// The font the characters were wanted in, and why they aren't in it (`/PCFallbackFor`, `/PCFallbackWhy`).
+    wanted: String,
+    why: SubstReason,
     seen: std::collections::HashSet<char>,
     glyphs: Vec<Type3Glyph>,
     positions: Vec<usize>,
 }
 
+/// What a fallback character stands in for: the font it was wanted in, why it isn't drawn there,
+/// and what the fallback should look like.
+#[derive(Clone, Copy)]
+struct Wanted<'a> {
+    request: &'a ChainRequest,
+    font: &'a str,
+    why: SubstReason,
+}
+
 struct FallbackBuilder {
     groups: Vec<FallbackGroup>,
-    names: std::collections::BTreeMap<(String, bool, char), usize>,
+    names: HashMap<(String, SubstReason, ChainRequest, char), usize>,
     glyphs: usize,
     per_font: usize,
     budget: usize,
+}
+
+/// What a face the page names by key ([`pdfcraft_fonts::subset::placeholder`]) and a span chose
+/// draws: the characters it has, subset into the document once the edit is accepted (the
+/// placeholder itself embeds nothing), the rest from the fallback chain.
+struct Placeholder {
+    /// The face, when this computer has it and its licence lets a subset of it be embedded.
+    face: Option<Arc<FaceData>>,
+    /// The name it is reported under.
+    wanted: String,
+    /// Why a character it would draw comes from another face: it isn't here, or may not be embedded.
+    refused: Option<SubstReason>,
+    request: ChainRequest,
+    glyphs: Vec<(u16, String)>,
+    seen: std::collections::HashSet<char>,
+    positions: Vec<usize>,
+}
+
+impl Placeholder {
+    fn read(doc: &Document, fonts: &Dict, resource: &str, fallbacks: &Fallbacks) -> Option<Self> {
+        let font = fonts.get(resource.as_bytes()).and_then(|f| doc.dict(f))?;
+        let key = pdfcraft_fonts::subset::read_face_key(doc, &font)?;
+        let found = fallbacks.faces.faces.by_key(&key);
+        let refused = match &found {
+            None => Some(SubstReason::FontUnavailable),
+            Some(face) => pdfcraft_fonts::chain::source_refusal(face),
+        };
+        let wanted =
+            found.as_ref().map_or_else(|| if key.family.is_empty() { key.postscript.clone() } else { key.family.clone() }, |f| f.family.to_string());
+        let request = ChainRequest {
+            class: found.as_ref().map_or(pdfcraft_fonts::CjkClass::Sans, |f| f.class),
+            bold: found.as_ref().is_some_and(|f| f.weight >= 600),
+            region: found
+                .as_ref()
+                .and_then(|f| f.han_region())
+                .unwrap_or_else(|| chain_request(doc, fonts, resource, "", false, None, fallbacks.faces.region).region),
+        };
+        Some(Self {
+            face: found.filter(|_| refused.is_none()),
+            wanted,
+            refused,
+            request,
+            glyphs: Vec::new(),
+            seen: Default::default(),
+            positions: Vec::new(),
+        })
+    }
+
+    /// The faces the page names by key that the edit chooses (for the paragraph or a range), by resource.
+    fn chosen(
+        doc: &Document,
+        fonts: &Dict,
+        style: &BlockStyle,
+        overrides: &HashMap<usize, &RangeStyle>,
+        fallbacks: &Fallbacks,
+    ) -> HashMap<String, Placeholder> {
+        let mut out = HashMap::new();
+        for resource in style.resource.iter().chain(overrides.values().filter_map(|r| r.resource.as_ref())) {
+            if !out.contains_key(resource)
+                && let Some(p) = Self::read(doc, fonts, resource, fallbacks)
+            {
+                out.insert(resource.clone(), p);
+            }
+        }
+        out
+    }
+
+    /// Subsets of the faces with the characters they draw, into `fonts`; their characters in
+    /// `chars` take the subsets' resources.
+    fn embed_all(
+        placeholders: HashMap<String, Placeholder>,
+        doc: &mut Document,
+        fonts: &mut Dict,
+        metrics: &mut std::collections::BTreeMap<String, Metrics>,
+        chars: &mut [StyledChar],
+    ) -> Result<(), EditError> {
+        for (resource, p) in placeholders {
+            let Some(face) = p.face.as_ref().filter(|_| !p.positions.is_empty()) else { continue };
+            let subset = pdfcraft_fonts::subset::embed_subset(doc, fonts, face, &p.glyphs, pdfcraft_fonts::subset::SubsetRole::Selected)
+                .map_err(EditError::Invalid)?;
+            let font = fonts
+                .get(subset.resource.as_bytes())
+                .and_then(|r| doc.dict(r))
+                .ok_or_else(|| EditError::Invalid(format!("the font {resource} could not be embedded")))?;
+            metrics.insert(subset.resource.clone(), Metrics::from_dict(doc, &font));
+            for position in p.positions {
+                if let Some(item) = chars.get_mut(position) {
+                    item.2 = subset.resource.clone();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes `ch` for the face, at `position`; `false` when the face doesn't draw it.
+    fn take(&mut self, ch: char, position: usize) -> bool {
+        let Some(face) = self.face.as_ref().filter(|f| f.coverage.has(ch)) else { return false };
+        if self.seen.insert(ch) {
+            let Some(glyphs) = pdfcraft_fonts::subset::FaceGlyphs::new(face).map(|g| g.cluster(&ch.to_string())) else { return false };
+            if glyphs.is_empty() {
+                self.seen.remove(&ch);
+                return false;
+            }
+            self.glyphs.extend(glyphs);
+        }
+        self.positions.push(position);
+        true
+    }
 }
 
 struct FontResolver<'a> {
@@ -159,18 +283,21 @@ struct CharacterPreparation<'a> {
     overrides: &'a HashMap<usize, &'a RangeStyle>,
     fonts: &'a mut Dict,
     metrics: &'a mut std::collections::BTreeMap<String, Metrics>,
-    max_glyphs: usize,
+    fallbacks: &'a Fallbacks<'a>,
 }
 
 impl CharacterPreparation<'_> {
     fn prepare(self) -> Result<PreparedCharacters, EditError> {
-        let Self { doc, first, lines, draft, spans, style, overrides, fonts, metrics, max_glyphs } = self;
+        let Self { doc, first, lines, draft, spans, style, overrides, fonts, metrics, fallbacks } = self;
         let thai_choice = builtin_thai_choice(fonts);
         let mut thai = ThaiShaping::default();
         let mut thai_programs = pdfcraft_cos::DecodeBudget::new(MAX_THAI_PROGRAMS, 0);
         let mut chars = Vec::new();
         let mut substituted = None;
-        let mut fallback = FallbackBuilder::new(max_glyphs);
+        let mut fallback = FallbackBuilder::new(fallbacks.max_glyphs);
+        let mut placeholders = Placeholder::chosen(doc, fonts, style, overrides, fallbacks);
+        // Each source line's fallback request, worked out once.
+        let mut requests: HashMap<usize, ChainRequest> = HashMap::new();
         let mut resolver = FontResolver { doc, fonts, metrics, full_faces: HashMap::new(), programs: HashMap::new() };
         for (range, index) in spans {
             let source = lines.get(index).unwrap_or(first);
@@ -266,6 +393,25 @@ impl CharacterPreparation<'_> {
                 }
                 let text = ch.to_string();
                 let requested = overrides.get(&index).and_then(|range| range.resource.as_deref()).or(style.resource.as_deref());
+                if let Some((resource, p)) = requested.and_then(|r| placeholders.get_mut(r).map(|p| (r, p))) {
+                    // The chosen face draws what it has; the rest comes from the chain, said why.
+                    if p.take(ch, chars.len()) {
+                        chars.push((ch, index, resource.to_owned()));
+                        continue;
+                    }
+                    let why = p.refused.unwrap_or(SubstReason::MissingGlyph);
+                    let name = if needs_type3(&text) {
+                        fallback.prepare(Wanted { request: &p.request, font: &p.wanted, why }, ch, &text, chars.len(), fallbacks)?
+                    } else {
+                        let name = resolver.substitute_font(source);
+                        let used = source_family(&source.base_font).base_font(source.bold, source.italic);
+                        fallbacks.record(&p.wanted, used, ch, why);
+                        substituted = Some(used.to_owned());
+                        name
+                    };
+                    chars.push((ch, index, name));
+                    continue;
+                }
                 let name = if let Some(name) = outline_name.as_ref().or(program_name.as_ref()) {
                     name.clone()
                 } else if let Some(name) = &existing_thai {
@@ -273,7 +419,12 @@ impl CharacterPreparation<'_> {
                 } else if let Some(name) = resolver.encodable_font(source, &text, requested)? {
                     name
                 } else if needs_type3(&text) {
-                    fallback.prepare(source, ch, &text, chars.len())?
+                    let request = *requests.entry(index).or_insert_with(|| {
+                        chain_request(resolver.doc, resolver.fonts, &source.font, &source.base_font, source.bold, None, fallbacks.faces.region)
+                    });
+                    let wanted = strip_subset_tag(&source.base_font).to_owned();
+                    let want = Wanted { request: &request, font: &wanted, why: SubstReason::MissingGlyph };
+                    fallback.prepare(want, ch, &text, chars.len(), fallbacks)?
                 } else {
                     let name = resolver.substitute_font(source);
                     substituted = Some(source_family(&source.base_font).base_font(source.bold, source.italic).to_owned());
@@ -283,8 +434,10 @@ impl CharacterPreparation<'_> {
             }
         }
         drop(resolver);
+        // Every outline is read: the chosen faces' subsets, then the fallback fonts, are written.
+        Placeholder::embed_all(placeholders, doc, fonts, metrics, &mut chars)?;
         for group in fallback.groups {
-            let written = write_type3_glyphs(doc, fonts, group.face, false, group.glyphs, fallback.per_font);
+            let written = write_type3_glyphs(doc, fonts, &group.face, false, group.glyphs, fallback.per_font, Some((&group.wanted, group.why)));
             for name in &written.names {
                 let font = fonts
                     .get(name.as_bytes())
@@ -297,7 +450,7 @@ impl CharacterPreparation<'_> {
                 let (font, _) = written.codes.get(&item.0).ok_or_else(|| EditError::Invalid("the fallback glyph is missing".into()))?;
                 item.2 = written.names.get(*font).cloned().ok_or_else(|| EditError::Invalid("the fallback font is missing".into()))?;
             }
-            substituted = Some(written.family.to_owned());
+            substituted = Some(written.family.to_string());
         }
         Ok(PreparedCharacters { values: chars, substituted, thai })
     }
@@ -306,25 +459,29 @@ impl CharacterPreparation<'_> {
 impl FallbackBuilder {
     fn new(max_glyphs: usize) -> Self {
         let per_font = max_glyphs.clamp(1, MAX_TYPE3_GLYPHS);
-        Self {
-            groups: Vec::new(),
-            names: std::collections::BTreeMap::new(),
-            glyphs: 0,
-            per_font,
-            budget: per_font.saturating_mul(MAX_STYLED_FALLBACK_BATCHES),
-        }
+        Self { groups: Vec::new(), names: HashMap::new(), glyphs: 0, per_font, budget: per_font.saturating_mul(MAX_STYLED_FALLBACK_BATCHES) }
     }
 
-    fn prepare(&mut self, source: &TextLine, ch: char, text: &str, position: usize) -> Result<String, EditError> {
-        let key = (source.base_font.clone(), source.bold, ch);
+    /// Draws `ch` (at `position`) with the first face the fallback offers for `want` that has it.
+    fn prepare(&mut self, want: Wanted, ch: char, text: &str, position: usize, fallbacks: &Fallbacks) -> Result<String, EditError> {
+        let Wanted { request, font: wanted, why } = want;
+        let key = (wanted.to_owned(), why, *request, ch);
         let group_index = if let Some(index) = self.names.get(&key) {
             *index
         } else {
-            let (faces, _) = type3_faces(text, source_family(&source.base_font), source.bold)?;
-            let face = fallback_face(&faces, &[ch], |face, ch| japanese_glyph_from(face, ch).is_ok()).ok_or_else(|| no_fallback_font(text))?;
-            let index = self.groups.iter().position(|group| std::ptr::eq(group.face, face)).unwrap_or_else(|| {
+            let (faces, _) = type3_faces(text, request, fallbacks.faces.faces)?;
+            let face = faces.into_iter().find(|f| f.coverage.has(ch)).ok_or_else(|| no_font_for(ch))?;
+            fallbacks.record(wanted, &face_family(&face), ch, why);
+            let index = self.groups.iter().position(|g| Arc::ptr_eq(&g.face, &face) && g.wanted == wanted && g.why == why).unwrap_or_else(|| {
                 let index = self.groups.len();
-                self.groups.push(FallbackGroup { face, seen: Default::default(), glyphs: Vec::new(), positions: Vec::new() });
+                self.groups.push(FallbackGroup {
+                    face,
+                    wanted: wanted.to_owned(),
+                    why,
+                    seen: Default::default(),
+                    glyphs: Vec::new(),
+                    positions: Vec::new(),
+                });
                 index
             });
             self.names.insert(key, index);
@@ -338,7 +495,7 @@ impl FallbackBuilder {
                     self.budget
                 )));
             }
-            let (path, width) = type3_glyph(group.face, ch)?.ok_or_else(|| no_glyph_for(group.face, ch))?;
+            let (path, width) = type3_glyph(&group.face, ch)?.ok_or_else(|| no_font_for(ch))?;
             let code = u8::try_from((group.glyphs.len() % self.per_font).saturating_add(1))
                 .map_err(|_| EditError::Invalid("replacement text has too many unique characters".into()))?;
             group.glyphs.push(Type3Glyph { code, ch, path, width });
@@ -1898,7 +2055,7 @@ pub(crate) fn rewrite_styled_block(
     lines: &[TextLine],
     text: Option<&str>,
     style: &BlockStyle,
-    max_glyphs: usize,
+    fallbacks: &Fallbacks,
 ) -> Result<LineEdit, EditError> {
     let first = block.lines.first().and_then(|i| lines.get(*i)).ok_or_else(|| EditError::Invalid("the paragraph has no source runs".into()))?;
     let draft = replacement_text(block, text)?;
@@ -1927,7 +2084,7 @@ pub(crate) fn rewrite_styled_block(
         overrides: &overrides,
         fonts: &mut fonts,
         metrics: &mut metrics,
-        max_glyphs,
+        fallbacks,
     }
     .prepare()?;
     let thai = prepared.thai;

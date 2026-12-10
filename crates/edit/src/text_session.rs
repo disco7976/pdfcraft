@@ -4,8 +4,8 @@
 //! that document has changed since.
 
 use super::{
-    BlockStyle, Document, EditError, LineEdit, MAX_TYPE3_GLYPHS, TextBlock, TextEditLayout, TextLine, group_blocks, layout_draft, rewrite_block_from,
-    text_lines,
+    BlockStyle, Document, EditError, FallbackFaces, Fallbacks, LineEdit, MAX_TYPE3_GLYPHS, TextBlock, TextEditLayout, TextLine, group_blocks,
+    layout_draft, rewrite_block_from, text_lines,
 };
 
 /// One paragraph being edited: the document as it was opened, and the page's lines then.
@@ -49,24 +49,24 @@ impl TextSession {
 
     /// Lays a draft out without writing it: the rewrite Apply runs, on a copy of the opened document.
     pub fn layout(&self, text: &str, style: &BlockStyle) -> Result<TextEditLayout, EditError> {
-        layout_draft(&self.base, self.page, &self.lines, &self.source, self.block, text, style)
+        self.layout_with(text, style, FallbackFaces::BUNDLED)
+    }
+
+    /// [`Self::layout`] drawing what the paragraph's font lacks with `faces`, as the commit will.
+    pub fn layout_with(&self, text: &str, style: &BlockStyle, faces: FallbackFaces) -> Result<TextEditLayout, EditError> {
+        let fallbacks = Fallbacks::new(faces, self.page, MAX_TYPE3_GLYPHS);
+        layout_draft(&self.base, &self.lines, &self.source, self.block, text, style, &fallbacks)
     }
 
     /// Writes the draft into `doc`, which must still be the document the session was opened on.
     pub fn commit(&self, doc: &mut Document, text: Option<&str>, style: &BlockStyle) -> Result<LineEdit, EditError> {
-        self.commit_with_limit(doc, text, style, MAX_TYPE3_GLYPHS)
+        self.commit_in(doc, text, style, &Fallbacks::bundled(self.page, MAX_TYPE3_GLYPHS))
     }
 
-    pub(crate) fn commit_with_limit(
-        &self,
-        doc: &mut Document,
-        text: Option<&str>,
-        style: &BlockStyle,
-        max_glyphs: usize,
-    ) -> Result<LineEdit, EditError> {
+    pub(crate) fn commit_in(&self, doc: &mut Document, text: Option<&str>, style: &BlockStyle, fallbacks: &Fallbacks) -> Result<LineEdit, EditError> {
         if !self.is_current(doc) {
             return Err(EditError::Invalid("the paragraph changed while it was being edited".into()));
         }
-        rewrite_block_from(doc, self.page, self.lines.clone(), self.block, text, style, max_glyphs)
+        rewrite_block_from(doc, self.page, self.lines.clone(), self.block, text, style, fallbacks)
     }
 }

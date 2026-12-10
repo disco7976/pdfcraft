@@ -1,8 +1,8 @@
 use super::blocks::{BlockStyle, TextBlock, paragraph_separator, row_break, wrap};
 use super::fallback::{
-    Encoder, MAX_TYPE3_GLYPHS, Type3Fallback, Type3Run, drop_unused_fallback_fonts, is_variation_selector, needs_type3, no_japanese_font,
-    source_character_advance, source_encodes, source_fallback_runs, source_family, source_program_completes, source_runs, source_show, source_space,
-    source_width, type3_encode, type3_font,
+    Encoder, FallbackFaces, Fallbacks, MAX_TYPE3_GLYPHS, Type3Fallback, Type3Run, chain_request, drop_unused_fallback_fonts, is_variation_selector,
+    needs_type3, source_character_advance, source_encodes, source_fallback_runs, source_family, source_program_completes, source_runs, source_show,
+    source_space, source_width, strip_subset_tag, type3_encode, type3_font,
 };
 use super::interp::{Carry, Origin, TextState, interpret};
 use super::lines::{
@@ -21,11 +21,25 @@ pub struct LineEdit {
     pub substituted: Option<String>,
 }
 
-/// Replace the text of line `line` (an index into [`text_lines`]) on `page` with `text`.
+/// Replace the text of line `line` (an index into [`text_lines`]) on `page` with `text`, drawing
+/// what the line's font lacks with the bundled faces.
 pub fn replace_line(doc: &mut Document, page: usize, line: usize, text: &str) -> Result<LineEdit, EditError> {
-    let edit = replace_line_with_limit(doc, page, line, text, MAX_TYPE3_GLYPHS)?;
+    replace_line_with(doc, page, line, text, FallbackFaces::BUNDLED).map(|(edit, _)| edit)
+}
+
+/// [`replace_line`] drawing what the line's font lacks with `faces`; also gives what was drawn
+/// with another face than the line's font.
+pub fn replace_line_with(
+    doc: &mut Document,
+    page: usize,
+    line: usize,
+    text: &str,
+    faces: FallbackFaces,
+) -> Result<(LineEdit, Vec<pdfcraft_fonts::GlyphSubstitution>), EditError> {
+    let fallbacks = Fallbacks::new(faces, page, MAX_TYPE3_GLYPHS);
+    let edit = replace_line_in(doc, page, line, text, &fallbacks)?;
     drop_unused_fallback_fonts(doc, page);
-    Ok(edit)
+    Ok((edit, fallbacks.take()))
 }
 
 /// Refuses a rewrite that would remove text drawn as a clipping path (`4 Tr` to `7 Tr`). Such
@@ -45,7 +59,13 @@ fn refuse_clipping_text(lines: &[TextLine], dropped: &std::collections::HashSet<
 }
 
 /// [`replace_line`] with the most unique characters one generated font may hold (tests lower it).
+#[cfg(test)]
 pub(crate) fn replace_line_with_limit(doc: &mut Document, page: usize, line: usize, text: &str, max_glyphs: usize) -> Result<LineEdit, EditError> {
+    replace_line_in(doc, page, line, text, &Fallbacks::bundled(page, max_glyphs))
+}
+
+/// [`replace_line`] with the fallback `fallbacks` gives.
+pub(crate) fn replace_line_in(doc: &mut Document, page: usize, line: usize, text: &str, fallbacks: &Fallbacks) -> Result<LineEdit, EditError> {
     let text = text.replace(row_break, " ");
     let lines = text_lines(doc, page)?;
     let target = lines.get(line).cloned().ok_or_else(|| EditError::Invalid(format!("page {} has no line {}", page + 1, line + 1)))?;
@@ -86,7 +106,9 @@ pub(crate) fn replace_line_with_limit(doc: &mut Document, page: usize, line: usi
         None => {
             let fallback_shown = crate::bidi::to_visual(&text);
             if needs_type3(&text) {
-                let fallback = type3_font(doc, &mut fonts_res, &text, source_family(&target.base_font), target.bold, max_glyphs)?;
+                let request = chain_request(doc, &fonts_res, &target.font, &target.base_font, target.bold, None, fallbacks.faces.region);
+                let wanted = strip_subset_tag(&target.base_font).to_owned();
+                let fallback = type3_font(doc, &mut fonts_res, &text, &request, &wanted, fallbacks)?;
                 let runs = type3_encode(&fallback, &fallback_shown)
                     .ok_or_else(|| EditError::Invalid(format!("\"{text}\" can't be shown by the {} fallback", fallback.family)))?;
                 let size = font_size_before(&ops, first).unwrap_or(target.size);
@@ -307,14 +329,30 @@ fn on_same_baseline(line: &TextLine, target: &TextLine) -> bool {
     same_dir && same_size && offset.is_finite() && offset < size * 0.3
 }
 
-/// Rewrite paragraph `block` with new text (or its own) and formatting, rewrapped to its width.
+/// Rewrite paragraph `block` with new text (or its own) and formatting, rewrapped to its width,
+/// drawing what its font lacks with the bundled faces.
 pub fn rewrite_block(doc: &mut Document, page: usize, block: usize, text: Option<&str>, style: &BlockStyle) -> Result<LineEdit, EditError> {
-    let edit = rewrite_block_with_limit(doc, page, block, text, style, MAX_TYPE3_GLYPHS)?;
+    rewrite_block_with(doc, page, block, text, style, FallbackFaces::BUNDLED).map(|(edit, _)| edit)
+}
+
+/// [`rewrite_block`] drawing what the paragraph's font lacks with `faces`; also gives what was
+/// drawn with another face than the paragraph's font.
+pub fn rewrite_block_with(
+    doc: &mut Document,
+    page: usize,
+    block: usize,
+    text: Option<&str>,
+    style: &BlockStyle,
+    faces: FallbackFaces,
+) -> Result<(LineEdit, Vec<pdfcraft_fonts::GlyphSubstitution>), EditError> {
+    let fallbacks = Fallbacks::new(faces, page, MAX_TYPE3_GLYPHS);
+    let edit = TextSession::open(doc, page, block)?.commit_in(doc, text, style, &fallbacks)?;
     drop_unused_fallback_fonts(doc, page);
-    Ok(edit)
+    Ok((edit, fallbacks.take()))
 }
 
 /// [`rewrite_block`] with the most unique characters one generated font may hold (tests lower it).
+#[cfg(test)]
 pub(crate) fn rewrite_block_with_limit(
     doc: &mut Document,
     page: usize,
@@ -323,7 +361,7 @@ pub(crate) fn rewrite_block_with_limit(
     style: &BlockStyle,
     max_glyphs: usize,
 ) -> Result<LineEdit, EditError> {
-    TextSession::open(doc, page, block)?.commit_with_limit(doc, text, style, max_glyphs)
+    TextSession::open(doc, page, block)?.commit_in(doc, text, style, &Fallbacks::bundled(page, max_glyphs))
 }
 
 struct RewriteDispatch {
@@ -601,7 +639,7 @@ fn choose_font(inputs: &FontInputs<'_>, fonts_res: &mut Dict) -> Result<FontChoi
     }
     if let Some(fallback) = inputs.type3.cloned() {
         let substituted = Some(format!("{} Type3", fallback.family));
-        let first = fallback.names.first().cloned().ok_or_else(no_japanese_font)?;
+        let first = fallback.names.first().cloned().ok_or_else(|| EditError::Invalid("the fallback font is missing".into()))?;
         return Ok(FontChoice { show_font: first, encode: Box::new(move |s: &str| type3_encode(&fallback, s)), substituted });
     }
     let flat = inputs.flat;
@@ -1049,7 +1087,7 @@ pub(crate) fn rewrite_block_from(
     block: usize,
     text: Option<&str>,
     style: &BlockStyle,
-    max_glyphs: usize,
+    fallbacks: &Fallbacks,
 ) -> Result<LineEdit, EditError> {
     let blocks = group_blocks(&lines);
     let b = blocks.get(block).cloned().ok_or_else(|| EditError::Invalid(format!("page {} has no paragraph {}", page + 1, block + 1)))?;
@@ -1083,7 +1121,7 @@ pub(crate) fn rewrite_block_from(
     if b.invisible {
         crate::check_on_top(doc, &p)?;
     }
-    if let Some(edit) = text.and_then(|draft| rewrite_changed_words(doc, page, &b, &lines, draft, style, max_glyphs)) {
+    if let Some(edit) = text.and_then(|draft| rewrite_changed_words(doc, page, &b, &lines, draft, style, fallbacks)) {
         return Ok(edit);
     }
     let mut res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
@@ -1093,7 +1131,7 @@ pub(crate) fn rewrite_block_from(
         return Err(EditError::Invalid("justification of mixed-style existing paragraphs is not supported".into()));
     }
     if dispatch.use_styled_path {
-        return rewrite_styled_block(doc, page, &b, &lines, text, style, max_glyphs);
+        return rewrite_styled_block(doc, page, &b, &lines, text, style, fallbacks);
     }
     let upright = dispatch.upright;
     let streams = content_streams(doc, &p.dict)?;
@@ -1161,7 +1199,12 @@ pub(crate) fn rewrite_block_from(
     let tm = emit_text_matrix(o, emit)?;
     let type3 = if !reuse && needs_type3(&flat) {
         let missing: String = flat.chars().filter(|ch| !source_chars.contains(ch)).collect();
-        Some(type3_font(doc, &mut fonts_res, &missing, family, bold, max_glyphs)?)
+        let request = chain_request(doc, &fonts_res, &first.font, &b.base_font, bold, style.family.map(|f| f.0), fallbacks.faces.region);
+        let wanted = match style.family {
+            Some(_) => family.base_font(bold, italic).to_owned(),
+            None => strip_subset_tag(&b.base_font).to_owned(),
+        };
+        Some(type3_font(doc, &mut fonts_res, &missing, &request, &wanted, fallbacks)?)
     } else {
         None
     };

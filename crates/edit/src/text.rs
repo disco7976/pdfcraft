@@ -50,13 +50,17 @@ pub use blocks::{
 };
 use blocks::{kept_words, paragraph_separator, row_break};
 pub use editor::{
-    FontRefusal, SubsetOnly, TextEditLayout, TextEditorFont, register_text_face, register_text_font, text_edit_layout, text_editor_fonts,
-    text_face_resource, whole_font_check,
+    FontRefusal, SubsetOnly, TextEditLayout, TextEditorFont, register_text_face, register_text_font, text_edit_layout, text_edit_layout_with,
+    text_editor_fonts, text_editor_fonts_with, text_face_resource, whole_font_check,
 };
 use editor::{builtin_thai_choice, layout_draft};
+pub use fallback::FallbackFaces;
+pub(crate) use fallback::Fallbacks;
+#[cfg(test)]
+use fallback::fallback_face;
 use fallback::{
-    MAX_TYPE3_GLYPHS, Type3Glyph, fallback_face, needs_type3, no_fallback_font, no_glyph_for, same_base_font, same_font, source_encodes,
-    source_family, source_program, source_show, source_space, source_width, type3_faces, type3_glyph, write_type3_glyphs,
+    MAX_TYPE3_GLYPHS, Type3Glyph, chain_request, face_family, needs_type3, no_font_for, same_base_font, same_font, source_encodes, source_family,
+    source_program, source_show, source_space, source_width, type3_faces, type3_glyph, write_type3_glyphs,
 };
 #[cfg(test)]
 pub(crate) use fallback::{SOURCE_SPACE_CALLS, take_source_character_measurements};
@@ -74,7 +78,7 @@ pub(crate) use lines::{
 };
 pub use lines::{MAX_FORM_DEPTH, MAX_FORM_VISITS, glyph_text_lines, glyph_text_lines_with_blank_clips, text_lines};
 use lines::{page_dict, word_lines};
-pub use rewrite::{LineEdit, replace_line, rewrite_block};
+pub use rewrite::{LineEdit, replace_line, replace_line_with, rewrite_block, rewrite_block_with};
 use rewrite::{coincident_ops, rewrite_block_from};
 pub(crate) use rewrite::{paragraph_ops, reveal_ops, selectable_blocks, show_starts, translate_blocks};
 #[cfg(test)]
@@ -385,14 +389,15 @@ mod tests {
     #[test]
     fn hebrew_and_japanese_fallback_shards_are_recognized_as_ours() {
         static HEBR: &[&str] = &["Hebr"];
-        let face = EmbeddedFace { family: "FakeHebrew", style: "Regular", scripts: HEBR, index: 0, bytes: b"", role: None };
+        static FAKE: EmbeddedFace = EmbeddedFace { family: "FakeHebrew", style: "Regular", scripts: HEBR, index: 0, bytes: b"", role: None };
+        let face = pdfcraft_fonts::FaceData::from(&FAKE);
         let glyph = |code, ch| Type3Glyph { code, ch, path: b"0 0 0 0 0 0 d1\nf\n".to_vec(), width: 0.5 };
         let mut doc = Document::new_empty();
         let mut fonts = Dict::new();
         // A replacement split across two Hebrew fonts, then one Japanese font.
-        let he = add_type3_font(&mut doc, &mut fonts, &face, true, vec![glyph(1, 'א')]);
-        let he1 = add_type3_font(&mut doc, &mut fonts, &face, true, vec![glyph(1, 'ב')]);
-        let jp = add_type3_font(&mut doc, &mut fonts, &face, false, vec![glyph(1, 'あ')]);
+        let he = add_type3_font(&mut doc, &mut fonts, &face, true, vec![glyph(1, 'א')], None);
+        let he1 = add_type3_font(&mut doc, &mut fonts, &face, true, vec![glyph(1, 'ב')], None);
+        let jp = add_type3_font(&mut doc, &mut fonts, &face, false, vec![glyph(1, 'あ')], None);
         assert_eq!([he.as_str(), he1.as_str(), jp.as_str()], ["PCHe", "PCHe1", "PCJp"]);
         for name in [&he, &he1, &jp] {
             let font = fonts.get(name.as_bytes()).and_then(Object::as_dict).cloned().unwrap_or_default();

@@ -764,7 +764,7 @@ impl PdfCraftApp {
                 self.session.get(id).and_then(|doc| {
                     doc.text_editor_fonts(page)
                         .into_iter()
-                        .find(|f| f.bytes == *bytes && !f.resource.starts_with("PCApproved") && !f.choice_only)
+                        .find(|f| *f.bytes == **bytes && !f.resource.starts_with("PCApproved") && !f.choice_only)
                         .map(|f| f.resource)
                 })
             }

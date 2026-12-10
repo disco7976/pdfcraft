@@ -178,6 +178,41 @@ pub fn face_han_region(font: &FontRef) -> Option<HanRegion> {
     han_region(font.os2().ok().and_then(|t| t.ul_code_page_range_1()))
 }
 
+/// [`han_region`] of the first face of the font program `bytes`; `None` when it can't be read.
+pub fn han_region_of_program(bytes: &[u8]) -> Option<HanRegion> {
+    FontRef::new(bytes).ok().and_then(|f| face_han_region(&f))
+}
+
+/// The Han region a BCP 47 language tag (a document's `/Lang`, the interface language) implies:
+/// Traditional Chinese for `zh-Hant`, `zh-TW`, `zh-HK` and `zh-MO`, Simplified Chinese for other
+/// Chinese, and Japanese and Korean for theirs. `None` for any other language.
+pub fn han_region_of_language(tag: &str) -> Option<HanRegion> {
+    let tag = tag.trim().to_ascii_lowercase().replace('_', "-");
+    let mut parts = tag.split('-');
+    match parts.next()? {
+        "zh" | "yue" | "cmn" => {
+            let rest: Vec<&str> = parts.collect();
+            let hant = rest.iter().any(|p| matches!(*p, "hant" | "tw" | "hk" | "mo")) || tag.starts_with("yue");
+            Some(if hant && !rest.contains(&"hans") { HanRegion::Hant } else { HanRegion::Hans })
+        }
+        "ja" => Some(HanRegion::Jpan),
+        "ko" => Some(HanRegion::Kore),
+        _ => None,
+    }
+}
+
+/// The class a PDF font descriptor's `/Flags` declare: Script (bit 4) is Kai, Serif (bit 2) a
+/// serif; `None` when neither is set.
+pub fn class_from_descriptor_flags(flags: u32) -> Option<CjkClass> {
+    if flags & (1 << 3) != 0 {
+        Some(CjkClass::Kai)
+    } else if flags & (1 << 1) != 0 {
+        Some(CjkClass::Serif)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,6 +271,29 @@ mod tests {
         assert_eq!(classify(&font), CjkClass::Sans);
         assert_eq!(class_of_standard_font("Times-Bold"), CjkClass::Serif);
         assert_eq!(class_of_standard_font("Courier"), CjkClass::Sans);
+    }
+
+    #[test]
+    fn languages_and_descriptor_flags_give_a_region_and_a_class() {
+        for (tag, region) in [
+            ("zh-TW", Some(HanRegion::Hant)),
+            ("zh-Hant-HK", Some(HanRegion::Hant)),
+            ("zh_hk", Some(HanRegion::Hant)),
+            ("zh-CN", Some(HanRegion::Hans)),
+            ("zh-Hans-HK", Some(HanRegion::Hans)),
+            ("zh", Some(HanRegion::Hans)),
+            ("ja-JP", Some(HanRegion::Jpan)),
+            ("ko", Some(HanRegion::Kore)),
+            ("en-US", None),
+            ("", None),
+        ] {
+            assert_eq!(han_region_of_language(tag), region, "{tag}");
+        }
+        assert_eq!(class_from_descriptor_flags(2 | 32), Some(CjkClass::Serif));
+        assert_eq!(class_from_descriptor_flags(8 | 2), Some(CjkClass::Kai));
+        assert_eq!(class_from_descriptor_flags(32), None);
+        assert_eq!(han_region_of_program(crate::test_fonts::INTER), None, "Inter declares no CJK code page");
+        assert_eq!(han_region_of_program(b"junk"), None);
     }
 
     #[test]

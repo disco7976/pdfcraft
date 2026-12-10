@@ -4,6 +4,10 @@ use super::lines::page_dict;
 use super::{
     Dict, Document, EditError, EmbeddedFace, GlyphError, HashMap, Metrics, Object, Op, PdfString, Stream, TextLine, japanese_glyph_from, parse,
 };
+use pdfcraft_fonts::chain::source_refusal;
+use pdfcraft_fonts::{ChainRequest, CjkClass, FaceData, FaceResolver, GlyphSubstitution, HanRegion, SubstReason};
+use std::cell::RefCell;
+use std::sync::Arc;
 
 /// Text → the runs that show it: each run's font resource name and the bytes shown in that font.
 pub(super) type Encoder = Box<dyn Fn(&str) -> Option<Vec<Type3Run>>>;
@@ -36,7 +40,7 @@ pub(crate) fn needs_type3(text: &str) -> bool {
     text.chars().any(|c| !is_win_ansi_char(c))
 }
 
-/// The `/Name` of the Type 3 fonts generated for Japanese text.
+/// The `/Name` of the Type 3 fonts generated for Japanese text (from the bundled faces).
 const JAPANESE_FONT_NAME: &str = "PCJapanese";
 
 /// The `/Name` of the Type 3 fonts generated for Hebrew text.
@@ -45,24 +49,51 @@ const HEBREW_FONT_NAME: &str = "PCHebrew";
 /// The `/Name` of the Type 3 fonts generated from the bundled Latin (Inter) face.
 const LATIN_FONT_NAME: &str = "PCLatin";
 
-/// Whether `font` is one of those generated fonts (Latin, Japanese, Hebrew or Thai): a replacement longer
-/// than one of them is split across several, which read back as one line (see [`same_font`]).
+/// The `/Name` of the Type 3 fonts generated from a face the resolver offered (an installed
+/// Traditional Chinese face, say).
+const HAN_FONT_NAME: &str = "PCHan";
+
+/// Whether `font` is one of those generated fonts (Latin, Japanese, Han, Hebrew or Thai): a
+/// replacement longer than one of them is split across several, which read back as one line (see
+/// [`same_font`]).
 pub(super) fn is_type3_fallback(font: &Dict) -> bool {
     font.name(b"Subtype") == Some(b"Type3")
-        && font.name(b"Name").is_some_and(|n| {
-            n == JAPANESE_FONT_NAME.as_bytes() || n == HEBREW_FONT_NAME.as_bytes() || n == LATIN_FONT_NAME.as_bytes() || n == b"PCThai"
-        })
+        && font
+            .name(b"Name")
+            .is_some_and(|n| [JAPANESE_FONT_NAME, HEBREW_FONT_NAME, LATIN_FONT_NAME, HAN_FONT_NAME, "PCThai"].iter().any(|name| n == name.as_bytes()))
 }
 
-/// The generated font's `/Name` and its resource prefix: the bundled Latin face, Hebrew, or the
-/// Japanese ones.
-fn fallback_names(face: &EmbeddedFace, hebrew: bool) -> (&'static str, &'static str) {
+/// The bundled face `face` was read from, when it is one.
+fn bundled_entry(face: &FaceData) -> Option<&'static EmbeddedFace> {
+    if face.origin != pdfcraft_fonts::FaceOrigin::Bundled {
+        return None;
+    }
+    let bytes = face.bytes.as_ref();
+    let latin = pdfcraft_fonts::document_latin_fonts(false).into_iter().chain(pdfcraft_fonts::document_latin_fonts(true));
+    pdfcraft_fonts::CRAFT_FONTS
+        .iter()
+        .chain(latin)
+        .find(|e| e.index == face.index && std::ptr::eq(e.bytes.as_ptr(), bytes.as_ptr()) && e.bytes.len() == bytes.len())
+}
+
+/// The family name a face is reported under ("BIZ UDPGothic", "Microsoft JhengHei").
+pub(crate) fn face_family(face: &FaceData) -> Arc<str> {
+    bundled_entry(face).map_or_else(|| face.family.clone(), |e| Arc::from(e.family))
+}
+
+/// The generated font's `/Name` and its resource prefix: Hebrew, the bundled Latin face, the
+/// bundled (Japanese) faces, or a face the resolver offered.
+fn fallback_names(face: &FaceData, hebrew: bool) -> (&'static str, &'static str) {
     if hebrew {
         (HEBREW_FONT_NAME, "PCHe")
-    } else if face.family == "Inter" {
+    } else if bundled_entry(face).is_some_and(|e| e.family == "Inter")
+        || (face.origin == pdfcraft_fonts::FaceOrigin::Bundled && face.family.starts_with("Inter"))
+    {
         (LATIN_FONT_NAME, "PCLat")
-    } else {
+    } else if face.origin == pdfcraft_fonts::FaceOrigin::Bundled {
         (JAPANESE_FONT_NAME, "PCJp")
+    } else {
+        (HAN_FONT_NAME, "PCHan")
     }
 }
 
@@ -149,11 +180,14 @@ fn fonts_shown(doc: &Document, page: &Dict, resources: &Dict) -> Option<std::col
     Some(shown)
 }
 
-/// Whether run `s` may continue `line` font-wise: the same font, or both inside the `/PCEdLine`
+/// Whether run `s` may continue `line` font-wise: the same font, both inside the `/PCEdLine`
 /// sequence of a replacement that set the words its font can't show in a substitute (#2378),
-/// which reads back as the one line it replaced, so the next edit replaces all of it.
+/// which reads back as the one line it replaced, so the next edit replaces all of it, or both
+/// in generated fallback fonts: a replacement drawn from several faces is one line too.
 pub(super) fn continues_font(line: &TextLine, s: &Shown) -> bool {
-    same_font(line, &s.font, &s.base_font, s.face.as_deref()) || (s.edited.is_some() && line.edited == s.edited)
+    same_font(line, &s.font, &s.base_font, s.face.as_deref())
+        || (s.edited.is_some() && line.edited == s.edited)
+        || (line.face.is_some() && s.face.is_some())
 }
 
 /// A line that began with a substitute run takes the source font of a later run, so the next
@@ -222,14 +256,114 @@ pub(crate) fn source_family(base_font: &str) -> crate::added::Family {
 
 pub(crate) const MAX_TYPE3_GLYPHS: usize = 240;
 
-/// The generated fonts for one replacement: one per run of at most `max_glyphs` unique characters,
-/// in order of first appearance.
+/// Where Edit text takes the glyphs the paragraph's font lacks: the faces `faces` offers (the
+/// installed ones on the desktop; [`BundledOnly`](pdfcraft_fonts::BundledOnly) elsewhere), and the
+/// Han region of the interface language, which decides between Traditional Chinese faces and the
+/// bundled Japanese ones when neither the font nor the document says.
+#[derive(Clone, Copy)]
+pub struct FallbackFaces<'a> {
+    pub faces: &'a dyn FaceResolver,
+    pub region: Option<HanRegion>,
+}
+
+impl FallbackFaces<'static> {
+    /// The bundled faces only, with no interface language: what Edit text did before the chain.
+    pub const BUNDLED: Self = Self { faces: &pdfcraft_fonts::BundledOnly, region: None };
+}
+
+/// One rewrite's fallback: the faces, the most glyphs one generated font holds, and what was drawn
+/// with another face than the paragraph's font, for the caller to report.
+pub(crate) struct Fallbacks<'a> {
+    pub(crate) faces: FallbackFaces<'a>,
+    pub(crate) max_glyphs: usize,
+    pub(crate) page: usize,
+    substitutions: RefCell<Vec<GlyphSubstitution>>,
+}
+
+impl<'a> Fallbacks<'a> {
+    pub(crate) fn new(faces: FallbackFaces<'a>, page: usize, max_glyphs: usize) -> Self {
+        Self { faces, max_glyphs, page, substitutions: RefCell::new(Vec::new()) }
+    }
+
+    /// The bundled faces only (tests lower `max_glyphs`).
+    pub(crate) fn bundled(page: usize, max_glyphs: usize) -> Self {
+        Self::new(FallbackFaces::BUNDLED, page, max_glyphs)
+    }
+
+    /// `ch`, wanted in `wanted`, was drawn with `used` because of `why`.
+    pub(crate) fn record(&self, wanted: &str, used: &str, ch: char, why: SubstReason) {
+        if ch.is_whitespace() || is_variation_selector(ch) {
+            return;
+        }
+        let mut subs = self.substitutions.borrow_mut();
+        match subs.iter_mut().find(|s| s.wanted == wanted && s.used == used && s.why == why) {
+            Some(s) if s.chars.contains(ch) => {}
+            Some(s) => s.chars.push(ch),
+            None => subs.push(GlyphSubstitution { page: self.page, wanted: wanted.into(), used: used.into(), chars: ch.into(), why }),
+        }
+    }
+
+    pub(crate) fn take(&self) -> Vec<GlyphSubstitution> {
+        std::mem::take(&mut *self.substitutions.borrow_mut())
+    }
+}
+
+/// What the fallback should look like and which Han glyph forms it should have (spec §2.3), from
+/// the paragraph's font: its style class from its name (`MingLiU` is a serif), else its
+/// descriptor's Serif or Script flag, else as the standard fonts are chosen for it (Times is a
+/// serif); `family` (a standard family the edit asks for) overrides all of these. The region is
+/// the one its embedded program declares, else the document's `/Lang`, else the interface
+/// language's, else Japanese (the bundled faces, as before the chain).
+pub(crate) fn chain_request(
+    doc: &Document,
+    fonts: &Dict,
+    resource: &str,
+    base_font: &str,
+    bold: bool,
+    family: Option<crate::added::Family>,
+    interface: Option<HanRegion>,
+) -> ChainRequest {
+    let font = fonts.get(resource.as_bytes()).and_then(|f| doc.dict(f));
+    let class = match family {
+        Some(f) => pdfcraft_fonts::class::class_of_standard_font(f.base_font(false, false)),
+        None => pdfcraft_fonts::class::class_from_names(&[strip_subset_tag(base_font)])
+            .or_else(|| font.as_ref().and_then(|f| descriptor_flags(doc, f)).and_then(pdfcraft_fonts::class::class_from_descriptor_flags))
+            .unwrap_or(if source_family(base_font) == crate::added::Family::Times { CjkClass::Serif } else { CjkClass::Sans }),
+    };
+    let region = font
+        .as_ref()
+        .and_then(|f| pdfcraft_fonts::pdf::embedded_sfnt(doc, f))
+        .and_then(|bytes| pdfcraft_fonts::class::han_region_of_program(&bytes))
+        .or_else(|| document_region(doc))
+        .or(interface)
+        .unwrap_or(HanRegion::Jpan);
+    ChainRequest { class, bold, region }
+}
+
+/// The `/Flags` of a font's descriptor (its descendant's, for a composite font).
+fn descriptor_flags(doc: &Document, font: &Dict) -> Option<u32> {
+    let descriptor = font.get(b"FontDescriptor").and_then(|d| doc.dict(d)).or_else(|| {
+        let descendant = doc.resolve(font.get(b"DescendantFonts")?).as_array()?.first().cloned()?;
+        doc.dict(&descendant)?.get(b"FontDescriptor").and_then(|d| doc.dict(d))
+    })?;
+    descriptor.get(b"Flags").and_then(|v| doc.resolve(v).as_int()).and_then(|v| u32::try_from(v).ok())
+}
+
+/// The Han region of the document's language (its catalog's `/Lang`).
+fn document_region(doc: &Document) -> Option<HanRegion> {
+    let catalog = doc.root().and_then(|r| doc.get(r).as_dict().cloned())?;
+    let lang = doc.resolve(catalog.get(b"Lang")?).as_string()?.to_text();
+    pdfcraft_fonts::class::han_region_of_language(&lang)
+}
+
+/// The generated fonts for one replacement: one per run of at most `max_glyphs` unique characters
+/// of one face, in order of first appearance.
 #[derive(Clone)]
 pub(crate) struct Type3Fallback {
-    /// The family its glyphs come from ("Shippori Mincho").
-    pub(crate) family: &'static str,
+    /// The family most of its glyphs come from ("Shippori Mincho", "Microsoft JhengHei").
+    pub(crate) family: Arc<str>,
     /// The fonts' resource names in order; the first is `PCJp` (`PCLat` for the bundled Latin
-    /// face, `PCHe` for Hebrew text).
+    /// face, `PCHe` for Hebrew text, `PCHan` for a face the resolver offered).
     pub(crate) names: Vec<String>,
     /// Every unique character with its advance (em), in order of first appearance.
     pub(super) widths: Vec<(char, f64)>,
@@ -249,11 +383,10 @@ fn pdf_num(v: f64) -> String {
     if v.fract() == 0.0 { format!("{v:.0}") } else { format!("{v:.4}").trim_end_matches('0').trim_end_matches('.').to_string() }
 }
 
-fn type3_path(face: &EmbeddedFace, ch: char) -> Result<(Vec<u8>, f64), EditError> {
+fn type3_path(face: &FaceData, ch: char) -> Result<(Vec<u8>, f64), EditError> {
     let glyph = japanese_glyph_from(face, ch).map_err(|e| match e {
-        GlyphError::NoFont => no_japanese_font(),
-        GlyphError::Missing => EditError::Invalid(format!("the {} fallback font has no glyph for U+{:04X}", face.family, ch as u32)),
-        GlyphError::TooComplex => EditError::Invalid(format!("the {} fallback glyph U+{:04X} is too complex", face.family, ch as u32)),
+        GlyphError::NoFont | GlyphError::Missing => no_font_for(ch),
+        GlyphError::TooComplex => EditError::Invalid(format!("the {} fallback glyph U+{:04X} is too complex", face_family(face), ch as u32)),
     })?;
     let (dx, width) = proportional(ch, &glyph);
     let scale = 1000.0;
@@ -303,67 +436,27 @@ fn unicode_hex(ch: char) -> String {
     encoded.iter().map(|u| format!("{u:04X}")).collect()
 }
 
-/// The same outline for a face that may simply lack the glyph: `None` then, so the caller can try
-/// the next face (and report the character once none of them has it).
-pub(crate) fn type3_glyph(face: &EmbeddedFace, ch: char) -> Result<Option<(Vec<u8>, f64)>, EditError> {
+/// The outline of `ch` in `face`, a face that may simply lack the glyph: `None` then, so the
+/// caller can try the next face (and report the character once none of them has it).
+pub(crate) fn type3_glyph(face: &FaceData, ch: char) -> Result<Option<(Vec<u8>, f64)>, EditError> {
     match japanese_glyph_from(face, ch) {
         Err(GlyphError::Missing) => Ok(None),
         _ => type3_path(face, ch).map(Some),
     }
 }
 
-/// No face this build has can draw `text`. Only Japanese text is about the Japanese face: other
-/// characters are missing from the paragraph's font, and choosing a font that has them works too.
-pub(crate) fn no_fallback_font(text: &str) -> EditError {
-    if text.chars().any(needs_japanese) {
-        return no_japanese_font();
-    }
-    let Some(ch) = text.chars().find(|c| !c.is_whitespace() && !is_win_ansi_char(*c)) else { return no_japanese_font() };
-    EditError::Invalid(format!(
-        "the paragraph's font has no glyph for {ch} (U+{:04X}) and this build has no fallback font for it; \
-         choose a font that has it (Load font… or Installed fonts…), or use an official release, which includes \
-         PdfCraft's fallback fonts (to build them in, set CRAFT_FONTS_DIR to a craft-fonts checkout)",
-        u32::from(ch)
-    ))
+/// No face can draw `ch`: neither the paragraph's font nor any fallback. Said for the character,
+/// whatever it is; choosing (or installing) a font that has it is what changes the answer. The
+/// interface translates the wording with `{c}` and `{code}` in it ([`NO_FONT_FOR`]).
+pub(crate) fn no_font_for(ch: char) -> EditError {
+    EditError::Invalid(NO_FONT_FOR.replace("{c}", &ch.to_string()).replace("{code}", &format!("U+{:04X}", u32::from(ch))))
 }
 
-/// The character the craft-fonts Japanese faces are for: kana, CJK ideographs and their compatibility
-/// and full-width forms.
-fn needs_japanese(ch: char) -> bool {
-    matches!(u32::from(ch), 0x3000..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF)
-}
-
-/// The chosen face has no outline for `ch`, and neither has any other: say which character it is and
-/// what the writer can do about it. A CJK character without a Japanese face in the build is about
-/// that build input, which is the one answer that changes it.
-pub(crate) fn no_glyph_for(face: &EmbeddedFace, ch: char) -> EditError {
-    if needs_japanese(ch) && pdfcraft_fonts::document_japanese_font().is_none() {
-        return no_japanese_font();
-    }
-    EditError::Invalid(format!(
-        "the {} fallback font has no glyph for {ch} (U+{:04X}), and no fallback face covers the text; \
-         choose a font that has it (Load font… or Installed fonts…), or use an official release, which includes \
-         PdfCraft's fallback fonts (to build them in, set CRAFT_FONTS_DIR to a craft-fonts checkout)",
-        face.family,
-        u32::from(ch)
-    ))
-}
-
-/// This build has no Japanese face to draw replacement text with.
-pub(super) fn no_japanese_font() -> EditError {
-    EditError::Invalid(
-        "this text needs PdfCraft's Japanese fallback font, which this build doesn't include \
-         (official releases do; to build it in, set CRAFT_FONTS_DIR to a craft-fonts checkout)"
-            .into(),
-    )
-}
+/// The refusal for a character no face draws, with `{c}` the character and `{code}` its code point.
+pub const NO_FONT_FOR: &str = "No font on this computer can draw “{c}” ({code}). Choose a font that has it (Load font… or Installed fonts…).";
 
 /// The first of `faces` (best match first) that has a glyph for every one of `chars`, else the first.
-pub(crate) fn fallback_face<'a>(
-    faces: &[&'a EmbeddedFace],
-    chars: &[char],
-    has_glyph: impl Fn(&EmbeddedFace, char) -> bool,
-) -> Option<&'a EmbeddedFace> {
+pub(crate) fn fallback_face<'a, T: ?Sized>(faces: &[&'a T], chars: &[char], has_glyph: impl Fn(&T, char) -> bool) -> Option<&'a T> {
     faces.iter().copied().find(|face| chars.iter().all(|ch| has_glyph(face, *ch))).or_else(|| faces.first().copied())
 }
 
@@ -376,35 +469,71 @@ fn no_hebrew_font() -> EditError {
     )
 }
 
-/// The faces a Type 3 replacement may draw `text` with, best first. Text with Hebrew takes the
-/// Hebrew face first (its Latin and digits too, so a line keeps one look), then the Japanese faces
-/// and the bundled Latin one for anything it lacks; other text takes the Japanese faces, and the
-/// bundled Latin face behind them, which covers the Latin, Greek and Cyrillic letters they lack
-/// (#2593: the Japanese faces have no қ, ғ, ҳ, ә, ө, ү, ұ or һ).
-pub(crate) fn type3_faces(text: &str, family: crate::added::Family, bold: bool) -> Result<(Vec<&'static EmbeddedFace>, bool), EditError> {
-    let japanese = pdfcraft_fonts::document_japanese_fonts_for_style(family == crate::added::Family::Times, bold);
-    let latin = pdfcraft_fonts::document_latin_fonts(bold);
-    if !text.chars().any(crate::bidi::is_hebrew) {
-        return Ok((japanese.into_iter().chain(latin).collect(), false));
+/// The faces a Type 3 replacement may draw `text` with, best first, and whether it is Hebrew text.
+///
+/// For Traditional Chinese ([`HanRegion::Hant`]) the resolver's faces come first (spec §2.3: the
+/// installed faces of the wanted class, then any face drawn for Big5), then the bundled ones;
+/// otherwise the bundled Japanese faces of the wanted style, as before the chain. The bundled
+/// Latin face comes last, for the Latin, Greek and Cyrillic letters they lack (#2593: the
+/// Japanese faces have no қ, ғ, ҳ, ә, ө, ү, ұ or һ). Text with Hebrew takes the Hebrew face first
+/// (its Latin and digits too, so a line keeps one look). A face whose licence forbids giving a
+/// document its outlines (Restricted, Bitmap only, no subsetting) is never one of them: Type 3
+/// outlines are a subset of the face.
+pub(crate) fn type3_faces(text: &str, request: &ChainRequest, resolver: &dyn FaceResolver) -> Result<(Vec<Arc<FaceData>>, bool), EditError> {
+    let bundled = |faces: Vec<&'static EmbeddedFace>| faces.into_iter().map(pdfcraft_fonts::chain::bundled_face);
+    let cjk: Vec<Arc<FaceData>> = if request.region == HanRegion::Hant {
+        resolver.candidates(request).into_iter().chain(pdfcraft_fonts::BundledOnly.candidates(request)).collect()
+    } else {
+        bundled(pdfcraft_fonts::document_japanese_fonts_for_style(request.class == CjkClass::Serif, request.bold)).collect()
+    };
+    let latin = bundled(pdfcraft_fonts::document_latin_fonts(request.bold));
+    let hebrew = text.chars().any(crate::bidi::is_hebrew);
+    let mut ordered: Vec<Arc<FaceData>> = Vec::new();
+    if hebrew {
+        // Points are drawn on their letter with the font's positioning, which a one-glyph-per-
+        // character Type 3 font can't do; refuse rather than print them beside the letter.
+        if text.chars().any(crate::bidi::is_hebrew_mark) {
+            return Err(EditError::Invalid("Hebrew points (niqqud) can't be written into a PDF yet; type the text without them".into()));
+        }
+        ordered.push(pdfcraft_fonts::document_hebrew_font(request.bold).map(pdfcraft_fonts::chain::bundled_face).ok_or_else(no_hebrew_font)?);
     }
-    // Points are drawn on their letter with the font's positioning, which a one-glyph-per-
-    // character Type 3 font can't do; refuse rather than print them beside the letter.
-    if text.chars().any(crate::bidi::is_hebrew_mark) {
-        return Err(EditError::Invalid("Hebrew points (niqqud) can't be written into a PDF yet; type the text without them".into()));
+    let mut out: Vec<Arc<FaceData>> = Vec::new();
+    for face in ordered.into_iter().chain(cjk).chain(latin) {
+        if source_refusal(&face).is_none() && !out.iter().any(|o| Arc::ptr_eq(o, &face) || (o.postscript == face.postscript && o.index == face.index))
+        {
+            out.push(face);
+        }
     }
-    let hebrew = pdfcraft_fonts::document_hebrew_font(bold).ok_or_else(no_hebrew_font)?;
-    Ok((std::iter::once(hebrew).chain(japanese).chain(latin).collect(), true))
+    Ok((out, hebrew))
 }
 
+/// The face of `faces` that draws `ch`: the first that has it, its outline read. `None` when none has it.
+fn first_drawing(faces: &[Arc<FaceData>], ch: char) -> Result<Option<(usize, Vec<u8>, f64)>, EditError> {
+    for (i, face) in faces.iter().enumerate().filter(|(_, f)| f.coverage.has(ch)) {
+        if let Some((path, width)) = type3_glyph(face, ch)? {
+            return Ok(Some((i, path, width)));
+        }
+    }
+    Ok(None)
+}
+
+/// The Type 3 fonts that draw `text` (the characters of the paragraph its font lacks) in the
+/// faces [`type3_faces`] offers for `request`, written into `fonts_res`, and each character drawn
+/// recorded in `fallbacks` as wanted in `wanted`.
+///
+/// Each character takes the first face that has it, and each face's characters go to fonts of
+/// their own. Japanese text (any region but Traditional Chinese) keeps one face when one face has
+/// them all, as before the chain. Hebrew text is labelled with the Hebrew face throughout. Every
+/// outline is read before the document is touched, so a character no face draws leaves it as it was.
 pub(super) fn type3_font(
     doc: &mut Document,
     fonts_res: &mut Dict,
     text: &str,
-    family: crate::added::Family,
-    bold: bool,
-    max_glyphs: usize,
+    request: &ChainRequest,
+    wanted: &str,
+    fallbacks: &Fallbacks,
 ) -> Result<Type3Fallback, EditError> {
-    let (faces, hebrew) = type3_faces(text, family, bold)?;
+    let (faces, hebrew) = type3_faces(text, request, fallbacks.faces.faces)?;
     // Each unique character once, in order of first appearance.
     let mut chars = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -413,57 +542,81 @@ pub(super) fn type3_font(
             chars.push(ch);
         }
     }
-    if chars.is_empty() {
-        return Err(EditError::Invalid("replacement text is empty".into()));
-    }
-    // The faces differ in coverage (e.g. of Cyrillic), so use the best face that has every
-    // character. When none has them all, the best face reports the character it lacks. Hebrew
-    // text keeps the Hebrew face and takes each character it lacks from the next face that has it.
-    // A variation selector has no outline anywhere: it takes a glyph slot of its own below, so the
-    // face is chosen by the characters that have outlines.
+    // A variation selector has no outline anywhere: it takes a glyph slot of its own below, in the
+    // font of the character before it, so the face is chosen by the characters that have outlines.
     let named: Vec<char> = chars.iter().copied().filter(|ch| !is_variation_selector(*ch)).collect();
     if named.is_empty() {
         return Err(EditError::Invalid("replacement text is empty".into()));
     }
-    let face = if hebrew { faces.first().copied() } else { fallback_face(&faces, &named, |face, ch| japanese_glyph_from(face, ch).is_ok()) }
-        .ok_or_else(|| no_fallback_font(text))?;
-    let others: &[&EmbeddedFace] = if hebrew { faces.get(1..).unwrap_or_default() } else { &[] };
-    // Every outline is read before the document is touched, so a character that fails leaves it
-    // as it was. Each font takes the next `per_font` characters; codes restart at 1 in each.
-    let per_font = max_glyphs.clamp(1, MAX_TYPE3_GLYPHS);
-    let mut glyphs = Vec::with_capacity(chars.len());
-    for (i, ch) in chars.into_iter().enumerate() {
-        let drawn = if is_variation_selector(ch) {
-            Some((SELECTOR_GLYPH_PROC.to_vec(), 0.0))
+    let one_face = if hebrew || request.region == HanRegion::Hant {
+        None
+    } else {
+        let refs: Vec<&Arc<FaceData>> = faces.iter().collect();
+        fallback_face(&refs, &named, |face, ch| face.coverage.has(ch)).filter(|face| named.iter().all(|ch| face.coverage.has(*ch))).cloned()
+    };
+    let faces = match one_face {
+        Some(face) => vec![face],
+        None => faces,
+    };
+    let per_font = fallbacks.max_glyphs.clamp(1, MAX_TYPE3_GLYPHS);
+    // Each face's glyphs, in order of first use; the face of the last character drawn.
+    let mut groups: Vec<(usize, Vec<Type3Glyph>)> = Vec::new();
+    let mut last = None;
+    for ch in chars {
+        let (face, path, width) = if is_variation_selector(ch) {
+            (last.unwrap_or(0), SELECTOR_GLYPH_PROC.to_vec(), 0.0)
         } else {
-            // The chosen face first, then the faces after it (Hebrew text takes a character the
-            // Hebrew face lacks from the next face that has it); a character no face draws is
-            // reported once.
-            let mut drawn = type3_glyph(face, ch)?;
-            for f in others.iter().copied() {
-                if drawn.is_some() {
-                    break;
-                }
-                drawn = type3_glyph(f, ch)?;
-            }
-            drawn
+            first_drawing(&faces, ch)?.ok_or_else(|| no_font_for(ch))?
         };
-        let Some((path, width)) = drawn else { return Err(no_glyph_for(face, ch)) };
-        let code = u8::try_from((i % per_font).saturating_add(1))
+        last = Some(face);
+        if let Some(drew) = faces.get(face) {
+            fallbacks.record(wanted, &face_family(drew), ch, SubstReason::MissingGlyph);
+        }
+        // Hebrew text keeps one run of fonts, labelled with the Hebrew face whichever face drew a
+        // character; other text gets fonts of their own for each face.
+        let face = if hebrew { 0 } else { face };
+        let at = match groups.iter().position(|(f, _)| *f == face) {
+            Some(at) => at,
+            None => {
+                groups.push((face, Vec::new()));
+                groups.len() - 1
+            }
+        };
+        let Some((_, glyphs)) = groups.get_mut(at) else { continue };
+        let code = u8::try_from((glyphs.len() % per_font).saturating_add(1))
             .map_err(|_| EditError::Invalid("replacement text has too many unique characters".into()))?;
         glyphs.push(Type3Glyph { code, ch, path, width });
     }
-    Ok(write_type3_glyphs(doc, fonts_res, face, hebrew, glyphs, per_font))
+    let mut out = Type3Fallback { family: Arc::from(""), names: Vec::new(), widths: Vec::new(), codes: HashMap::new() };
+    let mut most = 0;
+    for (i, glyphs) in groups {
+        let Some(face) = faces.get(i) else { continue };
+        if glyphs.len() > most {
+            most = glyphs.len();
+            out.family = face_family(face);
+        }
+        let written = write_type3_glyphs(doc, fonts_res, face, hebrew, glyphs, per_font, Some((wanted, SubstReason::MissingGlyph)));
+        let offset = out.names.len();
+        out.names.extend(written.names);
+        out.widths.extend(written.widths);
+        out.codes.extend(written.codes.into_iter().map(|(ch, (font, code))| (ch, (font + offset, code))));
+    }
+    let order: HashMap<char, usize> = text.chars().rev().enumerate().map(|(i, c)| (c, usize::MAX - i)).collect();
+    out.widths.sort_by_key(|(ch, _)| order.get(ch).copied().unwrap_or(usize::MAX));
+    Ok(out)
 }
 
 /// Write already validated outlines; callers can prepare every face before adding any objects.
+/// `fallback_for` (the font wanted and why it wasn't used) is recorded on each font
+/// (`/PCFallbackFor`, `/PCFallbackWhy`), so a report can be rebuilt on reopening.
 pub(crate) fn write_type3_glyphs(
     doc: &mut Document,
     fonts_res: &mut Dict,
-    face: &EmbeddedFace,
+    face: &FaceData,
     hebrew: bool,
     glyphs: Vec<Type3Glyph>,
     per_font: usize,
+    fallback_for: Option<(&str, SubstReason)>,
 ) -> Type3Fallback {
     let per_font = per_font.clamp(1, MAX_TYPE3_GLYPHS);
     let mut codes = HashMap::with_capacity(glyphs.len());
@@ -479,15 +632,22 @@ pub(crate) fn write_type3_glyphs(
             codes.insert(glyph.ch, (names.len(), glyph.code));
             widths.push((glyph.ch, glyph.width));
         }
-        names.push(add_type3_font(doc, fonts_res, face, hebrew, group));
+        names.push(add_type3_font(doc, fonts_res, face, hebrew, group, fallback_for));
     }
-    Type3Fallback { family: face.family, names, widths, codes }
+    Type3Fallback { family: face_family(face), names, widths, codes }
 }
 
 /// Adds one generated font whose codes 1 to `glyphs.len()` show `glyphs`, and returns its resource
-/// name (`PCLat`, `PCJp`, then `PCJp1`, ...; `PCHe`, ... for Hebrew text). Nothing here can fail: the
-/// outlines were read already.
-pub(super) fn add_type3_font(doc: &mut Document, fonts_res: &mut Dict, face: &EmbeddedFace, hebrew: bool, glyphs: Vec<Type3Glyph>) -> String {
+/// name (`PCLat`, `PCJp`, then `PCJp1`, ...; `PCHe`, ... for Hebrew text; `PCHan`, ... for a face
+/// the resolver offered). Nothing here can fail: the outlines were read already.
+pub(super) fn add_type3_font(
+    doc: &mut Document,
+    fonts_res: &mut Dict,
+    face: &FaceData,
+    hebrew: bool,
+    glyphs: Vec<Type3Glyph>,
+    fallback_for: Option<(&str, SubstReason)>,
+) -> String {
     let last_char = glyphs.len();
     let mut charprocs = Dict::new();
     let mut widths = Vec::with_capacity(last_char);
@@ -518,11 +678,16 @@ pub(super) fn add_type3_font(doc: &mut Document, fonts_res: &mut Dict, face: &Em
     font.set(b"Subtype".to_vec(), Object::name("Type3"));
     let (font_name, prefix) = fallback_names(face, hebrew);
     font.set(b"Name".to_vec(), Object::name(font_name));
+    let bundled = bundled_entry(face);
+    let family = face_family(face);
+    // The face's own name: for a bundled face as it has always been written ("BIZUDPGothic-Regular").
+    let face_name = bundled.map_or_else(|| face.postscript.to_string(), |e| format!("{}-{}", e.family, e.style)).replace(' ', "");
     let mut descriptor = Dict::new();
     descriptor.set(b"Type".to_vec(), Object::name("FontDescriptor"));
-    descriptor.set(b"FontName".to_vec(), Object::name(&format!("{}-{}", face.family, face.style).replace(' ', "")));
-    descriptor.set(b"FontFamily".to_vec(), Object::String(PdfString::literal(face.family.as_bytes().to_vec())));
-    descriptor.set(b"Flags".to_vec(), Object::Int(if face.family.contains("Mincho") { 6 } else { 4 }));
+    descriptor.set(b"FontName".to_vec(), Object::name(&face_name));
+    descriptor.set(b"FontFamily".to_vec(), Object::String(PdfString::text(&family)));
+    let serif = face.class == CjkClass::Serif || family.contains("Mincho");
+    descriptor.set(b"Flags".to_vec(), Object::Int(if serif { 6 } else { 4 }));
     descriptor.set(b"ItalicAngle".to_vec(), Object::Int(0));
     // PDF 1.7 tables 5.9 and 5.19: a Type 3 descriptor is indirect; Ascent/Descent may be omitted.
     font.set(b"FontDescriptor".to_vec(), Object::Ref(doc.add(Object::Dict(descriptor))));
@@ -537,12 +702,11 @@ pub(super) fn add_type3_font(doc: &mut Document, fonts_res: &mut Dict, face: &Em
     font.set(b"Encoding".to_vec(), Object::Dict(encoding));
     font.set(b"CharProcs".to_vec(), Object::Dict(charprocs));
     font.set(b"ToUnicode".to_vec(), Object::Ref(cmap_ref));
-    let mut name = String::from(prefix);
-    let mut suffix = 0usize;
-    while fonts_res.contains(name.as_bytes()) {
-        suffix = suffix.saturating_add(1);
-        name = format!("{prefix}{suffix}");
+    if let Some((wanted, why)) = fallback_for {
+        font.set(b"PCFallbackFor".to_vec(), Object::String(PdfString::text(wanted)));
+        font.set(b"PCFallbackWhy".to_vec(), Object::name(why.name()));
     }
+    let name = unique_font_name(fonts_res, prefix);
     fonts_res.set(name.as_bytes().to_vec(), Object::Dict(font));
     name
 }
@@ -820,7 +984,7 @@ mod tests {
         assert!(is_variation_selector('\u{FE0F}'));
         assert!(!is_variation_selector('\u{27A1}'));
         let fallback = Type3Fallback {
-            family: "Inter",
+            family: "Inter".into(),
             names: vec!["PCLat".into()],
             widths: vec![('1', 0.556), ('\u{FE0F}', 0.0)],
             codes: [('1', (0, 1)), ('\u{FE0F}', (0, 2))].into_iter().collect(),

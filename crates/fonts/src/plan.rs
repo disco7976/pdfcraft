@@ -10,10 +10,12 @@
 //! reported as a substitution instead.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use pdfcraft_cos::ObjRef;
 
-use crate::{EmbeddedFace, GlyphOutline, craft_glyph, document_japanese_font, face_has, fits_win_ansi, win_ansi_char};
+use crate::chain::{bundled_face, source_refusal};
+use crate::{FaceData, GlyphOutline, document_japanese_font, fits_win_ansi, japanese_glyph_from, win_ansi_char};
 
 /// Unique characters per Type3 font: the same bound the text-editing fallback uses, so one
 /// hostile word cannot balloon into thousands of glyph streams. A face with more characters
@@ -30,7 +32,7 @@ pub const MAX_PLAN_GLYPHS: usize = 2400;
 /// the WinAnsi path for the words that reference it.
 pub struct PlannedType3 {
     /// The face family the glyphs are drawn from ("Shippori Mincho").
-    pub family: &'static str,
+    pub family: Arc<str>,
     /// (character, outline with its advance) per code, in code order.
     pub glyphs: Vec<(char, GlyphOutline)>,
     /// The resource name the content references (`PCOcr`, `PCOcr1`, …); empty until registered.
@@ -40,7 +42,7 @@ pub struct PlannedType3 {
 }
 
 impl PlannedType3 {
-    fn new(family: &'static str) -> Self {
+    fn new(family: Arc<str>) -> Self {
         PlannedType3 { family, glyphs: Vec::new(), name: String::new(), object: None }
     }
 
@@ -75,7 +77,14 @@ impl TextPlan {
     /// characters already planned for an earlier word keep their code. Built without
     /// craft-fonts, the plan reports every non-WinAnsi character as a substitution.
     pub fn for_words<'a>(words: impl IntoIterator<Item = &'a str>) -> TextPlan {
-        let faces = document_faces();
+        Self::for_words_from(&document_faces(), words)
+    }
+
+    /// [`Self::for_words`] with the glyphs drawn from `faces`, in preference order. A face whose
+    /// embedding permission forbids giving a document its outlines (see
+    /// [`crate::chain::source_refusal`]) is never a source.
+    pub fn for_words_from<'a>(faces: &[Arc<FaceData>], words: impl IntoIterator<Item = &'a str>) -> TextPlan {
+        let faces: Vec<&FaceData> = faces.iter().map(|f| &**f).filter(|f| source_refusal(f).is_none()).collect();
         let mut coverage = Coverage::default();
         let mut plan = TextPlan::default();
         for word in words {
@@ -100,7 +109,7 @@ impl TextPlan {
                     run = Some(where_.0);
                     continue;
                 }
-                if let Ok(glyph) = craft_glyph(face, ch)
+                if let Ok(glyph) = japanese_glyph_from(face, ch)
                     && plan.planned_glyphs() < MAX_PLAN_GLYPHS
                     && let Some((fi, code)) = plan.add_glyph(face, ch, glyph)
                 {
@@ -160,38 +169,38 @@ impl TextPlan {
     }
 
     /// Add a glyph to the face's current font (a fresh one when that font is full).
-    fn add_glyph(&mut self, face: &EmbeddedFace, ch: char, glyph: GlyphOutline) -> Option<(usize, u8)> {
-        let fi = self.font_of_face(face.family)?;
+    fn add_glyph(&mut self, face: &FaceData, ch: char, glyph: GlyphOutline) -> Option<(usize, u8)> {
+        let fi = self.font_of_face(&face.family)?;
         let code = self.fonts[fi].push(ch, glyph);
         Some((fi, code))
     }
 
     /// The index of the face's open font, or a fresh one. `None` without craft-fonts (the
     /// face itself comes from there, so this cannot happen for a planned face).
-    fn font_of_face(&mut self, family: &'static str) -> Option<usize> {
-        if let Some(fi) = self.fonts.iter().rposition(|f| f.family == family && f.glyphs.len() < MAX_TYPE3_GLYPHS) {
+    fn font_of_face(&mut self, family: &Arc<str>) -> Option<usize> {
+        if let Some(fi) = self.fonts.iter().rposition(|f| f.family == *family && f.glyphs.len() < MAX_TYPE3_GLYPHS) {
             return Some(fi);
         }
         if self.fonts.len() >= MAX_PLAN_GLYPHS / MAX_TYPE3_GLYPHS {
             return None;
         }
-        self.fonts.push(PlannedType3::new(family));
+        self.fonts.push(PlannedType3::new(family.clone()));
         Some(self.fonts.len() - 1)
     }
 
     /// The code of the font's `?` stand-in, adding the glyph when the font lacks it.
     /// `prefer` is the run's current font; `None` without craft-fonts.
-    fn question_mark(&mut self, face: &EmbeddedFace, prefer: Option<usize>) -> Option<(usize, u8)> {
+    fn question_mark(&mut self, face: &FaceData, prefer: Option<usize>) -> Option<(usize, u8)> {
         if let Some(fi) = prefer
             && let Some(code) = self.fonts[fi].glyphs.iter().position(|(c, _)| *c == '?')
         {
             return Some((fi, code as u8 + 1));
         }
-        let fi = self.font_of_face(face.family)?;
+        let fi = self.font_of_face(&face.family)?;
         if let Some(code) = self.fonts[fi].glyphs.iter().position(|(c, _)| *c == '?') {
             return Some((fi, code as u8 + 1));
         }
-        let glyph = craft_glyph(face, '?').ok()?;
+        let glyph = japanese_glyph_from(face, '?').ok()?;
         let code = self.fonts[fi].push('?', glyph);
         Some((fi, code))
     }
@@ -199,8 +208,8 @@ impl TextPlan {
 
 /// The faces that can draw document text, in preference order: the Japanese document face
 /// (serif document text) first, then the rest of the build input in manifest order.
-fn document_faces() -> Vec<&'static EmbeddedFace> {
-    let mut out = Vec::new();
+pub fn document_faces() -> Vec<Arc<FaceData>> {
+    let mut out: Vec<&'static crate::EmbeddedFace> = Vec::new();
     if let Some(d) = document_japanese_font() {
         out.push(d);
     }
@@ -209,13 +218,13 @@ fn document_faces() -> Vec<&'static EmbeddedFace> {
             out.push(f);
         }
     }
-    out
+    out.into_iter().map(bundled_face).collect()
 }
 
 /// The face for a word: the first (in preference order) whose glyphs cover every character,
 /// else the one covering the most characters (ties go to the earlier face). `None` when no
 /// face covers any character of the word.
-fn choose_face<'f>(faces: &[&'f EmbeddedFace], word: &str, coverage: &mut Coverage) -> Option<&'f EmbeddedFace> {
+fn choose_face<'f>(faces: &[&'f FaceData], word: &str, coverage: &mut Coverage) -> Option<&'f FaceData> {
     if let Some(f) = faces.iter().enumerate().find(|(i, f)| word.chars().all(|c| coverage.has(*i, f, c))).map(|(_, f)| *f) {
         return Some(f);
     }
@@ -238,10 +247,10 @@ struct Coverage {
 
 impl Coverage {
     /// Whether face number `i` (`face`) has `ch`; asks the font once per pair.
-    fn has(&mut self, i: usize, face: &EmbeddedFace, ch: char) -> bool {
+    fn has(&mut self, i: usize, face: &FaceData, ch: char) -> bool {
         *self.known.entry((i, ch)).or_insert_with(|| {
             self.lookups += 1;
-            face_has(face.bytes, ch)
+            face.coverage.has(ch)
         })
     }
 }
@@ -255,7 +264,8 @@ mod tests {
     #[test]
     fn face_coverage_is_remembered_per_face_and_character() {
         let faces = document_faces();
-        let Some(face) = faces.first() else {
+        let faces: Vec<&FaceData> = faces.iter().map(|f| &**f).collect();
+        let Some(face) = faces.first().copied() else {
             eprintln!("skipping: built without craft-fonts (set CRAFT_FONTS_DIR to run it)");
             return;
         };
@@ -263,7 +273,7 @@ mod tests {
         let first = (0..50).map(|_| choose_face(&faces, "日本語", &mut coverage)).last().flatten();
         assert!(first.is_some());
         assert!(coverage.lookups <= faces.len() * 3, "{} lookups for 3 characters", coverage.lookups);
-        assert_eq!(coverage.has(0, face, '日'), face_has(face.bytes, '日'));
+        assert_eq!(coverage.has(0, face, '日'), crate::face_has(face.bytes.as_ref(), '日'));
     }
 
     /// A page's vocabulary: German umlauts are WinAnsi, and a character no bundled face has
@@ -311,6 +321,20 @@ mod tests {
         assert_eq!(plan.advance(f, 0), 0.0, "codes start at 1");
         assert_eq!(plan.encoding(7), &[], "out of range degrades to the WinAnsi path");
         assert!(plan.advance_of(plan.encoding(0)) > plan.advance_of(plan.encoding(1)));
+    }
+
+    #[test]
+    fn the_caller_s_faces_draw_and_a_restricted_one_is_never_a_source() {
+        use crate::face::{FaceBytes, FaceOrigin};
+        use crate::testing::{INTER, inter_as_han};
+        let han = FaceData::read(FaceBytes::Shared(inter_as_han(INTER).unwrap().into()), 0, FaceOrigin::Installed).unwrap();
+        let mut restricted = han.clone();
+        restricted.family = "Restricted".into();
+        restricted.permission.level = crate::EmbedLevel::Restricted;
+        let plan = TextPlan::for_words_from(&[Arc::new(restricted), Arc::new(han.clone())], ["說嘅", "喆"]);
+        assert_eq!(plan.missing(), 0);
+        assert!(!plan.fonts.is_empty() && plan.fonts.iter().all(|f| f.family == han.family), "only the face that may be embedded draws");
+        assert_eq!(plan.encoding(0).len(), 2);
     }
 
     #[test]

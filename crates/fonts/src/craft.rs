@@ -340,7 +340,7 @@ mod tests {
     fn latin_faces_carry_the_letters_the_japanese_faces_lack() {
         for face in document_latin_fonts(false).into_iter().chain(document_latin_fonts(true)) {
             for ch in ['қ', 'ғ', 'ҳ', 'ә', 'ө', 'ү', 'ұ', 'һ', 'ї', 'є', 'ґ', 'ё', 'α', 'β', 'γ', '≥', '≈'] {
-                assert!(crate::japanese_glyph_from(face, ch).is_ok(), "{} has no {ch}", face.name());
+                assert!(crate::craft_glyph(face, ch).is_ok(), "{} has no {ch}", face.name());
             }
         }
         assert_eq!(document_latin_fonts(false)[0].style, "Regular");

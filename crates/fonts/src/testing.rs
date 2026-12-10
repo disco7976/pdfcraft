@@ -85,6 +85,16 @@ fn cmap(mut map: Vec<(u32, u32)>) -> Vec<u8> {
 /// punctuation as Inter does, and [`HAN_CHARS`] and [`CJK_PUNCTUATION`] to capital letters'
 /// glyphs; no Latin letter. A test face for the fallback chain that no fixture has to ship.
 pub fn inter_as_han(font: &[u8]) -> Option<Vec<u8>> {
+    inter_as_han_of(font, HAN_CHARS)
+}
+
+/// `n` Han characters from U+4E00 on, in order: more than [`HAN_CHARS`] for tests that need many.
+pub fn han_run(n: usize) -> String {
+    (0x4E00u32..0x9FFF).filter_map(char::from_u32).take(n).collect()
+}
+
+/// [`inter_as_han`] drawing `han` (and [`CJK_PUNCTUATION`]) instead of [`HAN_CHARS`].
+pub fn inter_as_han_of(font: &[u8], han: &str) -> Option<Vec<u8>> {
     use skrifa::MetadataProvider;
     let f = skrifa::FontRef::new(font).ok()?;
     let charmap = f.charmap();
@@ -93,7 +103,7 @@ pub fn inter_as_han(font: &[u8]) -> Option<Vec<u8>> {
     for c in (' '..='~').filter(|c| !c.is_ascii_alphabetic()) {
         map.push((u32::from(c), gid(c)?));
     }
-    for (i, c) in HAN_CHARS.chars().chain(CJK_PUNCTUATION.chars()).enumerate() {
+    for (i, c) in han.chars().chain(CJK_PUNCTUATION.chars()).enumerate() {
         let letter = char::from(b'A' + (i % 26) as u8);
         map.push((u32::from(c), gid(letter)?));
     }

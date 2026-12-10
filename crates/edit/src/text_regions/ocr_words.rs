@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use super::grouping::row_rect;
 use super::styled::rewrite_styled_block;
-use super::{BlockStyle, Document, EditError, LineEdit, TextBlock, TextLine, kept_words, word_lines};
+use super::{BlockStyle, Document, EditError, Fallbacks, LineEdit, TextBlock, TextLine, kept_words, word_lines};
 
 /// How many times a replacement may be refitted to the room it has before the whole phrase is
 /// redrawn instead. Each try rewrites a copy of the document.
@@ -192,7 +192,7 @@ fn apply(
     members: &[usize],
     plan: &[Change],
     style: &BlockStyle,
-    max_glyphs: usize,
+    fallbacks: &Fallbacks,
 ) -> Result<(Vec<Option<f64>>, Option<String>), EditError> {
     // The stretch starts where its words did. Its own box would centre a word that happens to
     // sit in the middle of the page.
@@ -220,7 +220,7 @@ fn apply(
             edge(change.runs.start.checked_sub(1)).map_or(f64::NEG_INFINITY, |rect| rect[2]),
             edge(Some(change.runs.end)).map_or(f64::INFINITY, |rect| rect[0]),
         ]);
-        let edit = rewrite_styled_block(doc, page, &part, &before, Some(&change.text), &style, max_glyphs)?;
+        let edit = rewrite_styled_block(doc, page, &part, &before, Some(&change.text), &style, fallbacks)?;
         substituted = substituted.or(edit.substituted);
         let right = drawn_right(&before, indices, &word_lines(doc, page)?)?;
         if right.is_none() && !change.text.is_empty() {
@@ -268,7 +268,7 @@ pub(crate) fn rewrite_changed_words(
     joined: &[TextLine],
     draft: &str,
     style: &BlockStyle,
-    max_glyphs: usize,
+    fallbacks: &Fallbacks,
 ) -> Option<LineEdit> {
     let right_to_left = |text: &str| text.chars().any(crate::bidi::is_rtl);
     if !style.changed_words_only
@@ -312,7 +312,7 @@ pub(crate) fn rewrite_changed_words(
             change.squeeze = squeezes.get(&change.runs.start).copied();
         }
         let mut trial = doc.clone();
-        let (rights, substituted) = apply(&mut trial, page, phrase, &members, &plan, style, max_glyphs).ok()?;
+        let (rights, substituted) = apply(&mut trial, page, phrase, &members, &plan, style, fallbacks).ok()?;
         let mut again = false;
         for (change, right) in plan.iter().zip(&rights) {
             if let Some(right) = right {

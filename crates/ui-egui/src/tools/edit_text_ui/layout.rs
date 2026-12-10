@@ -82,7 +82,8 @@ pub(crate) fn editor_fill(text: Color32) -> Color32 {
 /// subsets of the same face, so a character one subset lacks takes a sibling's glyph before the
 /// interface family's.
 pub(crate) fn source_faces(cx: &impl FacesCx, doc: &pdfcraft_engine::Document, page: usize) -> BTreeMap<String, FontRef> {
-    let programs: Vec<_> = doc.text_editor_fonts(page).into_iter().filter(|font| !font.choice_only).collect();
+    // A face the page names but this computer doesn't have has no program to show.
+    let programs: Vec<_> = doc.text_editor_fonts(page).into_iter().filter(|font| !font.choice_only && !font.bytes.is_empty()).collect();
     // Each program's face key, its resource and its document-face key.
     let keys: Vec<(String, &str, String)> = programs
         .iter()
@@ -91,9 +92,9 @@ pub(crate) fn source_faces(cx: &impl FacesCx, doc: &pdfcraft_engine::Document, p
     let mut faces = BTreeMap::new();
     for (program, (face, resource, key)) in programs.iter().zip(&keys) {
         let siblings: Vec<String> = keys.iter().filter(|(f, r, _)| f == face && r != resource).map(|(.., k)| k.clone()).collect();
-        // The load runs as a job: it takes the face already made, so the program's bytes are copied once, here.
+        // The load runs as a job: it takes the face already made, which shares the program's bytes.
         let state = cx.document_face(key, || {
-            let face = FaceBytes::new(Arc::from(program.bytes.as_slice()), 0).chain(siblings);
+            let face = FaceBytes::new(program.bytes.clone(), program.index).chain(siblings);
             move || Some(face)
         });
         if let FaceState::Ready(face) = state {

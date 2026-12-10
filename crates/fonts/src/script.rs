@@ -142,7 +142,7 @@ pub fn face_has(bytes: &[u8], ch: char) -> bool {
 /// Return one glyph of `face` (a craft-fonts face), bounded so hostile replacement text cannot
 /// allocate unbounded outline data.
 pub fn craft_glyph(face: &crate::EmbeddedFace, ch: char) -> Result<GlyphOutline, GlyphError> {
-    glyph_in_face(face.bytes, ch)
+    glyph_in_face(face.bytes, 0, ch)
 }
 
 /// Return one glyph of the Japanese document face ([`crate::document_japanese_font`], Shippori
@@ -150,17 +150,18 @@ pub fn craft_glyph(face: &crate::EmbeddedFace, ch: char) -> Result<GlyphOutline,
 /// outline data. [`GlyphError::NoFont`] when the build has no Japanese face.
 pub fn japanese_glyph(ch: char) -> Result<GlyphOutline, GlyphError> {
     let Some(face) = crate::document_japanese_font() else { return Err(GlyphError::NoFont) };
-    japanese_glyph_from(face, ch)
+    craft_glyph(face, ch)
 }
 
-/// The bounded outline and advance from the explicitly selected craft-fonts face.
-/// Uses the same complexity and missing-glyph checks as [`japanese_glyph`].
-pub fn japanese_glyph_from(face: &crate::EmbeddedFace, ch: char) -> Result<GlyphOutline, GlyphError> {
-    glyph_in_face(face.bytes, ch)
+/// The bounded outline and advance of `ch` in `face` (a bundled face, an installed one, a face of
+/// a collection): the glyph a Type 3 fallback draws. Uses the same complexity and missing-glyph
+/// checks as [`japanese_glyph`].
+pub fn japanese_glyph_from(face: &crate::FaceData, ch: char) -> Result<GlyphOutline, GlyphError> {
+    glyph_in_face(face.bytes.as_ref(), face.index, ch)
 }
 
-fn glyph_in_face(bytes: &[u8], ch: char) -> Result<GlyphOutline, GlyphError> {
-    let Ok(font) = FontRef::new(bytes) else { return Err(GlyphError::Missing) };
+fn glyph_in_face(bytes: &[u8], index: u32, ch: char) -> Result<GlyphOutline, GlyphError> {
+    let Ok(font) = FontRef::from_index(bytes, index) else { return Err(GlyphError::Missing) };
     let loc = LocationRef::default();
     let metrics = font.metrics(Size::unscaled(), loc);
     let scale = 1.0 / metrics.units_per_em.max(1) as f64;

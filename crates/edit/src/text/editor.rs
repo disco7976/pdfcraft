@@ -1,16 +1,23 @@
 use super::blocks::{BlockStyle, TextBlock};
-use super::fallback::MAX_TYPE3_GLYPHS;
+use super::fallback::Fallbacks;
 use super::lines::{page_dict, text_lines};
 use super::rewrite::rewrite_block_from;
 use super::{DecodeBudget, Dict, Document, EditError, Object, TextLine, TextSession};
 
-/// An embedded source font or an approved bundled document-font choice.
-/// Source bytes stay in memory and are never installed or copied into another document.
+/// An embedded source font, a face the page names by key ([`register_text_face`]) or an approved
+/// bundled document-font choice. Source bytes stay in memory and are never installed or copied
+/// into another document.
 #[derive(Clone, Debug)]
 pub struct TextEditorFont {
     pub resource: String,
     pub face: String,
-    pub bytes: Vec<u8>,
+    /// The font program: the embedded one, or the file of the face the page names, as this
+    /// computer has it (shared, not copied). Empty for a named face this computer doesn't have.
+    pub bytes: std::sync::Arc<[u8]>,
+    /// The face's index in a font collection (0 for a single font).
+    pub index: u32,
+    /// A face the page names by key (a placeholder resource) that this computer has.
+    pub installed: bool,
     /// A selectable replacement, rather than a source/matching preview face. Merely listing
     /// this choice must not reload an open editor's font atlas.
     pub choice_only: bool,
@@ -29,6 +36,13 @@ pub(super) fn builtin_thai_choice(fonts: &Dict) -> String {
 }
 
 pub fn text_editor_fonts(doc: &Document, page: usize) -> Result<Vec<TextEditorFont>, EditError> {
+    text_editor_fonts_with(doc, page, &pdfcraft_fonts::BundledOnly)
+}
+
+/// [`text_editor_fonts`], with the faces the page names by key ([`register_text_face`]) found by
+/// `faces`: reported with the bytes the resolver holds and `installed`, or, when this computer
+/// doesn't have the face, without bytes. Bytes several faces share count once against the budget.
+pub fn text_editor_fonts_with(doc: &Document, page: usize, faces: &dyn pdfcraft_fonts::FaceResolver) -> Result<Vec<TextEditorFont>, EditError> {
     let p = page_dict(doc, page)?;
     let resources = p.dict.get(b"Resources").and_then(|o| doc.dict(o)).unwrap_or_default();
     let fonts = resources.get(b"Font").and_then(|o| doc.dict(o)).unwrap_or_default();
@@ -36,17 +50,43 @@ pub fn text_editor_fonts(doc: &Document, page: usize) -> Result<Vec<TextEditorFo
     // Every program decoded counts, usable or not, so aliases of one program can't repeat the work.
     let mut decode = DecodeBudget::new(2 * budget, 0);
     let mut result = Vec::new();
+    // The shared files already counted, by address.
+    let mut counted: Vec<*const u8> = Vec::new();
     for (name, font) in fonts.iter().take(128) {
         let Some(font) = doc.dict(font) else { continue };
+        let resource = String::from_utf8_lossy(name).into_owned();
+        if let Some(key) = pdfcraft_fonts::subset::read_face_key(doc, &font) {
+            let found = faces.by_key(&key);
+            let face = found
+                .as_ref()
+                .map_or_else(|| if key.family.is_empty() { key.postscript.clone() } else { key.family.clone() }, |f| f.family.to_string());
+            let (bytes, index): (std::sync::Arc<[u8]>, u32) = match found.as_ref().map(|f| (&f.bytes, f.index)) {
+                Some((pdfcraft_fonts::FaceBytes::Shared(b), index)) => (b.clone(), index),
+                Some((pdfcraft_fonts::FaceBytes::Static(b), index)) => (std::sync::Arc::from(*b), index),
+                None => (std::sync::Arc::from(&[][..]), key.index),
+            };
+            let at = bytes.as_ptr();
+            if !bytes.is_empty() && !counted.contains(&at) {
+                if bytes.len() > budget {
+                    continue;
+                }
+                budget -= bytes.len();
+                counted.push(at);
+            }
+            result.push(TextEditorFont { resource, face, bytes, index, installed: found.is_some(), choice_only: false });
+            continue;
+        }
         let Some(bytes) = pdfcraft_fonts::pdf::embedded_sfnt_within(doc, &font, &mut decode) else { continue };
         if bytes.len() > budget {
             continue;
         }
         budget -= bytes.len();
         result.push(TextEditorFont {
-            resource: String::from_utf8_lossy(name).into_owned(),
+            resource,
             face: pdfcraft_fonts::pdf::base_font_name(doc, &font).rsplit('+').next().unwrap_or_default().to_owned(),
-            bytes,
+            bytes: bytes.into(),
+            index: 0,
+            installed: false,
             choice_only: false,
         });
     }
@@ -62,7 +102,9 @@ pub fn text_editor_fonts(doc: &Document, page: usize) -> Result<Vec<TextEditorFo
             result.push(TextEditorFont {
                 resource: format!("PCApproved{}", full.name()),
                 face: face.clone(),
-                bytes: full.bytes.to_vec(),
+                bytes: full.bytes.into(),
+                index: 0,
+                installed: false,
                 choice_only: false,
             });
         }
@@ -75,7 +117,9 @@ pub fn text_editor_fonts(doc: &Document, page: usize) -> Result<Vec<TextEditorFo
         result.push(TextEditorFont {
             resource: builtin_thai_choice(&fonts),
             face: thai.family.into(),
-            bytes: thai.bytes.to_vec(),
+            bytes: thai.bytes.into(),
+            index: 0,
+            installed: false,
             choice_only: true,
         });
     }
@@ -216,16 +260,28 @@ pub fn text_edit_layout(doc: &Document, page: usize, block: usize, text: &str, s
     TextSession::open(doc, page, block)?.layout(text, style)
 }
 
-/// A draft of paragraph `source` (number `block` among the page's `lines`) laid out by the rewrite
-/// Apply runs, on a copy of `doc`.
-pub(crate) fn layout_draft(
+/// [`text_edit_layout`] drawing what the paragraph's font lacks with `faces`, as Apply will.
+pub fn text_edit_layout_with(
     doc: &Document,
     page: usize,
+    block: usize,
+    text: &str,
+    style: &BlockStyle,
+    faces: super::FallbackFaces,
+) -> Result<TextEditLayout, EditError> {
+    TextSession::open(doc, page, block)?.layout_with(text, style, faces)
+}
+
+/// A draft of paragraph `source` (number `block` among the lines of the page `fallbacks` is for)
+/// laid out by the rewrite Apply runs, on a copy of `doc`.
+pub(crate) fn layout_draft(
+    doc: &Document,
     lines: &[TextLine],
     source: &TextBlock,
     block: usize,
     text: &str,
     style: &BlockStyle,
+    fallbacks: &Fallbacks,
 ) -> Result<TextEditLayout, EditError> {
     if text == source.editor_text && *style == BlockStyle::default() {
         return Ok(TextEditLayout { source_rect: source.rect, draft_rect: Some(source.rect), overflow: false });
@@ -241,7 +297,8 @@ pub(crate) fn layout_draft(
         }
     }
     let mut draft = doc.clone();
-    rewrite_block_from(&mut draft, page, lines.to_vec(), block, Some(text), style, MAX_TYPE3_GLYPHS)?;
+    let page = fallbacks.page;
+    rewrite_block_from(&mut draft, page, lines.to_vec(), block, Some(text), style, fallbacks)?;
     let mut rect: Option<[f64; 4]> = None;
     for line in text_lines(&draft, page)? {
         if let Some(count) = untouched.get_mut(&key(&line))

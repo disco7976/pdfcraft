@@ -3030,7 +3030,7 @@ fn cyrillic_in_a_serif_line_falls_back_to_a_face_that_has_it() {
         return;
     }
     let replacement = "Привет, world";
-    let has_all = |f: &pdfcraft_fonts::EmbeddedFace| replacement.chars().all(|ch| pdfcraft_fonts::japanese_glyph_from(f, ch).is_ok());
+    let has_all = |f: &pdfcraft_fonts::EmbeddedFace| replacement.chars().all(|ch| pdfcraft_fonts::craft_glyph(f, ch).is_ok());
     if !pdfcraft_fonts::CRAFT_FONTS.iter().any(|f| f.has_script("Jpan") && has_all(f)) {
         eprintln!("skipping: no Japanese fallback face has Cyrillic");
         return;
@@ -3113,7 +3113,7 @@ fn cyrillic_the_japanese_faces_carry_keeps_them() {
         return;
     }
     let face = pdfcraft_fonts::document_japanese_font_for_style(false, false).unwrap();
-    if pdfcraft_fonts::japanese_glyph_from(face, 'ф').is_err() {
+    if pdfcraft_fonts::craft_glyph(face, 'ф').is_err() {
         eprintln!("skipping: the Japanese fallback face has no Cyrillic");
         return;
     }
@@ -3140,11 +3140,7 @@ fn japanese_paragraph_uses_unicode_type3_fallback() {
 /// passes, and the text is still long.
 fn covered_japanese_chars(n: usize) -> String {
     let faces = pdfcraft_fonts::document_japanese_fonts_for_style(false, false);
-    (0x4E00..0xA000)
-        .filter_map(char::from_u32)
-        .filter(|ch| faces.iter().all(|face| pdfcraft_fonts::japanese_glyph_from(face, *ch).is_ok()))
-        .take(n)
-        .collect()
+    (0x4E00..0xA000).filter_map(char::from_u32).filter(|ch| faces.iter().all(|face| pdfcraft_fonts::craft_glyph(face, *ch).is_ok())).take(n).collect()
 }
 
 #[test]
@@ -3251,7 +3247,7 @@ fn japanese_replacement_over_240_unique_glyphs_is_split_across_fallback_fonts() 
     if without_craft_fonts("japanese_replacement_over_240_unique_glyphs_is_split_across_fallback_fonts") {
         // Without craft-fonts the long text gets the clear error, not the old limit message.
         let err = text::replace_line(&mut doc, 0, 0, &replacement).unwrap_err().to_string();
-        assert!(err.contains("CRAFT_FONTS_DIR"), "{err}");
+        assert!(err.contains("No font on this computer can draw"), "{err}");
         return;
     }
     text::replace_line(&mut doc, 0, 0, &replacement).unwrap();
@@ -3387,7 +3383,7 @@ fn styled_fallback_budget_is_enforced_before_objects_are_written() {
     assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), original, "refusal must add no objects");
     assert_eq!(write_incremental(&snapshot, &SaveOptions::default()).unwrap(), original);
     if without_craft_fonts("styled_fallback_budget_is_enforced_before_objects_are_written") {
-        assert!(err.contains("CRAFT_FONTS_DIR"), "{err}");
+        assert!(err.contains("No font on this computer can draw"), "{err}");
         return;
     }
     assert!(err.contains("more than 64 fallback glyphs"), "{err}");
@@ -3491,7 +3487,7 @@ fn japanese_replacement_missing_a_glyph_after_240_changes_nothing() {
     let faces = pdfcraft_fonts::document_japanese_fonts_for_style(false, false);
     let missing = (0x4E00u32..0x9FFF)
         .filter_map(char::from_u32)
-        .find(|ch| faces.iter().all(|face| pdfcraft_fonts::japanese_glyph_from(face, *ch).is_err()))
+        .find(|ch| faces.iter().all(|face| pdfcraft_fonts::craft_glyph(face, *ch).is_err()))
         .expect("some CJK character is outside every face");
     let replacement = format!("{}{missing}", covered_japanese_chars(241));
     let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
@@ -3686,8 +3682,9 @@ fn japanese_paragraph_keeps_ideographic_spaces() {
     assert_eq!(text::text_lines(&reopen(&doc), 0).unwrap()[0].text, replacement);
 }
 
-/// Without craft-fonts there is no Japanese face: editing in Japanese is a clear error that
-/// leaves the page untouched, never a panic; Latin edits work as before.
+/// Without craft-fonts there is no Japanese face: editing in Japanese is a clear error naming the
+/// first character no face draws, that leaves the page untouched, never a panic; Latin edits work
+/// as before.
 #[test]
 fn japanese_edit_without_craft_fonts_is_a_clear_error() {
     let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
@@ -3701,7 +3698,7 @@ fn japanese_edit_without_craft_fonts_is_a_clear_error() {
     }
     for result in [line.map(|_| ()), block.map(|_| ())] {
         let Err(EditError::Invalid(msg)) = result else { panic!("expected a clear error, got {result:?}") };
-        assert!(msg.contains("Japanese fallback font") && msg.contains("CRAFT_FONTS_DIR"), "{msg}");
+        assert!(msg.contains("No font on this computer can draw “日” (U+65E5)"), "{msg}");
     }
     assert_eq!(page_content_bytes(&doc, 0), before);
     let latin = text::replace_line(&mut doc, 0, 0, "Hello").unwrap();
@@ -11156,7 +11153,7 @@ fn a_subset_program_is_not_trusted_for_new_characters_and_the_error_names_the_ch
     let before = page_content_bytes(&doc, 0);
     let result = text::rewrite_block(&mut doc, 0, 0, Some("Stable กtext"), &text::BlockStyle::default());
     let Err(EditError::Invalid(msg)) = result else { panic!("expected a clear error, got {result:?}") };
-    assert!(msg.contains("ก (U+0E01)") && msg.contains("Load font") && !msg.contains("Japanese"), "{msg}");
+    assert!(msg.contains("“ก” (U+0E01)") && msg.contains("Load font") && !msg.contains("Japanese"), "{msg}");
     assert_eq!(page_content_bytes(&doc, 0), before);
 }
 
@@ -15796,7 +15793,7 @@ fn a_reused_type3_face_never_replaces_a_later_page_s_font_of_the_same_name() {
     ]);
     let glyph = pdfcraft_fonts::GlyphOutline { contours: vec![vec![[0.1, 0.0], [0.9, 0.0], [0.5, 0.8]]], width: 1.0, bbox: [0.1, 0.0, 0.9, 0.8] };
     let mut plan = pdfcraft_fonts::TextPlan::default();
-    plan.fonts.push(pdfcraft_fonts::PlannedType3 { family: "Test", glyphs: vec![('日', glyph)], name: String::new(), object: None });
+    plan.fonts.push(pdfcraft_fonts::PlannedType3 { family: "Test".into(), glyphs: vec![('日', glyph)], name: String::new(), object: None });
     let draw = |p: &pdfcraft_fonts::TextPlan| format!("BT 3 Tr /{} 1 Tf 100 600 Td (\u{1}) Tj ET", p.fonts[0].name).into_bytes();
     stamp_with_fonts(&mut doc, 0, "OCR", &mut plan, draw).unwrap();
     assert_eq!(plan.fonts[0].name, "PCOcr", "free on page 1");
@@ -18255,4 +18252,197 @@ fn a_cjk_fallback_run_is_raised_by_the_placement_the_editor_shares() {
         assert!((rise[0] - expected.rise(14.0)).abs() < 0.001, "{rise:?} {expected:?}: {item}");
         assert_eq!(rise.last(), Some(&0.0), "the rise is reset: {item}");
     }
+}
+
+/// Edit text drawing what the page's (subset) font lacks with the faces `faces` offers, as for an
+/// interface in Traditional Chinese.
+fn hant(faces: &TestFaces) -> text::FallbackFaces<'_> {
+    text::FallbackFaces { faces, region: Some(pdfcraft_fonts::HanRegion::Hant) }
+}
+
+/// The page's generated Type 3 fonts drawn from a face the resolver offered (`PCHan`), with the
+/// face each is drawn from (its descriptor's `/FontName`) and the characters it draws.
+fn han_type3_fonts(doc: &Document) -> Vec<(String, String, Dict)> {
+    page_fonts_of(doc, 0)
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("PCHan"))
+        .map(|(name, font)| {
+            let descriptor = doc.dict(font.get(b"FontDescriptor").unwrap()).unwrap();
+            let face = String::from_utf8_lossy(descriptor.name(b"FontName").unwrap()).into_owned();
+            (name, face, font)
+        })
+        .collect()
+}
+
+/// How many glyphs a Type 3 font draws.
+fn glyph_count(doc: &Document, font: &Dict) -> usize {
+    doc.dict(font.get(b"CharProcs").unwrap()).unwrap().len()
+}
+
+#[test]
+fn traditional_only_characters_a_subset_lacks_come_from_the_installed_face_and_the_rest_keeps_the_source() {
+    let faces = TestFaces(vec![han_face()]);
+    let replacement = "ab嘅喆堃";
+    for paragraph in [false, true] {
+        let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
+        let (_, subs) = if paragraph {
+            text::rewrite_block_with(&mut doc, 0, 0, Some(replacement), &text::BlockStyle::default(), hant(&faces)).unwrap()
+        } else {
+            text::replace_line_with(&mut doc, 0, 0, replacement, hant(&faces)).unwrap()
+        };
+        let han = subs.iter().find(|s| s.used == "TestHan-Regular").unwrap_or_else(|| panic!("{subs:?}"));
+        assert_eq!((han.wanted.as_str(), han.chars.as_str(), han.why), ("Arial", "嘅喆堃", pdfcraft_fonts::SubstReason::MissingGlyph));
+        let doc = reopen(&doc);
+        let fonts = han_type3_fonts(&doc);
+        assert_eq!(fonts.len(), 1, "paragraph {paragraph}");
+        let (_, face, font) = &fonts[0];
+        assert_eq!(face, "TestHan-Regular");
+        assert_eq!(glyph_count(&doc, font), 3, "the three characters the subset lacks, each once");
+        assert_eq!(pdfcraft_fonts::subset::read_fallback(&doc, font), Some(("Arial".into(), pdfcraft_fonts::SubstReason::MissingGlyph)));
+        let lines = text::text_lines(&doc, 0).unwrap();
+        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<String>(), replacement);
+        if paragraph {
+            // The characters the subset has are still shown in it.
+            assert!(lines.iter().any(|l| l.font == "F2" && l.text.starts_with("ab")), "{lines:?}");
+        }
+    }
+}
+
+#[test]
+fn traditional_chinese_takes_each_character_from_the_first_face_that_has_it() {
+    let first = test_face(pdfcraft_fonts::testing::inter_as_han_of(pdfcraft_fonts::testing::INTER, "嘅").unwrap(), "TestFirst-Regular");
+    let faces = TestFaces(vec![first, han_face()]);
+    let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
+    let (_, subs) = text::replace_line_with(&mut doc, 0, 0, "嘅喆堃", hant(&faces)).unwrap();
+    let drawn: Vec<(&str, &str)> = subs.iter().map(|s| (s.used.as_str(), s.chars.as_str())).collect();
+    assert_eq!(drawn, [("TestFirst-Regular", "嘅"), ("TestHan-Regular", "喆堃")], "the earlier face wins where it has the character");
+    let doc = reopen(&doc);
+    let mut fonts: Vec<(String, usize)> = han_type3_fonts(&doc).iter().map(|(_, face, font)| (face.clone(), glyph_count(&doc, font))).collect();
+    fonts.sort();
+    assert_eq!(fonts, [("TestFirst-Regular".to_string(), 1), ("TestHan-Regular".to_string(), 2)], "one font per face");
+    let lines = text::text_lines(&doc, 0).unwrap();
+    assert_eq!(lines.len(), 1, "fonts of several faces read back as one line: {lines:?}");
+    assert_eq!(lines[0].text, "嘅喆堃");
+
+    // Without anything saying the text is Traditional Chinese, the bundled (Japanese) faces draw
+    // it as before; the document's language says so as well as the interface's.
+    let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
+    let japanese = text::FallbackFaces { faces: &faces, region: None };
+    match text::replace_line_with(&mut doc, 0, 0, "嘅", japanese) {
+        Ok((_, subs)) => assert!(subs.iter().all(|s| !s.used.starts_with("Test")), "{subs:?}"),
+        Err(e) => assert!(e.to_string().contains("No font on this computer can draw “嘅” (U+5605)"), "{e}"),
+    }
+    let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
+    let root = doc.root().unwrap();
+    doc.update_dict(root, |d| d.set(b"Lang".to_vec(), Object::String(pdfcraft_cos::PdfString::literal(b"zh-TW".to_vec())))).unwrap();
+    let (_, subs) = text::replace_line_with(&mut doc, 0, 0, "嘅", japanese).unwrap();
+    assert_eq!(subs.iter().map(|s| s.used.as_str()).collect::<Vec<_>>(), ["TestFirst-Regular"]);
+}
+
+#[test]
+fn a_face_whose_licence_forbids_embedding_never_gives_edit_text_its_outlines() {
+    let restricted = pdfcraft_fonts::testing::with_fs_type(&pdfcraft_fonts::testing::inter_as_han(pdfcraft_fonts::testing::INTER).unwrap(), 0x0002);
+    let restricted = test_face(restricted.unwrap(), "TestRestrictedHan");
+    let faces = TestFaces(vec![restricted.clone(), han_face()]);
+    for paragraph in [false, true] {
+        let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
+        let (_, subs) = if paragraph {
+            text::rewrite_block_with(&mut doc, 0, 0, Some("ab說嘅"), &text::BlockStyle::default(), hant(&faces)).unwrap()
+        } else {
+            text::replace_line_with(&mut doc, 0, 0, "ab說嘅", hant(&faces)).unwrap()
+        };
+        assert!(subs.iter().all(|s| s.used != "TestRestrictedHan"), "{subs:?}");
+        let doc = reopen(&doc);
+        assert!(han_type3_fonts(&doc).iter().all(|(_, face, _)| face == "TestHan-Regular"));
+    }
+    // With only the restricted face, nothing draws the Chinese: refused, and the page is as it was.
+    let only = TestFaces(vec![restricted]);
+    let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
+    let before = write_incremental(&doc, &SaveOptions::default()).unwrap();
+    let err = text::replace_line_with(&mut doc, 0, 0, "說", hant(&only)).unwrap_err();
+    assert!(err.to_string().contains("“說” (U+8AAA)"), "{err}");
+    assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), before);
+}
+
+#[test]
+fn more_than_240_characters_of_an_installed_face_split_across_fonts_and_a_refusal_changes_nothing() {
+    let many = pdfcraft_fonts::testing::han_run(300);
+    let face = test_face(pdfcraft_fonts::testing::inter_as_han_of(pdfcraft_fonts::testing::INTER, &many).unwrap(), "TestMany-Regular");
+    let faces = TestFaces(vec![face]);
+    for paragraph in [false, true] {
+        let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
+        if paragraph {
+            let style = text::BlockStyle { width: Some(14000.0), ..Default::default() };
+            text::rewrite_block_with(&mut doc, 0, 0, Some(&many), &style, hant(&faces)).unwrap();
+        } else {
+            text::replace_line_with(&mut doc, 0, 0, &many, hant(&faces)).unwrap();
+        }
+        let doc = reopen(&doc);
+        let counts: Vec<usize> = han_type3_fonts(&doc).iter().map(|(_, _, f)| glyph_count(&doc, f)).collect();
+        assert!(counts.len() >= 2 && counts.iter().all(|n| *n <= 240), "{counts:?}");
+        assert_eq!(counts.iter().sum::<usize>(), 300);
+        assert_eq!(text::text_lines(&doc, 0).unwrap().iter().map(|l| l.text.as_str()).collect::<String>(), many);
+    }
+    // The 301st character is in no face: refused before anything is written, whichever path.
+    let missing = '龥';
+    assert!(!many.contains(missing));
+    for paragraph in [false, true] {
+        let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
+        let before = write_incremental(&doc, &SaveOptions::default()).unwrap();
+        let replacement = format!("{many}{missing}");
+        let err = if paragraph {
+            text::rewrite_block_with(&mut doc, 0, 0, Some(&replacement), &text::BlockStyle::default(), hant(&faces)).unwrap_err()
+        } else {
+            text::replace_line_with(&mut doc, 0, 0, &replacement, hant(&faces)).unwrap_err()
+        };
+        assert!(err.to_string().contains("U+9FA5"), "{err}");
+        assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), before, "paragraph {paragraph}");
+    }
+}
+
+#[test]
+fn a_face_the_page_names_by_key_is_subset_for_edit_text_and_what_it_lacks_falls_back() {
+    let chosen = han_face();
+    let faces = TestFaces(vec![chosen.clone()]);
+    let mut doc = text_page("BT /F1 12 Tf 72 700 Td (Original) Tj ET");
+    let resource = text::register_text_face(&mut doc, 0, &chosen, &pdfcraft_fonts::FaceKey::of(&chosen)).unwrap();
+    let style = text::BlockStyle { resource: Some(resource.clone()), ..Default::default() };
+    let (_, subs) = text::rewrite_block_with(&mut doc, 0, 0, Some("說嘅x"), &style, hant(&faces)).unwrap();
+    // The face has no Latin letters: x is drawn with a standard font, and said.
+    assert_eq!(subs.len(), 1, "{subs:?}");
+    assert_eq!((subs[0].wanted.as_str(), subs[0].chars.as_str()), ("TestHan-Regular", "x"));
+    let doc = reopen(&doc);
+    let subset = page_fonts_of(&doc, 0)
+        .into_iter()
+        .find(|(name, f)| name.starts_with("PCSub") && font_has_font_file(&doc, f))
+        .expect("the chosen face's characters are embedded as a subset");
+    assert!(String::from_utf8_lossy(subset.1.name(b"BaseFont").unwrap()).ends_with("+TestHan-Regular"));
+    let lines = text::text_lines(&doc, 0).unwrap();
+    assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<String>(), "說嘅x");
+    assert!(lines.iter().any(|l| l.font == subset.0 && l.text.starts_with("說嘅")), "{lines:?}");
+
+    // A chosen face this computer doesn't have: everything comes from the fallbacks, and is said.
+    let mut doc = text_page("BT /F1 12 Tf 72 700 Td (Original) Tj ET");
+    let gone = test_face(pdfcraft_fonts::testing::inter_as_han(pdfcraft_fonts::testing::INTER).unwrap(), "TestGone-Regular");
+    let resource = text::register_text_face(&mut doc, 0, &gone, &pdfcraft_fonts::FaceKey::of(&gone)).unwrap();
+    let style = text::BlockStyle { resource: Some(resource), ..Default::default() };
+    let (_, subs) = text::rewrite_block_with(&mut doc, 0, 0, Some("說嘅"), &style, hant(&faces)).unwrap();
+    assert!(!subs.is_empty() && subs.iter().all(|s| s.why == pdfcraft_fonts::SubstReason::FontUnavailable), "{subs:?}");
+    let doc = reopen(&doc);
+    let embeds_gone = |f: &Dict| String::from_utf8_lossy(f.name(b"BaseFont").unwrap_or_default()).contains("TestGone") && font_has_font_file(&doc, f);
+    assert!(page_fonts_of(&doc, 0).iter().all(|(_, f)| !embeds_gone(f)), "nothing of a face that isn't here is embedded");
+}
+
+#[test]
+fn the_editor_lists_a_face_the_page_names_with_this_computer_s_bytes() {
+    let chosen = han_face();
+    let gone = test_face(pdfcraft_fonts::testing::INTER.to_vec(), "TestGone-Regular");
+    let mut doc = text_page("BT /F1 12 Tf 72 700 Td (Original) Tj ET");
+    let here = text::register_text_face(&mut doc, 0, &chosen, &pdfcraft_fonts::FaceKey::of(&chosen)).unwrap();
+    let away = text::register_text_face(&mut doc, 0, &gone, &pdfcraft_fonts::FaceKey::of(&gone)).unwrap();
+    let fonts = text::text_editor_fonts_with(&doc, 0, &TestFaces(vec![chosen.clone()])).unwrap();
+    let found = fonts.iter().find(|f| f.resource == here).expect("the installed face is listed");
+    assert!(found.installed && *found.bytes == *chosen.bytes.as_ref() && found.face == "TestHan-Regular");
+    let missing = fonts.iter().find(|f| f.resource == away).expect("the missing face is listed too");
+    assert!(!missing.installed && missing.bytes.is_empty());
 }
