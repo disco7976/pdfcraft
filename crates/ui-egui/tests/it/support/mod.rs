@@ -102,8 +102,13 @@ pub fn shown_notice(h: &Harness<'_, PdfCraftApp>) -> Option<String> {
 /// find controls by their English labels, and the app and the framework's shell both follow the OS
 /// language while `language` is Auto (the default). Every `AppServices` a test builds and every
 /// runtime install comes after it, so no test depends on the host's language.
+///
+/// Nor on its fonts: added text falls back to the bundled faces only. The installed faces are read
+/// in the background once Add text or Edit text is chosen, and whether they come before a test's
+/// last step, and draw what it types (a Big5 face with emoji), would depend on the machine.
 pub fn english_system() {
     assert!(pdfcraft_ui_egui::i18n::pin_system_locale(ENGLISH_SYSTEM), "the system language was read before the test pinned it");
+    pdfcraft_engine::text_fonts::keep_bundled_fallbacks();
 }
 
 /// The OS locale every test process reads ([`english_system`]).

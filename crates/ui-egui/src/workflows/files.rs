@@ -718,7 +718,6 @@ impl PdfCraftApp {
         if self.document_fonts.is_none() && !self.font_scan.contains(&()) {
             self.submit_scan(text_fonts::discover_installed);
         }
-        self.take_fallback_faces();
         self.document_fonts.as_ref()
     }
 
@@ -828,8 +827,9 @@ impl PdfCraftApp {
         }
     }
 
-    /// Start reading the installed faces text falls back to, once a session: when text is first
-    /// typed on a page, so opening a document or the font list reads no more than before.
+    /// Start reading the installed faces text falls back to, once a session: when Add text or
+    /// Edit text is chosen or text is typed on a page (spec §2.6), never on the way to the first
+    /// frame, nor for opening a document or the font list.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn want_fallback_faces(&mut self) {
         if !std::mem::replace(&mut self.fallback_asked, true) {
@@ -838,30 +838,43 @@ impl PdfCraftApp {
     }
 
     /// Read the installed Traditional Chinese faces added text falls back to, off the UI thread
-    /// (each kind the chain asks for first: sans, serif, kai; upright and bold).
+    /// (each kind the chain asks for first: sans, serif, kai; upright and bold), with the index
+    /// kept in the settings folder so that later sessions read only the files that changed. Text
+    /// applied meanwhile is drawn with the bundled faces, and again with the installed ones when
+    /// they come ([`pdfcraft_engine::Session::expect_fallback_faces`]).
     #[cfg(not(target_arch = "wasm32"))]
     fn submit_fallback_scan(&mut self) {
         use craft::host::queue::Priority;
         use pdfcraft_fonts::{ChainRequest, CjkClass, HanRegion};
+        let settings_dir = self.settings.as_ref().and_then(|s| s.dir()).map(std::path::Path::to_path_buf);
+        self.session.expect_fallback_faces();
         self.fallback_scan.submit((), Priority::BACKGROUND, move |_| {
             let wants: Vec<ChainRequest> = [CjkClass::Sans, CjkClass::Serif, CjkClass::Kai]
                 .into_iter()
                 .flat_map(|class| [false, true].map(|bold| ChainRequest { class, bold, region: HanRegion::Hant }))
                 .collect();
-            pdfcraft_engine::guard(|| pdfcraft_engine::text_fonts::system_resolver(None, &wants))
+            pdfcraft_engine::guard(|| pdfcraft_engine::text_fonts::system_resolver(settings_dir.as_deref(), &wants))
                 .ok()
                 .flatten()
                 .map(|r| r as Arc<dyn pdfcraft_fonts::FaceResolver>)
         });
     }
 
-    /// Hand the installed fallback faces to the session once they are read.
+    /// Hand the installed fallback faces to the session once they are read; the documents whose
+    /// text was drawn again with them show it.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn take_fallback_faces(&mut self) {
-        if let Some(done) = self.fallback_scan.try_recv()
-            && let Some(faces) = done.result
-        {
-            self.session.set_fallback_faces(faces);
+    pub(crate) fn take_fallback_faces(&mut self, ctx: &egui::Context) {
+        let Some(done) = self.fallback_scan.try_recv() else { return };
+        let Some(faces) = done.result else {
+            self.session.fallback_faces_unavailable();
+            return;
+        };
+        for id in self.session.set_fallback_faces(faces) {
+            if let Some(doc) = self.session.get(id) {
+                for view in self.views.iter_mut().filter(|v| v.id == id) {
+                    view.document_changed(ctx, &doc.info);
+                }
+            }
         }
     }
 

@@ -178,6 +178,48 @@ mod tests {
         assert_eq!(row.value().as_deref(), Some(reason_label(han.why)), "each row says why in words");
     }
 
+    /// Choosing Add text asks for the installed faces (read off the interface thread), before
+    /// any box is open, so they are there by the time its text is applied.
+    #[test]
+    fn choosing_add_text_asks_for_the_installed_faces() {
+        let mut h = Harness::builder().with_size(egui::vec2(1000.0, 700.0)).allow_missing_glyphs().build_eframe(move |cc| {
+            crate::PdfCraftApp::install_runtime(&cc.egui_ctx);
+            let mut app = app();
+            app.open_bytes(&cc.egui_ctx, "blank.pdf", None, pdfcraft_engine::Session::new().create_blank(300.0, 200.0, 1).unwrap().to_vec()).unwrap();
+            app
+        });
+        h.run_steps(1);
+        assert!(!h.state().fallback_asked, "opening a document reads no font");
+        h.state_mut().quick_tool = crate::QuickTool::AddText;
+        h.run_steps(1);
+        assert!(h.state().fallback_asked && h.state().views[0].session.content.draft.is_none());
+    }
+
+    /// Text applied while the installed faces were still being read is drawn with the bundled
+    /// faces, and again with the installed ones once they come: the page and its substitution
+    /// list then name the installed face.
+    #[test]
+    fn text_applied_before_the_installed_faces_came_is_drawn_with_them_once_they_do() {
+        let mut han = FaceData::read(FaceBytes::Shared(inter_as_han(INTER).unwrap().into()), 0, FaceOrigin::Installed).unwrap();
+        han.postscript = "TestHan-Regular".into();
+        han.family = "TestHan".into();
+        let ctx = egui::Context::default();
+        let mut app = app();
+        app.open_bytes(&ctx, "blank.pdf", None, pdfcraft_engine::Session::new().create_blank(300.0, 200.0, 1).unwrap().to_vec()).unwrap();
+        // Asked for, as choosing Add text does, and not read yet.
+        app.fallback_asked = true;
+        app.session.expect_fallback_faces();
+        let text = pdfcraft_engine::AddedText { rect: [20.0, 120.0, 280.0, 180.0], text: "中文".into(), size: 18.0, ..Default::default() };
+        assert!(app.apply_edit(&ctx, pdfcraft_engine::Edit::AddText { page: 0, text }));
+        let used = |app: &PdfCraftApp| app.active_substitutions().iter().map(|r| r.used.clone()).collect::<Vec<_>>();
+        assert!(!used(&app).is_empty() && !used(&app).contains(&"TestHan".to_string()), "{:?}", used(&app));
+        let installed: Arc<dyn FaceResolver> = Arc::new(Installed(vec![Arc::new(han)]));
+        app.fallback_scan.submit((), craft::host::queue::Priority::BACKGROUND, move |_| Some(installed));
+        assert!(app.fallback_scan.finish(std::time::Duration::from_secs(30)));
+        app.take_fallback_faces(&ctx);
+        assert_eq!(used(&app), ["TestHan"]);
+    }
+
     /// A substitution toasts only for a font the user picked; one in a standard font PdfCraft
     /// chose is left to the badge.
     #[test]

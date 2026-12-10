@@ -262,7 +262,10 @@ to 16 and directory entries to 32,768. Cyclic includes are skipped.
   `pdfcraft_fonts::HANT_FONTS`, apart from `CRAFT_FONTS`, and must pass `validate_bundled_input`
   (tested in `crates/fonts/src/craft.rs`). Documents use it through `document_hant_font()`: the
   bundled fallback chain (`BundledOnly`) puts it first for Traditional Chinese and last otherwise,
-  added text keeps it after the installed faces (for Kai, right after DFKai-SB), Edit text draws
+  added text keeps it after the installed faces (for Kai, right after DFKai-SB; the installed
+  faces are read off the interface thread once Add text or Edit text is chosen or text is
+  typed, and text applied before they come is drawn again with them,
+  `Session::expect_fallback_faces`), Edit text draws
   the Traditional characters a page font lacks with it as Type 3 glyphs, and a non-embedded
   Adobe-CNS1 font is reported as substituted by it. The fork's Windows CI
   (`.github/workflows/sxpdf-windows.yml`) downloads the release asset and its licence, checks both

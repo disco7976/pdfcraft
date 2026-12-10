@@ -898,11 +898,15 @@ impl PdfCraftApp {
         self.poll_script_dialog(ctx);
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // Text typed on a page (Add text or Edit text) is what the fallback faces are for.
-            if self.views.iter().any(|v| v.session.content.draft.is_some() || v.session.line_editor.is_some()) {
+            // Text typed on a page (Add text or Edit text) is what the fallback faces are for:
+            // they are asked for as soon as either tool is chosen (spec §2.6), so that they are
+            // read by the time its text is applied.
+            if matches!(self.quick_tool, crate::QuickTool::AddText | crate::QuickTool::EditText)
+                || self.views.iter().any(|v| v.session.content.draft.is_some() || v.session.line_editor.is_some())
+            {
                 self.want_fallback_faces();
             }
-            self.take_fallback_faces();
+            self.take_fallback_faces(ctx);
         }
         // Notices raised outside `ui` (opened files, the control channel) translate too.
         let lang = i18n::Lang::from_pref(&self.language);
