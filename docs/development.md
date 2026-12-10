@@ -228,14 +228,29 @@ to 16 and directory entries to 32,768. Cyclic includes are skipped.
     uses (`pdfcraft_fonts::subset`, the `subsetter` crate). A face whose `fsType` forbids
     embedding, or allows it only whole, can still be chosen: its text is drawn with fallback faces
     and the user is told, and no part of it is ever written to the file. Edit text (existing
-    paragraphs) still takes whole fonts only and says why it refuses another (`FontRefusal` in
-    `crates/edit/src/text/editor.rs`). A font that may only be embedded whole (`fsType` no
-    subsetting) is embedded only when it is openly licensed, standalone and at most 16 MiB.
+    paragraphs) takes such a face too: the rewrite subsets it, and what it may not give comes from
+    the fallbacks. A font that may only be embedded whole (`fsType` no subsetting) is embedded only
+    when it is openly licensed, standalone and at most 16 MiB.
   - Added text draws what its font lacks with a fallback chain (`pdfcraft_fonts::chain`): the
     bundled Inter, then CJK faces. The desktop app offers the installed Traditional Chinese faces
-    (`text_fonts::system_resolver`, read in the background once the font list is first opened);
-    automation, the browser and `PDFCRAFT_SYSTEM_FONTS=0` keep the bundled faces only. Fallback
-    glyphs are embedded as subsets marked `/PCFallbackFor`, so exports and printing show them.
+    (`text_fonts::system_resolver`, read in the background the first time text is typed on a page
+    or a font is chosen for it); automation, the browser and `PDFCRAFT_SYSTEM_FONTS=0` keep the
+    bundled faces only. Fallback glyphs are embedded as subsets marked `/PCFallbackFor`, so exports
+    and printing show them.
+  - What is typed shows in the faces it is saved with (`crates/ui-egui/src/tools/text_runs.rs`):
+    the Add text box lays each run out in the face the writer's chain gives it
+    (`Document::added_text_runs`), raised and sized by the same `Placement`, and the Edit text
+    editor shows the characters a paragraph's font lacks in the face their Type 3 outlines come
+    from (`Document::editor_fallback_runs`). The text is segmented again on every keystroke,
+    an input method's marked text included, from coverage already in memory; the faces reach
+    egui as document faces, loaded on the document-face queue, and a run whose face is still
+    loading shows in the interface family for that pass. While an input method composes, the box
+    names no character it can't draw.
+  - Interface text (menus, the editors' stand-in for a standard font) draws CJK from the craft-fonts
+    faces and, on demand, from an installed face (`OnDemandFonts`, which adds it to every family,
+    `semibold` and `medium` included). With `PDFCRAFT_SYSTEM_FONTS=0` and no Traditional Chinese
+    face in craft-fonts, Traditional Chinese interface text has no face until one is bundled; page
+    text typed in a document face is unaffected.
 - `cargo xtask assets` fails when an asset file has no `ATTRIBUTION.toml` entry, an entry's hash is
   missing or wrong, a licence is not on the allowlist or its file is missing, or an image, icon or font
   names Adobe as author, except a font under OFL-1.1 alone. The Adobe non-visual data allowed is the

@@ -273,6 +273,7 @@ impl PdfCraftApp {
             export_jobs: queue(&host, &wake, "pdfcraft-export"),
             font_scan: queue(&host, &wake, "pdfcraft-font-scan"),
             fallback_scan: queue(&host, &wake, "pdfcraft-fallback-fonts"),
+            fallback_asked: false,
             print_tasks: print_ui::PrintTasks::new(host.jobs_shared().clone(), wake.clone()),
             host,
             host_date_language: None,
@@ -851,7 +852,13 @@ impl PdfCraftApp {
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_script_dialog(ctx);
         #[cfg(not(target_arch = "wasm32"))]
-        self.take_fallback_faces();
+        {
+            // Text typed on a page (Add text or Edit text) is what the fallback faces are for.
+            if self.views.iter().any(|v| v.session.content.draft.is_some() || v.session.line_editor.is_some()) {
+                self.want_fallback_faces();
+            }
+            self.take_fallback_faces();
+        }
         // Notices raised outside `ui` (opened files, the control channel) translate too.
         let lang = i18n::Lang::from_pref(&self.language);
         i18n::set_current(lang);

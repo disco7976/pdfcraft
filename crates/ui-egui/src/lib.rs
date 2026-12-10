@@ -806,9 +806,12 @@ pub struct PdfCraftApp {
     pub(crate) document_fonts: Option<files::InstalledFonts>,
     /// The installed fonts being listed off the UI thread.
     pub(crate) font_scan: Queue<(), Vec<pdfcraft_engine::text_fonts::FontFile>>,
-    /// The installed faces added text may fall back to, read off the UI thread once the fonts
-    /// are first listed; `None` when `PDFCRAFT_SYSTEM_FONTS=0` keeps the bundled faces only.
+    /// The installed faces added and edited text may fall back to, read off the UI thread once
+    /// text is first typed on a page ([`Self::want_fallback_faces`]); `None` when
+    /// `PDFCRAFT_SYSTEM_FONTS=0` keeps the bundled faces only.
     pub(crate) fallback_scan: Queue<(), Option<std::sync::Arc<dyn pdfcraft_fonts::FaceResolver>>>,
+    /// The fallback faces were asked for: they are read once a session.
+    pub(crate) fallback_asked: bool,
     /// Web links the app asked the system to open, waiting for the pass that hands them to the
     /// runtime.
     pub(crate) pending_urls: Vec<String>,

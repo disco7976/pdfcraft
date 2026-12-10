@@ -510,12 +510,9 @@ fn use_installed(ctx: &egui::Context, app: &mut PdfCraftApp, page: usize, family
     } else {
         None
     };
-    // Edit text embeds whole fonts only; added text takes any face, as subsets or, where its
-    // licence forbids embedding, drawn with a similar font (said when picked).
-    let editing_text =
-        app.active_ids().and_then(|(i, _)| app.views.get(i)).and_then(|v| v.session.line_editor.as_ref()).is_some_and(|ed| ed.page == page);
+    // A face that can't be embedded whole is taken as subsets for added and edited text or, where
+    // its licence forbids embedding, drawn with a similar font (said when picked).
     match refusal {
-        Some(refusal) if editing_text => app.notify(font_refusal_message(refusal)),
         Some(_) => app.use_installed_face(ctx, page, &font.path, font.index),
         None => app.use_paths(ctx, crate::files::FilePurpose::TextFont { page }, &[font.path]),
     }

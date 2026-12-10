@@ -717,9 +717,6 @@ impl PdfCraftApp {
         }
         if self.document_fonts.is_none() && !self.font_scan.contains(&()) {
             self.submit_scan(text_fonts::discover_installed);
-            if !self.fallback_scan.contains(&()) {
-                self.submit_fallback_scan();
-            }
         }
         self.take_fallback_faces();
         self.document_fonts.as_ref()
@@ -729,17 +726,19 @@ impl PdfCraftApp {
     /// font of what is being written or selected. An openly licensed standalone font is embedded
     /// whole ([`Edit::RegisterTextFont`]); any other face is taken for added text
     /// ([`Edit::RegisterTextFace`]): subsets of it are embedded, and where its licence forbids
-    /// that, the text is drawn with a similar font and the user told so. Edit text still takes
-    /// whole fonts only.
+    /// that, the text is drawn with a similar font and the user told so. Edit text takes such a
+    /// face too: the rewrite subsets it, and what it may not give comes from the fallbacks.
     pub(crate) fn take_text_font(&mut self, ctx: &egui::Context, page: usize, bytes: Vec<u8>, face: u32) {
         use pdfcraft_engine::{FontRefusal, SubsetOnly};
+        // Text in a chosen face draws what it lacks from the fallback faces.
+        #[cfg(not(target_arch = "wasm32"))]
+        self.want_fallback_faces();
         let bytes = Arc::new(bytes);
         let Some((index, id)) = self.active_ids() else { return };
-        let editing_text = self.views.get(index).and_then(|v| v.session.line_editor.as_ref()).is_some_and(|ed| ed.page == page);
         let refusal =
             if face == 0 { pdfcraft_engine::text_fonts::whole_font_refusal(&bytes) } else { Some(FontRefusal::SubsetOnly(SubsetOnly::Collection)) };
         let resource = match refusal {
-            Some(refusal) if !editing_text => {
+            Some(refusal) => {
                 let key = match self.session.load_text_face(Arc::from(bytes.as_slice()), face, pdfcraft_fonts::FaceOrigin::UserFile) {
                     Ok(key) => key,
                     Err(e) => {
@@ -826,6 +825,15 @@ impl PdfCraftApp {
         match read_font_file(path) {
             Ok(bytes) => self.take_text_font(ctx, page, bytes, index),
             Err(e) => self.notify_fmt("Couldn't read {name}: {e}", &[("name", &name), ("e", &e.to_string())]),
+        }
+    }
+
+    /// Start reading the installed faces text falls back to, once a session: when text is first
+    /// typed on a page, so opening a document or the font list reads no more than before.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn want_fallback_faces(&mut self) {
+        if !std::mem::replace(&mut self.fallback_asked, true) {
+            self.submit_fallback_scan();
         }
     }
 
