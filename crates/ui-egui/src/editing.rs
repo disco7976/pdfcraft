@@ -288,7 +288,18 @@ impl PdfCraftApp {
                 // own backdrop stays off, or places applied redactions left holding the removed text
                 // (the Apply redactions dialog then says it after its count): said, not silent.
                 // Before the scripts' output, so an alert they raise still shows.
-                if let Some(n) = self.session.get(id).and_then(|d| d.edit_notices.first()).cloned() {
+                // Text drawn with another face than its font: said by `notify_substitution`, which
+                // toasts only for a font the user picked (added text in a font of their own), once
+                // per font, fallback and reason; the badge counts the rest (spec §2.9).
+                let notices = self.session.get(id).map(|d| d.edit_notices.clone()).unwrap_or_default();
+                let explicit = picks_a_font(&edit);
+                let now = ctx.input(|i| i.time);
+                for n in &notices {
+                    if let pdfcraft_engine::EditNotice::Substituted(s) = n {
+                        self.notify_substitution(id, s, explicit, now);
+                    }
+                }
+                if let Some(n) = notices.into_iter().find(|n| !matches!(n, pdfcraft_engine::EditNotice::Substituted(_))) {
                     self.notify(match &n {
                         pdfcraft_engine::EditNotice::Undrawn(t) => crate::content_ui::undrawn_message(t),
                         pdfcraft_engine::EditNotice::BackdropsLeftOff { pages } => crate::marks_ui::backdrops_left_off_message(pages),
@@ -325,7 +336,7 @@ impl PdfCraftApp {
                 let message = if matches!(edit, Edit::MoveObjects { .. }) {
                     crate::object_ui::move_error(&e)
                 } else {
-                    crate::format_text_ui::font_refusal(&e).unwrap_or_else(|| e.to_string())
+                    crate::format_text_ui::font_refusal(&e).or_else(|| crate::content_ui::no_font_message(&e)).unwrap_or_else(|| e.to_string())
                 };
                 let text = crate::i18n::fmt(tl!("{label} failed: {e}"), &[("label", &crate::i18n::edit_label(&label)), ("e", &message)]);
                 self.last_edit_refusal = Some(text.clone());
@@ -1299,6 +1310,16 @@ fn comment_page(edit: &Edit) -> Option<usize> {
         | Edit::BorderShapeAnnotation { page, .. }
         | Edit::SetAnnotationInfo { page, .. } => Some(*page),
         _ => None,
+    }
+}
+
+/// Whether `edit` adds or changes text in a font the user picked for it (Add text in a font of
+/// their own): what it draws with fallbacks is then said, not only counted on the badge.
+fn picks_a_font(edit: &Edit) -> bool {
+    match edit {
+        Edit::AddText { text, .. } => text.font_resource.is_some(),
+        Edit::UpdateContent { content: pdfcraft_engine::AddedContent::Text(t), .. } => t.font_resource.is_some(),
+        _ => false,
     }
 }
 

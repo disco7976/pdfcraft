@@ -129,6 +129,25 @@ fn button_row(key: &str, label: Label, buttons: Vec<(&'static str, Label, bool, 
     .full_width()
 }
 
+/// "12 characters use a substitute font." and Review, which files `fonts.review`.
+fn substitutions_row(n: usize) -> Param {
+    let text = crate::font_notices::print_note(n);
+    Param::custom("fonts.substituted", Label::default(), move |ui, _, cx| {
+        let mut shown = None;
+        Row::new().show(ui, |ui, _| {
+            craft_ui::display::Text::new(text.clone()).show(ui);
+            let review =
+                Button::new(lbl(tl!("Review…"))).tooltip(lbl(tl!("List the characters that use a substitute font"))).id_salt("fonts.review").show(ui);
+            if clicked(&review) {
+                cx.request_action("fonts.review");
+            }
+            shown = Some(review);
+        });
+        shown.map_or_else(|| ui.response(), |b| b.response)
+    })
+    .full_width()
+}
+
 /// The Size, Poster, Multiple, Booklet and Label tabs. A press writes the `handling` field, which `draft_from_fields`
 /// applies through the draft's `set_handling`; every tab but Size is off while an area is chosen.
 fn handling_tabs(d: &PrintDraft) -> Param {
@@ -158,8 +177,14 @@ fn handling_tabs(d: &PrintDraft) -> Param {
 
 /// The dialog's sections for this draft. `has_area` offers the selected area; `no_printers` says the spooler listed
 /// none.
-pub(super) fn build(d: &PrintDraft, sizes: &[(f64, f64)], units: Unit, has_area: bool, no_printers: bool) -> Vec<PrintSection> {
-    let mut sections = vec![paper_section(d, sizes, units, no_printers)];
+pub(super) fn build(d: &PrintDraft, sizes: &[(f64, f64)], units: Unit, has_area: bool, no_printers: bool, substituted: usize) -> Vec<PrintSection> {
+    let mut paper = paper_section(d, sizes, units, no_printers);
+    // Text drawn with substitute faces prints in them: said in one line, with the list a press away
+    // (spec §2.9).
+    if substituted > 0 {
+        paper.params.insert(0, substitutions_row(substituted));
+    }
+    let mut sections = vec![paper];
     if d.show_driver_options
         && let Some(section) = driver_section(d)
     {

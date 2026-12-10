@@ -107,6 +107,26 @@ impl RunsMemo {
     }
 }
 
+/// The name the open box's chosen font is reported by, kept per page, resource and edit
+/// generation. A cache: two are always equal.
+#[derive(Clone, Default)]
+pub(crate) struct WantedMemo(std::cell::RefCell<Option<(WantedKey, String)>>);
+
+/// What [`WantedMemo`] is kept by: the page, the font resource and the edit generation.
+type WantedKey = (usize, String, u64);
+
+impl PartialEq for WantedMemo {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for WantedMemo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WantedMemo")
+    }
+}
+
 impl PartialEq for RunsMemo {
     fn eq(&self, _: &Self) -> bool {
         true
@@ -148,6 +168,22 @@ pub(crate) fn substitution_message(s: &pdfcraft_fonts::GlyphSubstitution) -> Str
         SubstReason::VariableFont | SubstReason::TooLarge => tl!("“{font}” can't be embedded in a PDF; “{fallback}” is used instead."),
     };
     crate::i18n::fmt(template, &[("font", &s.wanted), ("fallback", &s.used), ("n", &count.to_string()), ("chars", &chars)])
+}
+
+/// Edit text's refusal of a character no face on this computer draws
+/// ([`pdfcraft_engine::EditError::Invalid`] in the wording of `pdfcraft_edit::text::NO_FONT_FOR`),
+/// in the interface language; `None` for any other error.
+pub(crate) fn no_font_message(e: &pdfcraft_engine::EditError) -> Option<String> {
+    let pdfcraft_engine::EditError::Invalid(m) = e else { return None };
+    // The engine's wording, split at its holes: what comes before `{c}`, between it and `{code}`,
+    // and after.
+    let (before, rest) = pdfcraft_engine::NO_FONT_FOR.split_once("{c}")?;
+    let (between, after) = rest.split_once("{code}")?;
+    let (c, code) = m.strip_prefix(before)?.strip_suffix(after)?.split_once(between)?;
+    Some(crate::i18n::fmt(
+        tl!("No font on this computer can draw “{c}” ({code}). Choose a font that has it (Load font… or Installed fonts…)."),
+        &[("c", c), ("code", code)],
+    ))
 }
 
 /// The warning after an edit that saved text its font can't draw: PdfCraft drew `?` for it (a form
@@ -311,6 +347,8 @@ pub struct ContentView {
     /// The session's text faces, as the page body last set them.
     pub(crate) faces: crate::text_runs::SessionFaces,
     runs: RunsMemo,
+    /// The name the open box's chosen font is reported by, by page, resource and edit generation.
+    wanted: WantedMemo,
 }
 
 impl ContentView {
@@ -346,6 +384,29 @@ impl ContentView {
     pub(crate) fn blocked_shown(&self) -> Option<char> {
         let composing = self.draft.as_ref().is_some_and(|d| d.history.composing());
         self.blocked().filter(|_| !composing)
+    }
+
+    /// What the open box's text would draw with other faces than the font the user picked, and
+    /// whether an input method is composing it (spec §2.9); `None` without a box, or for a
+    /// standard font, which says nothing. Reads no file: the writer's runs are kept between passes.
+    pub(crate) fn draft_substitutions(&self, doc: &Document) -> Option<(Vec<pdfcraft_fonts::GlyphSubstitution>, bool)> {
+        let d = self.draft.as_ref()?;
+        let resource = d.style.font_resource.as_deref()?;
+        let composing = d.history.composing();
+        let runs = self.runs.get(doc, d, &self.faces);
+        let key = (d.page, resource.to_string(), doc.edit_generation());
+        let wanted = {
+            let mut memo = self.wanted.0.borrow_mut();
+            match memo.as_ref().filter(|(k, _)| *k == key) {
+                Some((_, name)) => name.clone(),
+                None => {
+                    let name = doc.chosen_font_name(d.page, resource).unwrap_or_else(|| resource.to_string());
+                    *memo = Some((key, name.clone()));
+                    name
+                }
+            }
+        };
+        Some((crate::font_notices::draft_substitutions(&d.text, &runs, &wanted, d.page), composing))
     }
 
     /// Keeps a blocked draft open and focused instead of finishing or replacing it.
@@ -2186,5 +2247,59 @@ mod tests {
         let postscript = base[0].split_once('+').map_or(base[0].as_str(), |(_, name)| name);
         let egui::FontFamily::Name(family) = &shown.family else { panic!("{shown:?}") };
         assert!(family.starts_with(&format!("pc-face-{postscript}-")), "the box showed 中 in {family}, the page draws it in {postscript}");
+    }
+
+    /// The Add text box as the notices read it: while an input method composes Chinese in the
+    /// user's Latin face nothing is said, however long it takes; the commit starts the wait, after
+    /// which the fallback is said once, and typing more in it says nothing again.
+    #[test]
+    fn composed_chinese_in_a_picked_font_is_said_once_after_the_commit() {
+        fn type_in(cv: &mut ContentView, text: &str, kind: EditKind) {
+            let d = cv.draft.as_mut().unwrap();
+            d.text = text.into();
+            let now = d.typed();
+            d.history.record(kind, now);
+        }
+        let (s, id, resource) = session_with_a_latin_face();
+        let style = AddedText { rect: [20.0, 120.0, 280.0, 180.0], size: 18.0, font_resource: Some(resource), ..AddedText::default() };
+        let mut cv = ContentView {
+            faces: crate::text_runs::SessionFaces(Some(s.text_faces())),
+            draft: Some(TextDraft::new(0, None, style.rect, String::new(), style)),
+            ..ContentView::default()
+        };
+        let doc = s.get(id).unwrap();
+        let mut notices = crate::font_notices::FontNotices::default();
+        let mut t = 0.0;
+        for (text, kind) in [("AB", EditKind::Typed), ("ABㄓ", EditKind::Composing), ("AB中", EditKind::Composing), ("AB中文", EditKind::Composing)]
+        {
+            t += 0.1;
+            type_in(&mut cv, text, kind);
+            let (subs, composing) = cv.draft_substitutions(doc).expect("a picked font is watched");
+            notices.typing(id, &subs, composing, t);
+            assert!(notices.due(t + 60.0).is_empty(), "nothing is said while {text:?} is typed or composed");
+        }
+        t += 0.1;
+        type_in(&mut cv, "AB中文", EditKind::Committed);
+        let (subs, composing) = cv.draft_substitutions(doc).unwrap();
+        assert!(!composing);
+        notices.typing(id, &subs, composing, t);
+        assert!(notices.due(t + 0.1).is_empty(), "the commit starts the wait");
+        let said = notices.due(t + 1.0);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].1.chars.contains('中') && said[0].1.chars.contains('文'), "{said:?}");
+        type_in(&mut cv, "AB中文字", EditKind::Typed);
+        let (subs, composing) = cv.draft_substitutions(doc).unwrap();
+        notices.typing(id, &subs, composing, t + 2.0);
+        assert!(notices.due(t + 10.0).is_empty(), "said once in the session");
+    }
+
+    /// The engine's refusal of a character no face on the computer draws is said in the
+    /// interface's words, naming the character and its code point; the wording is the engine's.
+    #[test]
+    fn a_character_no_font_draws_is_refused_in_words() {
+        let refusal = pdfcraft_engine::NO_FONT_FOR.replace("{c}", "\u{10FFFD}").replace("{code}", "U+10FFFD");
+        let said = no_font_message(&pdfcraft_engine::EditError::Invalid(refusal)).expect("the engine's wording is recognised");
+        assert_eq!(said, "No font on this computer can draw “\u{10FFFD}” (U+10FFFD). Choose a font that has it (Load font… or Installed fonts…).");
+        assert_eq!(no_font_message(&pdfcraft_engine::EditError::Invalid("Something else.".into())), None);
     }
 }

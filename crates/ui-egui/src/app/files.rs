@@ -1219,6 +1219,7 @@ impl PdfCraftApp {
             self.placed_signatures.remove(&id);
             self.attachment_zones.remove(&id);
             self.forget_recovery(id);
+            self.font_notices.forget(id);
             self.session.close(id);
         }
         self.active = match self.active {

@@ -138,7 +138,8 @@ impl PdfCraftApp {
         let Some((sizes, _)) = self.page_geometry(id) else { return };
         let fields = body::fields_from_draft(&self.print_draft);
         let no_printers = state.printers.is_empty() && !state.discovering();
-        let sections = body::build(&self.print_draft, &sizes, self.units, self.print_draft.area.is_some(), no_printers);
+        let substituted = self.active_substituted_chars().unwrap_or(0);
+        let sections = body::build(&self.print_draft, &sizes, self.units, self.print_draft.area.is_some(), no_printers, substituted);
         let mut dialog = HostedPrint::new(state, fields, sections).layout(PrintLayout::Document).held_ok();
         dialog.set_driver(DriverControls::Properties);
         // A long fleet: the printer list searches, Save as PDF stays at its end (production 0c39992c9).
@@ -289,7 +290,7 @@ impl PdfCraftApp {
         let settings_valid = settings_result.is_ok();
         let d = &self.print_draft;
         let new_fields = body::fields_from_draft(d);
-        let sections = body::build(d, &sizes, self.units, d.area.is_some(), no_printers);
+        let sections = body::build(d, &sizes, self.units, d.area.is_some(), no_printers, self.active_substituted_chars().unwrap_or(0));
         let (duplex, booklet) = (duplex_to_ui(d.duplex), d.handling == Handling::Booklet);
 
         let Some(dialog) = self.dialogs.get_mut::<HostedPrint>() else { return };
@@ -341,6 +342,10 @@ impl PdfCraftApp {
         let units = self.units;
         if action == "paper.setup" {
             self.page_setup();
+            return;
+        }
+        if action == "fonts.review" {
+            self.open_font_substitutions();
             return;
         }
 

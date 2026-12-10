@@ -5,8 +5,8 @@ use std::borrow::Cow;
 use craft::behavior::{DisplayOrder, IconId, ItemSource, SelectionChange};
 use craft::keymap::CommandRef;
 use craft::ui::bars::{Bar, BarKind};
-use craft::ui::buttons::{CommandSearch, IconButton};
-use craft::ui::contract::{Bind, CollectionEvent, Pad, Props as _, Show as _, ShowCollection as _, ShowContainer as _};
+use craft::ui::buttons::{Button, CommandSearch, IconButton};
+use craft::ui::contract::{Bind, CollectionEvent, Pad, Props as _, Show as _, ShowCollection as _, ShowContainer as _, clicked};
 use craft::ui::layout_components::Row;
 use craft::ui::menu::HelpEntry;
 use craft::ui::patterns::panels::CommandPalette;
@@ -59,10 +59,16 @@ pub(super) fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         // A tab shows its tools panel. With the panel closed, no tab is selected, so the
         // framework can select the same workspace again by pointer, keyboard, or accessibility.
         let shown = MODES.iter().position(|(mode, _)| app.left_open() && *mode == app.mode);
+        // The status badge: how many characters the document draws with substitute faces.
+        let substituted = app.active_substituted_chars().filter(|n| *n > 0);
+        let mut review = false;
         Bar::new(tl!("Modes"), BarKind::Tool)
             .trailing(|ui, _| {
                 if hidden.toolbar {
                     return;
+                }
+                if let Some(n) = substituted {
+                    review = substitutions_badge(ui, n);
                 }
                 if compact_search {
                     IconButton::command(IconId::new("search"), "view.palette").label(tl!("Find tools and commands")).show(ui);
@@ -96,12 +102,25 @@ pub(super) fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     }
                 }
             });
+        if review {
+            app.execute(ui.ctx(), "view.font_substitutions");
+        }
     });
     if app.palette_open {
         let ctx = ui.ctx().clone();
         let entries = palette_entries(app, &ctx);
         CommandPalette::new(tl!("Find tools and commands"), &entries, Bind::bound(&mut app.palette_open)).show(ui);
     }
+}
+
+/// The badge that counts the characters the document draws with substitute faces (spec §2.9): a
+/// button whose visible label, also its accessible name, says the count in words, so it is not
+/// told by colour; the keyboard reaches it, and it opens the list. Whether it was pressed.
+pub(crate) fn substitutions_badge(ui: &mut egui::Ui, n: usize) -> bool {
+    let label = crate::font_notices::badge_label(n);
+    let tip = crate::font_notices::badge_tooltip(n);
+    let shown = Button::new(label).icon(IconId::new("type")).tooltip(tip.clone()).description(tip).id_salt("font-substitutions-badge").show(ui);
+    clicked(&shown)
 }
 
 /// What the palette searches: the menus' commands, each ready tool group, and the catalogue items

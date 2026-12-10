@@ -525,6 +525,7 @@ impl PdfCraftApp {
             printer_marks_draft: Default::default(),
             convert_colours_draft: Default::default(),
             hairlines_draft: Default::default(),
+            font_notices: Default::default(),
             text_style_draft: Default::default(),
             boxes_draft: Default::default(),
             marks_draft: Default::default(),
@@ -710,6 +711,51 @@ impl PdfCraftApp {
     /// Notify with a `{name}`-style template in the UI language (placeholders filled once).
     pub fn notify_fmt(&mut self, template: &str, args: &[(&str, &str)]) {
         self.notify(i18n::fmt(tl!(template), args));
+    }
+
+    /// Say that `s` was drawn in `doc` with another face than the font chosen for it (spec §2.9):
+    /// a toast only when the user `explicit`ly picked that font, once per font, fallback and
+    /// reason in the document's session, never while an input method composes and 600 ms after
+    /// the last committed change ([`crate::font_notices::FontNotices`]). Otherwise the badge
+    /// alone counts it, and announces its new count.
+    pub(crate) fn notify_substitution(&mut self, doc: pdfcraft_engine::DocId, s: &pdfcraft_fonts::GlyphSubstitution, explicit: bool, now: f64) {
+        if explicit {
+            self.font_notices.offer(doc, s, now);
+        }
+    }
+
+    /// Once a pass: what the Add text box being typed would draw with fallbacks, the toasts that
+    /// are due, and the badge's count announced when it changed.
+    pub(crate) fn font_notices_pass(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        let typing = self.active_ids().and_then(|(i, id)| {
+            let doc = self.session.get(id)?;
+            self.views.get(i)?.session.content.draft_substitutions(doc).map(|t| (id, t))
+        });
+        match typing {
+            Some((id, (subs, composing))) => self.font_notices.typing(id, &subs, composing, now),
+            None => self.font_notices.not_typing(now),
+        }
+        for (_, s) in self.font_notices.due(now) {
+            self.notify(crate::content_ui::substitution_message(&s));
+        }
+        if let Some(wait) = self.font_notices.wake_in(now) {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait.max(0.01)));
+        }
+        if let Some(n) = self.active_substituted_chars()
+            && let Some((_, id)) = self.active_ids()
+            && self.font_notices.badge_changed(id, n)
+            && n > 0
+        {
+            use craft::ui::runtime::access::{Politeness, announce};
+            announce(ctx, crate::font_notices::badge_label(n), Politeness::Polite);
+        }
+    }
+
+    /// How many characters the active document draws with substitute faces (the badge's count).
+    pub(crate) fn active_substituted_chars(&self) -> Option<usize> {
+        let (_, id) = self.active_ids()?;
+        Some(self.session.get(id)?.substituted_chars())
     }
 
     /// `true` while any open document still waits for page renders (used by headless capture).
@@ -989,6 +1035,7 @@ impl PdfCraftApp {
         }
         // Dialogs and notices show in full screen too: a refused field value or a failed save must be seen.
         dialogs::show(self, ui);
+        self.font_notices_pass(&ctx);
         crate::notices::show(self, ui);
         // A notice or progress change made after the notices' turn (a finished job's result) is posted next pass: ask for it.
         if !self.posted_notices.is_empty() || !self.progress_requests.is_empty() {

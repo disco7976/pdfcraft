@@ -98,6 +98,7 @@ pub(crate) mod brand;
 pub(crate) mod colour_picker;
 pub mod confined_files;
 pub(crate) mod credits_data;
+pub(crate) mod font_notices;
 pub mod fonts;
 mod frame_guard;
 mod hooks;
@@ -759,6 +760,8 @@ pub struct PdfCraftApp {
     pub printer_marks_draft: printer_marks_ui::PrinterMarksDraft,
     pub convert_colours_draft: convert_colours_ui::ConvertColoursDraft,
     pub hairlines_draft: hairlines_ui::HairlinesDraft,
+    /// When to say a font substitution, and what the badge last announced (spec §2.9).
+    pub(crate) font_notices: font_notices::FontNotices,
     /// New bookmarks from text styles dialog state (#1693).
     pub text_style_draft: bookmark_styles_ui::TextStyleDraft,
     /// Set Page Boxes dialog state.

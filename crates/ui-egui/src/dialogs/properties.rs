@@ -505,6 +505,14 @@ fn security_rows(doc: &Document) -> Vec<PropertyRow> {
     rows
 }
 
+/// A font PdfCraft wrote to draw what another couldn't: "Substitute for “Brand Sans” (Missing
+/// characters)" (spec §2.9). `None` for any other font.
+pub(crate) fn fallback_note(f: &pdfcraft_render::FontInfo) -> Option<String> {
+    let wanted = f.fallback_for.as_deref()?;
+    let why = f.fallback_why.as_deref().and_then(pdfcraft_fonts::SubstReason::from_name)?;
+    Some(crate::i18n::fmt(tl!("Substitute for “{font}” ({why})"), &[("font", wanted), ("why", crate::font_notices::reason_label(why))]))
+}
+
 fn font_rows(doc: &Document) -> Vec<PropertyRow> {
     let fonts = &doc.info.fonts;
     if fonts.is_empty() {
@@ -524,7 +532,41 @@ fn font_rows(doc: &Document) -> Vec<PropertyRow> {
             } else {
                 " · Not embedded (substituted)"
             });
+            if let Some(row) = fallback_note(f) {
+                detail.push_str(" · ");
+                detail.push_str(&row);
+            }
             PropertyRow::value(f.name.clone(), detail)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn font(fallback_for: Option<&str>, why: Option<&str>) -> pdfcraft_render::FontInfo {
+        pdfcraft_render::FontInfo {
+            name: "PCFb+TestHan-Regular".into(),
+            kind: "Type0".into(),
+            embedded: true,
+            subset: true,
+            encoding: Some("Identity-H".into()),
+            substitute: None,
+            substitution: None,
+            fallback_for: fallback_for.map(Into::into),
+            fallback_why: why.map(Into::into),
+        }
+    }
+
+    /// Properties ▸ Fonts names the font a fallback stands in for, and why; other fonts say nothing.
+    #[test]
+    fn a_fallback_font_s_row_says_what_it_stands_in_for() {
+        assert_eq!(
+            fallback_note(&font(Some("Brand Sans"), Some("MissingGlyph"))).as_deref(),
+            Some("Substitute for “Brand Sans” (Missing characters)")
+        );
+        assert_eq!(fallback_note(&font(None, None)), None);
+        assert_eq!(fallback_note(&font(Some("Brand Sans"), Some("no-such-reason"))), None, "an unknown reason is not shown");
+    }
 }
