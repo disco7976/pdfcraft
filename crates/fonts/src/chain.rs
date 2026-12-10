@@ -276,8 +276,9 @@ pub fn segment(text: &str, chain: &Chain) -> Vec<Segment> {
     out
 }
 
-/// The bundled faces only: the craft-fonts CJK faces in this build. For automation held to its
-/// folders, the browser build, `PDFCRAFT_SYSTEM_FONTS=0` and tests: it never reads a file.
+/// The bundled faces only: the craft-fonts CJK faces and the Traditional Chinese face in this
+/// build. For automation held to its folders, the browser build, `PDFCRAFT_SYSTEM_FONTS=0` and
+/// tests: it never reads a file.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BundledOnly;
 
@@ -302,15 +303,19 @@ pub fn inter_face(bold: bool) -> Option<Arc<FaceData>> {
     crate::document_latin_fonts(bold).into_iter().next().map(bundled_face)
 }
 
-/// The bundled faces with Han characters, in the order `want` prefers them: Simplified Chinese
-/// first for it, else Japanese (as Edit text does) then Simplified Chinese.
+/// The bundled faces with Han characters, in the order `want` prefers them: the Traditional
+/// Chinese face first for Traditional Chinese, Simplified Chinese first for it, else Japanese (as
+/// Edit text does) then Simplified Chinese. The Traditional Chinese face, when the build has one,
+/// ends every other order, for the characters only it has (嘅, 喆, 堃).
 fn bundled_cjk(want: &ChainRequest) -> Vec<&'static EmbeddedFace> {
     let serif = matches!(want.class, CjkClass::Serif);
     let japanese = crate::document_japanese_fonts_for_style(serif, want.bold);
     let chinese = crate::ui_chinese_fonts();
+    let hant = crate::document_hant_font();
     let ordered: Vec<&'static EmbeddedFace> = match want.region {
-        HanRegion::Hans => chinese.into_iter().chain(japanese).collect(),
-        _ => japanese.into_iter().chain(chinese).collect(),
+        HanRegion::Hant => hant.into_iter().chain(japanese).chain(chinese).collect(),
+        HanRegion::Hans => chinese.into_iter().chain(japanese).chain(hant).collect(),
+        _ => japanese.into_iter().chain(chinese).chain(hant).collect(),
     };
     let mut out: Vec<&'static EmbeddedFace> = Vec::new();
     for f in ordered {
@@ -330,7 +335,7 @@ impl FaceResolver for BundledOnly {
     /// build is, so the file digest is not compared).
     fn by_key(&self, key: &FaceKey) -> Option<Arc<FaceData>> {
         let latin = crate::document_latin_fonts(false).into_iter().chain(crate::document_latin_fonts(true));
-        crate::CRAFT_FONTS.iter().chain(latin).filter(|f| f.index == key.index).map(bundled_face).find(|f| *f.postscript == *key.postscript)
+        crate::bundled_faces().chain(latin).filter(|f| f.index == key.index).map(bundled_face).find(|f| *f.postscript == *key.postscript)
     }
 }
 

@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
-use pdfcraft_fonts::{BundledOnly, ChainRequest, FaceBytes, FaceData, FaceKey, FaceOrigin, FaceResolver, HanRegion};
+use pdfcraft_fonts::{BundledOnly, ChainRequest, CjkClass, FaceBytes, FaceData, FaceKey, FaceOrigin, FaceResolver, HanRegion};
 
 /// The most chosen faces a session keeps; the least recently loaded goes first. A document that
 /// names a face no longer kept draws new text with the fallbacks, as on a computer without it.
@@ -112,8 +112,27 @@ impl TextFaces {
 }
 
 impl FaceResolver for TextFaces {
+    /// The fallback resolver's faces, then the bundled ones it lacks (spec §2.3: installed faces,
+    /// then the bundled Traditional Chinese face), so added text keeps the bundled faces once the
+    /// installed ones are offered. For Traditional Chinese Kai the bundled face (a Kai face) comes
+    /// right after the installed Kai faces (DFKai-SB), ahead of the sans faces that follow them.
     fn candidates(&self, want: &ChainRequest) -> Vec<Arc<FaceData>> {
-        self.fallback().candidates(want)
+        let mut out = self.fallback().candidates(want);
+        let same = |a: &FaceData, b: &FaceData| a.postscript == b.postscript && a.index == b.index;
+        if want.region == HanRegion::Hant
+            && want.class == CjkClass::Kai
+            && let Some(hant) = pdfcraft_fonts::document_hant_font().map(pdfcraft_fonts::bundled_face)
+            && !out.iter().any(|f| same(f, &hant))
+        {
+            let at = out.iter().take_while(|f| f.class == CjkClass::Kai).count();
+            out.insert(at, hant);
+        }
+        for face in BundledOnly.candidates(want) {
+            if !out.iter().any(|f| same(f, &face)) {
+                out.push(face);
+            }
+        }
+        out
     }
 
     /// A chosen face of exactly that key, else the fallback resolver's face of that name.

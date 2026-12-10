@@ -106,9 +106,11 @@ pub(super) fn chain_for(t: &AddedText, chosen: &Chosen, faces: &dyn FaceResolver
 }
 
 /// Whether a bundled face is embedded whole (as before the chain: an openly licensed font of
-/// at most 16 MiB) rather than subset.
+/// at most 16 MiB) rather than subset. The bundled Traditional Chinese face (15 MB) is always
+/// subset: whole, a few characters would add all of it to the file.
 fn whole(face: &FaceData) -> bool {
-    face.origin == pdfcraft_fonts::FaceOrigin::Bundled && face.index == 0 && pdfcraft_fonts::embedding::validate(face.bytes.as_ref()).is_ok()
+    let hant = pdfcraft_fonts::document_hant_font().is_some_and(|h| std::ptr::eq(h.bytes.as_ptr(), face.bytes.as_ref().as_ptr()));
+    face.origin == pdfcraft_fonts::FaceOrigin::Bundled && face.index == 0 && !hant && pdfcraft_fonts::embedding::validate(face.bytes.as_ref()).is_ok()
 }
 
 /// Wide characters: a line may break before and after each of them.

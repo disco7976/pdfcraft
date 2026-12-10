@@ -20,9 +20,10 @@
 //! 2. `/BaseFont` names one of the standard 14 (or a well-known alias such as Arial). Exact
 //!    published metrics apply, so this is as close to right as a substitution gets.
 //! 3. craft-fonts holds that exact family. Never another family — see [`crate::embedding`].
-//! 4. The descendant font's `/CIDSystemInfo /Ordering` names a script, and craft-fonts has a face
-//!    for it. Today that means Adobe-Japan1.
-//! 5. The ordering names a script we have **no** licensed face for (GB1, CNS1, Korea1). There is
+//! 4. The descendant font's `/CIDSystemInfo /Ordering` names a script, and the build has a face
+//!    for it: Adobe-Japan1 (craft-fonts) and Adobe-CNS1 (the bundled Traditional Chinese face).
+//! 5. The ordering names a script we have **no** licensed face for (GB1, Korea1; CNS1 in a build
+//!    without the Traditional Chinese face). There is
 //!    no honest substitute, so the chain reports none: the caller draws nothing and can say why.
 //! 6. Otherwise, the nearest of the standard 14 by `/FontDescriptor /Flags` — serif, fixed pitch,
 //!    bold and italic. This step always succeeds, so a simple font is never left without a face.
@@ -156,8 +157,9 @@ impl Substitution {
 fn script_for(ordering: &str) -> Option<&'static str> {
     match ordering {
         "Japan1" => Some("Jpan"),
-        // Registered orderings the chain maps to no craft-fonts face.
-        "GB1" | "CNS1" | "Korea1" | "KR" => Some(""),
+        "CNS1" => Some("Hant"),
+        // Registered orderings the chain maps to no bundled face.
+        "GB1" | "Korea1" | "KR" => Some(""),
         _ => None,
     }
 }
@@ -181,7 +183,7 @@ pub fn substitute(req: &Request<'_>) -> Substitution {
     }
     if let Some(script) = req.ordering.and_then(script_for) {
         // A script we hold a face for; otherwise there is no honest substitute to offer.
-        return match crate::CRAFT_FONTS.iter().find(|f| f.has_script(script)) {
+        return match crate::bundled_faces().find(|f| !script.is_empty() && f.has_script(script)) {
             Some(f) => at(Face::Craft(f), Why::ScriptFace),
             None => at(Face::None, Why::NoFaceForScript),
         };
@@ -293,7 +295,8 @@ mod tests {
     fn a_script_with_no_licensed_face_reports_none_rather_than_latin() {
         // The user's Chinese PDF draws nothing. The point of this is that we can now say so,
         // instead of quietly standing Helvetica in and showing the wrong glyphs.
-        for ordering in ["GB1", "CNS1", "Korea1", "KR"] {
+        let cns1 = if crate::document_hant_font().is_some() { None } else { Some("CNS1") };
+        for ordering in ["GB1", "Korea1", "KR"].into_iter().chain(cns1) {
             let s = substitute(&req("SomeCJKFont", false, 0, Some(ordering)));
             assert_eq!(s.face, Face::None, "{ordering}");
             assert_eq!(s.why, Why::NoFaceForScript, "{ordering}");
@@ -328,6 +331,20 @@ mod tests {
             assert_eq!(s.face, Face::None);
         }
         assert!(!s.why.is_faithful(), "a substitution is never faithful");
+    }
+
+    /// Adobe-CNS1 (Traditional Chinese) takes the bundled Traditional Chinese face when the build
+    /// has one, and reports none otherwise.
+    #[test]
+    fn traditional_chinese_takes_the_bundled_hant_face() {
+        let s = substitute(&req("MingLiU", false, 0, Some("CNS1")));
+        match crate::document_hant_font() {
+            Some(hant) => {
+                assert_eq!(s.why, Why::ScriptFace);
+                assert!(matches!(s.face, Face::Craft(f) if std::ptr::eq(f, hant)));
+            }
+            None => assert_eq!((s.face, s.why), (Face::None, Why::NoFaceForScript)),
+        }
     }
 
     #[test]

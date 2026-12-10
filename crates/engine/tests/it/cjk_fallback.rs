@@ -239,3 +239,50 @@ fn a_standard_font_s_fallback_is_reported_but_not_said() {
     let han = report.iter().find(|r| r.used == "TestHan").unwrap_or_else(|| panic!("{report:?}"));
     assert_eq!((han.wanted.as_str(), han.chars.as_str()), ("Helvetica", "中文"));
 }
+
+/// With the bundled faces alone (no installed font: automation, the browser,
+/// `PDFCRAFT_SYSTEM_FONTS=0`), the bundled Traditional Chinese face draws the Traditional and
+/// Hong Kong characters, in Add text and in Edit text, and they are saved, drawn and read back.
+#[test]
+fn the_bundled_traditional_chinese_face_draws_what_no_installed_font_does() {
+    let Some(hant) = pdfcraft_fonts::document_hant_font() else {
+        eprintln!(
+            "skipping the_bundled_traditional_chinese_face_draws_what_no_installed_font_does: no Hant face bundled (set SXPDF_HANT_FONT to run it)"
+        );
+        return;
+    };
+    // Reported by its family name: the Chinese one the face gives (Add text) or the build input's.
+    let local = pdfcraft_fonts::bundled_face(hant).family.clone();
+    let is_hant = |used: &str| used == hant.family || used == &*local;
+    let mut s = Session::new();
+    s.set_text_language("zh-TW");
+    let blank = s.create_blank(300.0, 200.0, 1).unwrap();
+    let id = s.open("blank.pdf", None, blank, None).unwrap();
+    let empty = pixels(s.get(id).unwrap().display.clone());
+    let t = AddedText { rect: [20.0, 120.0, 280.0, 180.0], text: "AB嘅喆堃".into(), size: 18.0, ..Default::default() };
+    s.apply(id, Edit::AddText { page: 0, text: t }).unwrap();
+    let report = s.get(id).unwrap().font_substitutions();
+    let added = report.iter().find(|r| is_hant(&r.used)).unwrap_or_else(|| panic!("{report:?}"));
+    assert!("嘅喆堃".chars().all(|c| added.chars.contains(c)), "{added:?}");
+    let saved = s.save_bytes(id).unwrap();
+    assert!(saved.len() * 20 < hant.bytes.len(), "the face is subset, not embedded whole: {} bytes", saved.len());
+    let (doc, fonts) = page_fonts(saved.clone());
+    let fallback = fonts.iter().find(|(k, _)| k.starts_with("PCFb")).map(|(_, f)| f).expect("a fallback font");
+    assert!(pdfcraft_fonts::pdf::embedded_sfnt(&doc, fallback).is_some(), "the fallback's glyphs are embedded");
+
+    let re = s.open("saved.pdf", None, saved, None).unwrap();
+    assert_ne!(pixels(s.get(re).unwrap().display.clone()), empty, "the reopened text is drawn");
+    s.apply(re, Edit::EditTextLine { page: 0, line: 0, text: "AB嘅喆堃說".into() }).unwrap();
+    let notices = s.get(re).unwrap().edit_notices.clone();
+    let report = s.get(re).unwrap().font_substitutions();
+    let edited = report.iter().find(|r| is_hant(&r.used) && r.chars.contains('說')).unwrap_or_else(|| panic!("{report:?} {notices:?}"));
+    assert_eq!(edited.why, SubstReason::MissingGlyph);
+    let (doc, fonts) = page_fonts(s.save_bytes(re).unwrap());
+    // The Type 3 font Edit text drew them with is the bundled face's, marked as a stand-in.
+    let drawn_from = |f: &Dict| doc.dict(f.get(b"FontDescriptor")?).and_then(|d| d.name(b"FontName").map(|n| n.to_vec()));
+    let postscript = pdfcraft_fonts::bundled_face(hant).postscript.clone();
+    let type3 = fonts.iter().find(|(_, f)| drawn_from(f).is_some_and(|n| n == postscript.as_bytes())).map(|(_, f)| f);
+    assert!(type3.is_some_and(|f| f.get(b"PCFallbackFor").is_some()), "{:?}", fonts.iter().map(|(k, _)| k).collect::<Vec<_>>());
+    let text: String = pdfcraft_edit::text::text_lines(&doc, 0).unwrap().iter().map(|l| l.text.clone()).collect();
+    assert!(text.contains("AB嘅喆堃說"), "the text reads back as typed: {text:?}");
+}

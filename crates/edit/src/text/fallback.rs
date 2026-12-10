@@ -70,8 +70,7 @@ fn bundled_entry(face: &FaceData) -> Option<&'static EmbeddedFace> {
     }
     let bytes = face.bytes.as_ref();
     let latin = pdfcraft_fonts::document_latin_fonts(false).into_iter().chain(pdfcraft_fonts::document_latin_fonts(true));
-    pdfcraft_fonts::CRAFT_FONTS
-        .iter()
+    pdfcraft_fonts::bundled_faces()
         .chain(latin)
         .find(|e| e.index == face.index && std::ptr::eq(e.bytes.as_ptr(), bytes.as_ptr()) && e.bytes.len() == bytes.len())
 }
@@ -82,7 +81,8 @@ pub(crate) fn face_family(face: &FaceData) -> Arc<str> {
 }
 
 /// The generated font's `/Name` and its resource prefix: Hebrew, the bundled Latin face, the
-/// bundled (Japanese) faces, or a face the resolver offered.
+/// other bundled faces (the Japanese ones, and the Traditional Chinese one), or a face the
+/// resolver offered.
 fn fallback_names(face: &FaceData, hebrew: bool) -> (&'static str, &'static str) {
     if hebrew {
         (HEBREW_FONT_NAME, "PCHe")
