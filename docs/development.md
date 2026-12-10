@@ -175,6 +175,7 @@ reports the persistent choice even with no document open.
 | `PDFCRAFT_BUILD_SHA` | Build time: the commit the build was made from. The app crates read it (`option_env!`, so the engine isn't rebuilt per commit); it is shown, cut to 8 characters, in About ▸ Copy version info. The macOS Info.plist records it as `PdfCraftBuildCommit`: `packaging/macos/package.sh` writes it (`unknown` when the variable is empty, for example in a source tarball where `git rev-parse` fails), and nightly bundles get it from `packaging/macos/nightly.sh` through `nightly_plist.py`. Session health and the nightly source checks use it for nightly builds only. Set by the packaging scripts (`packaging/env.sh`, and `packaging/windows/package.ps1` on Windows) |
 | `PDFCRAFT_BUILD_DATE` | Build time: the UTC build date (`YYYY-MM-DD`), read by the app crates (`option_env!`) and shown as `built <date>` in About ▸ Copy version info. It also goes into the Linux and FreeBSD package metadata (`@DATE@` in `packaging/linux/package.sh` and `packaging/freebsd/package.sh`), and nightlies require it to match the version (`packaging/nightly-common.sh`, `packaging/windows/nightly.ps1`). Set by the packaging scripts (`packaging/env.sh`, and `packaging/windows/package.ps1` on Windows). The release Flatpak (`packaging/linux/flatpak-bundle.sh`, `flatpak-oci.sh`) repackages the `package.sh` tarball, so it carries both values. The from-source manifest (`packaging/linux/flatpak/ai.storyteller.pdfcraft.yml`) is an exception: it sets neither variable (its metainfo date comes from its own `date -u`), so a Flatpak built from it shows no commit or date in About |
 | `CRAFT_FONTS_DIR` | Build time: a [craft-fonts](https://github.com/storytold/craft-fonts) checkout to embed (Japanese fonts) |
+| `SXPDF_HANT_FONT` | Build time, native only: the path of LXGW WenKai TC Regular (`LXGWWenKaiTC-Regular.ttf`, OFL-1.1), with its licence as `OFL.txt` in the same folder, embedded as the Traditional Chinese face `pdfcraft_fonts::HANT_FONTS` (see [Fonts and attribution](#fonts-and-attribution)). Unset, a craft-fonts checkout's `fonts/traditional-chinese-manifest.txt` is read when it has one, else the build has no Traditional Chinese face and prints `building without the Traditional Chinese font` only when a source was named but unusable. Once set (or once that manifest exists), `CRAFT_FONTS_REQUIRED=1` makes a missing file or licence, or a face over 16 MiB, an error. Ignored on wasm |
 | `CRAFT_I18N_DIR` | Build time: a [craft-i18n](https://github.com/storytold/craft-i18n) checkout, at the commit in `craft-i18n.rev`, whose catalogs the build embeds. Unset, the build is English only; `CRAFT_I18N_REQUIRED=1` makes that an error (see [localization](localization.md)) |
 | `PDFCRAFT_SYSTEM_FONTS` | `0` disables installed-font fallback for both interface text and non-embedded CJK page text in the desktop viewer, Combine thumbnails and accessibility figure previews (`cargo xtask screenshots` sets it). Document fallback is display-only: exports, printing, OCR and automation retain the bundled-font path. It also keeps added text's fallbacks to the bundled faces; the installed faces otherwise used there are embedded as subsets, so they are saved and printed. |
 | `PDFCRAFT_FONT_POLICY` | `open-only` lets documents take only openly licensed fonts from the user's computer (OFL, Apache, Ubuntu, Bitstream Vera or MIT declared in the name table, no excluded family, nothing Adobe-authored: the policy for the fonts we distribute), as before the per-permission policy; unset or any other value, a font's own OS/2 `fsType` embedding permission decides (see [Fonts and attribution](#fonts-and-attribution)). Read by the Format text font list, Load font…, and automation `text_font_files` and `text_font_import` |
@@ -248,9 +249,26 @@ to 16 and directory entries to 32,768. Cyclic includes are skipped.
     names no character it can't draw.
   - Interface text (menus, the editors' stand-in for a standard font) draws CJK from the craft-fonts
     faces and, on demand, from an installed face (`OnDemandFonts`, which adds it to every family,
-    `semibold` and `medium` included). With `PDFCRAFT_SYSTEM_FONTS=0` and no Traditional Chinese
-    face in craft-fonts, Traditional Chinese interface text has no face until one is bundled; page
-    text typed in a document face is unaffected.
+    `semibold` and `medium` included), then from the bundled Traditional Chinese face when the build
+    has one (`crates/ui-egui/src/fonts.rs`, `HantLayer`): in the stack, leading the Han faces, for a
+    Traditional Chinese interface language or OS locale; otherwise as the last provider egui asks,
+    so it is parsed only when a Han character first needs it. With `PDFCRAFT_SYSTEM_FONTS=0` and no
+    bundled Traditional Chinese face, Traditional Chinese interface text has no face; page text
+    typed in a document face is unaffected.
+- The Traditional Chinese face (LXGW WenKai TC Regular, OFL-1.1, from
+  https://github.com/lxgw/LxgwWenkaiTC release v1.530) is a build input like craft-fonts and is
+  never committed here (AGENTS.md §25): `SXPDF_HANT_FONT` names the file, or a craft-fonts checkout
+  supplies it through `fonts/traditional-chinese-manifest.txt` once craft-fonts has one. It goes in
+  `pdfcraft_fonts::HANT_FONTS`, apart from `CRAFT_FONTS`, and must pass `validate_bundled_input`
+  (tested in `crates/fonts/src/craft.rs`). Documents use it through `document_hant_font()`: the
+  bundled fallback chain (`BundledOnly`) puts it first for Traditional Chinese and last otherwise,
+  added text keeps it after the installed faces (for Kai, right after DFKai-SB), Edit text draws
+  the Traditional characters a page font lacks with it as Type 3 glyphs, and a non-embedded
+  Adobe-CNS1 font is reported as substituted by it. The fork's Windows CI
+  (`.github/workflows/sxpdf-windows.yml`) downloads the release asset and its licence, checks both
+  SHA-256 sums and sets the variable; `packaging/env.sh` and `packaging/windows/nightly.ps1` ship
+  the licence as `OFL-lxgw-wenkai-tc.txt`. Locally:
+  `SXPDF_HANT_FONT=/path/to/LXGWWenKaiTC-Regular.ttf cargo build` (with `OFL.txt` beside it).
 - `cargo xtask assets` fails when an asset file has no `ATTRIBUTION.toml` entry, an entry's hash is
   missing or wrong, a licence is not on the allowlist or its file is missing, or an image, icon or font
   names Adobe as author, except a font under OFL-1.1 alone. The Adobe non-visual data allowed is the

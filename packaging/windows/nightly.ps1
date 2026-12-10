@@ -56,6 +56,10 @@ function Copy-NightlyNotices([string] $RepositoryRoot, [string] $FontRepository,
     $source = Join-Path $RepositoryRoot $name
     if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $Destination }
   }
+  # A build given the Traditional Chinese font (SXPDF_HANT_FONT) carries the OFL.txt beside it.
+  if ($env:SXPDF_HANT_FONT) {
+    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $env:SXPDF_HANT_FONT) 'OFL.txt') -Destination (Join-Path $Destination 'OFL-lxgw-wenkai-tc.txt')
+  }
   if ($FontRepository) {
     $fonts = Join-Path $FontRepository 'fonts'
     if (-not (Test-Path -LiteralPath $fonts -PathType Container)) { throw 'CRAFT_FONTS_DIR has no fonts directory for the bundled notices' }

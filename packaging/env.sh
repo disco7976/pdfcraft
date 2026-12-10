@@ -74,8 +74,13 @@ copy_docs() {
 
 # Builds made with the optional craft-fonts input (CRAFT_FONTS_DIR, set for every release) embed
 # its fonts, so the package carries their licences: fonts/<family>/OFL.txt -> OFL-<family>.txt.
+# A build given the Traditional Chinese font (SXPDF_HANT_FONT) carries the OFL.txt beside it as
+# OFL-lxgw-wenkai-tc.txt.
 copy_font_licences() {
   local dest="$1" f family
+  if [[ -n "${SXPDF_HANT_FONT:-}" ]]; then
+    cp "$(dirname "$SXPDF_HANT_FONT")/OFL.txt" "$dest/OFL-lxgw-wenkai-tc.txt"
+  fi
   [[ -n "${CRAFT_FONTS_DIR:-}" ]] || return 0
   for f in "$CRAFT_FONTS_DIR"/fonts/*/OFL.txt; do
     [[ -f "$f" ]] || continue

@@ -2117,6 +2117,17 @@ kind = "translation"
 usage = "Interface text in PdfCraft's registered languages other than English, including Hebrew (עברית), embedded by crates/ui-egui/build.rs and looked up through craft-libs' craft-i18n crate; the Hebrew catalog is present in the revision pinned by craft-i18n.rev. A build without CRAFT_I18N_DIR is English only. Clean-room translations from PdfCraft's English interface labels"
 
 [[build_input]]
+name = "lxgw-wenkai-tc"
+option = "SXPDF_HANT_FONT"
+title = "Native Traditional Chinese font: LXGW WenKai TC Regular (v1.530)"
+author = "LXGW and the original Klee Project Authors / Fontworks Inc. (name table: Copyright 2022-2026 LXGW; Copyright 2020 The Klee Project Authors)"
+source = "https://github.com/lxgw/LxgwWenkaiTC/releases/tag/v1.530 (release asset LXGWWenKaiTC-Regular.ttf, font SHA-256 6662480a3f95b4a90c80b189c679617a48adce3a505118a6af63ce5a482b83fa, 15,341,148 bytes; licence OFL.txt at commit c52809f35e5f3a03e90d1c7bac9011adac48e7cf, SHA-256 1a13783bf4337242834b60309cdcdbeb566ae3f923576fdbba8b78db9d174def). Not committed here: the fork's CI downloads both by URL and checks the SHA-256 sums (.github/workflows/sxpdf-windows.yml); craft-fonts may supply it later through fonts/traditional-chinese-manifest.txt"
+licence = "OFL-1.1"
+attribution = "https://github.com/lxgw/LxgwWenkaiTC/blob/v1.530/OFL.txt"
+kind = "font"
+usage = "Traditional Chinese (Hant) interface fallback and the last bundled face of the fallback chain for added text, Edit text (Type 3 glyphs) and non-embedded Adobe-CNS1 fonts, on native builds only (crates/fonts/build.rs embeds it as pdfcraft_fonts::HANT_FONTS from SXPDF_HANT_FONT, with the OFL.txt beside it; never on wasm). Name table licence record: SIL Open Font License, Version 1.1; OS/2 fsType 0 (installable); static (no fvar); passes validate_bundled_input. Packages carry the licence as OFL-lxgw-wenkai-tc.txt"
+
+[[build_input]]
 name = "craft-fonts"
 option = "CRAFT_FONTS_DIR"
 title = "Japanese fonts: BIZ UDPGothic (Regular, Bold), Shippori Mincho, BIZ UDMincho; native Simplified Chinese font: LXGW WenKai Lite; Arabic and Hebrew fonts: Noto Sans Arabic and Noto Sans Hebrew"
