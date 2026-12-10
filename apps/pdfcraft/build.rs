@@ -71,11 +71,13 @@ fn main() {
     let mut res = winresource::WindowsResource::new();
     res.set_icon(build_channel::windows_icon_path(nightly))
         .set_manifest(windows_manifest::WINDOWS_MANIFEST)
-        .set("ProductName", if nightly { "PdfCraft Nightly" } else { "PdfCraft" })
-        .set("FileDescription", if nightly { "PdfCraft Nightly PDF workbench" } else { "PdfCraft PDF workbench" })
-        .set("LegalCopyright", "Copyright (c) the PdfCraft contributors. MIT OR Apache-2.0.")
-        .set("OriginalFilename", "pdfcraft.exe")
-        .set("InternalName", "pdfcraft");
+        .set("ProductName", if nightly { "SXPDF Nightly" } else { "SXPDF" })
+        .set("FileDescription", if nightly { "SXPDF Nightly PDF workbench" } else { "SXPDF PDF workbench" })
+        .set("LegalCopyright", "Copyright (c) the PdfCraft contributors and the SXPDF contributors. MIT OR Apache-2.0.")
+        // The Windows packages ship it as sxpdf.exe (packaging/windows/package.ps1); the nightly
+        // archive keeps the build's own name.
+        .set("OriginalFilename", if nightly { "pdfcraft.exe" } else { "sxpdf.exe" })
+        .set("InternalName", if nightly { "pdfcraft" } else { "sxpdf" });
     if nightly {
         // The Launcher verifies the PE ProductVersion against the exact feed identity, not FileVersion.
         res.set("ProductVersion", &built_version);

@@ -18,6 +18,12 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
+// `PRODUCT_NAME` and `UPSTREAM_NAME`: the catalogs are written for the upstream app and name it
+// in their rows; each embedded copy names this product instead (`app_catalog`).
+mod product {
+    include!("../cos/src/product.rs");
+}
+
 fn main() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contributors");
     let json = read(&dir.join("contributors.json"), "the About window shows no contributors", |t| {
@@ -43,6 +49,7 @@ const APP_CATALOG: &str = "pdfcraft.tsv";
 fn craft_i18n() -> String {
     println!("cargo::rerun-if-env-changed=CRAFT_I18N_DIR");
     println!("cargo::rerun-if-env-changed=CRAFT_I18N_REQUIRED");
+    println!("cargo::rerun-if-changed=../cos/src/product.rs");
     let required = std::env::var("CRAFT_I18N_REQUIRED").is_ok_and(|v| v.trim() == "1");
     let entries = match std::env::var_os("CRAFT_I18N_DIR").filter(|d| !d.is_empty()) {
         // Not canonicalized: on Windows that gives `\\?\C:\…`, which `include_str!` can't read.
@@ -61,15 +68,39 @@ fn craft_i18n() -> String {
             Vec::new()
         }
     };
-    let mut o = String::from("/// (locale, shared catalog, PdfCraft's catalog), one entry per locale; `\"\"` for a missing file.\n");
+    let mut o = String::from("/// (locale, shared catalog, the app's catalog), one entry per locale; `\"\"` for a missing file.\n");
     o.push_str("pub static CRAFT_I18N: &craft_i18n::Embedded = &[\n");
     for (code, shared, app) in entries {
+        let app = app_catalog(&code, &app);
         // `{:?}` escapes the path (Windows backslashes) as a Rust string literal.
         let shared = shared.map_or_else(|| "\"\"".to_string(), |p| format!("include_str!({p:?})"));
         let _ = writeln!(o, "    ({code:?}, {shared}, include_str!({app:?})),");
     }
     o.push_str("];\n");
     o
+}
+
+/// The app catalog to embed for `code`: a copy of `path` in `OUT_DIR` with the upstream app's name
+/// replaced by this product's, in the English keys and the translations alike, so that the code's
+/// English strings (which name the product) find their rows. `path` itself when it can't be written.
+fn app_catalog(code: &str, path: &std::path::Path) -> std::path::PathBuf {
+    let Some(out) = std::env::var_os("OUT_DIR").map(std::path::PathBuf::from) else { return path.to_path_buf() };
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) => {
+            println!("cargo::warning=reading {}: {e}; embedded as it is", path.display());
+            return path.to_path_buf();
+        }
+    };
+    let copy = out.join("i18n").join(code).join(APP_CATALOG);
+    let renamed = text.replace(product::UPSTREAM_NAME, product::PRODUCT_NAME);
+    match std::fs::create_dir_all(copy.parent().unwrap_or(&out)).and_then(|()| std::fs::write(&copy, renamed)) {
+        Ok(()) => copy,
+        Err(e) => {
+            println!("cargo::warning=writing {}: {e}; the catalog is embedded with the upstream name", copy.display());
+            path.to_path_buf()
+        }
+    }
 }
 
 /// One embedded locale: its code, its `common.tsv` if it has one, and its PdfCraft catalog.

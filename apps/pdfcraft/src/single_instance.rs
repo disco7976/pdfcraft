@@ -187,7 +187,7 @@ fn socket_path(profile_root: Option<&std::path::Path>) -> Option<std::path::Path
     // own name so it never hands files to an installed copy (which keeps its settings elsewhere).
     // Never the portable folder itself: it may sit where other accounts can write (`C:\Tools`).
     let name = if pdfcraft_ui_egui::settings::portable_dir().is_some() { format!("portable-{name}") } else { name };
-    std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|d| std::path::PathBuf::from(d).join("PdfCraft").join(name))
+    std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|d| std::path::PathBuf::from(d).join("SXPDF").join(name))
 }
 
 /// The socket in `$XDG_RUNTIME_DIR/pdfcraft`, or inside the nightly profile's `single-instance`
@@ -283,7 +283,7 @@ fn claim_at(path: &std::path::Path, files: &[String], may_hand_off: bool, combin
                 return match hand_off(&stream, files, combine) {
                     Ok(()) => Claim::HandedOff,
                     Err(e) => {
-                        log::warn!("couldn't hand the files to the running PdfCraft ({e}); opening a new window");
+                        log::warn!("couldn't hand the files to the running SXPDF ({e}); opening a new window");
                         Claim::Alone
                     }
                 };
@@ -334,7 +334,7 @@ fn hand_off(stream: &UnixStream, files: &[String], combine: bool) -> std::io::Re
     writer.write_all(request(files, combine).as_bytes())?;
     let mut reply = String::new();
     std::io::BufReader::new(stream.take(16)).read_line(&mut reply)?;
-    if reply == "ok\n" { Ok(()) } else { Err(std::io::Error::other("the running PdfCraft didn't confirm")) }
+    if reply == "ok\n" { Ok(()) } else { Err(std::io::Error::other("the running SXPDF didn't confirm")) }
 }
 
 /// Accept launches on a background thread for as long as the process runs.

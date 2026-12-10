@@ -61,7 +61,7 @@ fn plain_mcp_offers_the_window_and_works_without_it() {
     let names = tool_names(&replies[0]);
     assert!(names.iter().any(|n| n == "ui_state") && names.iter().any(|n| n == "agent_folders"), "{names:?}");
     assert_eq!(replies[1]["result"]["isError"], true);
-    assert!(replies[1]["result"]["content"][0]["text"].as_str().unwrap().contains("needs the open PdfCraft window"), "{}", replies[1]);
+    assert!(replies[1]["result"]["content"][0]["text"].as_str().unwrap().contains("needs the open SXPDF window"), "{}", replies[1]);
     assert_eq!(replies[2]["result"]["isError"], false, "{}", replies[2]);
     let _ = std::fs::remove_dir_all(base);
 }

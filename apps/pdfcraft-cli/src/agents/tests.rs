@@ -127,7 +127,7 @@ fn not_allowed_means_no_window_tools_and_an_unconfined_session() {
     let mut s = sessions(&dir, |_| false, &folder);
 
     let refused = tool(&mut s, "ui_state", json!({})).unwrap_err();
-    assert!(refused.contains("needs the open PdfCraft window"), "{refused}");
+    assert!(refused.contains("needs the open SXPDF window"), "{refused}");
     let folders = tool(&mut s, FOLDERS_TOOL, json!({})).unwrap();
     assert_eq!(folders["confined"], false);
     assert!(!folder.exists(), "no agent folder is made for an agent the person didn't let in");

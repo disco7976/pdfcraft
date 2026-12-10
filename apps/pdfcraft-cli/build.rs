@@ -26,11 +26,12 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
     }
     let mut res = winresource::WindowsResource::new();
-    res.set("ProductName", "PdfCraft")
-        .set("FileDescription", "PdfCraft command-line tool")
-        .set("LegalCopyright", "Copyright (c) the PdfCraft contributors. MIT OR Apache-2.0.")
-        .set("OriginalFilename", "pdfcraft-cli.exe")
-        .set("InternalName", "pdfcraft-cli");
+    res.set("ProductName", "SXPDF")
+        .set("FileDescription", "SXPDF command-line tool")
+        .set("LegalCopyright", "Copyright (c) the PdfCraft contributors and the SXPDF contributors. MIT OR Apache-2.0.")
+        // The Windows packages ship it as sxpdf-cli.exe (packaging/windows/package.ps1).
+        .set("OriginalFilename", "sxpdf-cli.exe")
+        .set("InternalName", "sxpdf-cli");
     if let Err(e) = res.compile() {
         if std::env::var_os("PDFCRAFT_REQUIRE_WINRES").is_some() {
             println!("cargo::error=embedding Windows resources failed: {e}");

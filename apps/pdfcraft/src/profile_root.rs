@@ -13,16 +13,16 @@ const STABLE_APP_ID: &str = "ai.storyteller.pdfcraft";
 /// The subfolder autosave and recovery write inside a nightly profile.
 pub const AUTOSAVE: &str = "autosave";
 
-const STABLE_DIR_NAMES: [&str; 3] = ["pdfcraft", "PdfCraft", "PrintCraft"];
+const STABLE_DIR_NAMES: [&str; 4] = ["pdfcraft", "SXPDF", "PdfCraft", "PrintCraft"];
 const FORBIDDEN_ENV_VARS: [&str; 1] = ["PDFCRAFT_CONFIG_DIR"];
-const PORTABLE_MARKERS: [&str; 3] = ["portable.txt", "PdfCraft.portable", "PdfCraftData"];
+const PORTABLE_MARKERS: [&str; 3] = ["portable.txt", "SXPDF.portable", "SXPDFData"];
 const PROFILE_FOLDERS: [&str; 5] = [AUTOSAVE, "logs", "single-instance", "dictionary", "Digital IDs"];
 
 /// Builds PDFCraft's [`AppProfileSpec`] for `craft_nightly` validation.
 pub fn spec() -> AppProfileSpec {
     AppProfileSpec {
         app_id: "pdfcraft",
-        display_name: "PdfCraft",
+        display_name: "SXPDF",
         stable_dir_names: &STABLE_DIR_NAMES,
         stable_package_id: STABLE_APP_ID,
         nightly_package_id: NIGHTLY_FLATPAK_ID,
@@ -41,6 +41,7 @@ fn extra_forbidden_roots() -> Vec<PathBuf> {
     {
         for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
             if let Some(base) = non_empty_abs_env(key) {
+                roots.push(base.join("SXPDF"));
                 roots.push(base.join("ArtCraft").join("PdfCraft"));
             }
         }
@@ -56,12 +57,12 @@ fn extra_forbidden_roots() -> Vec<PathBuf> {
 
     #[cfg(target_os = "macos")]
     {
-        roots.push(PathBuf::from("/Applications/PdfCraft.app"));
+        roots.push(PathBuf::from("/Applications/SXPDF.app"));
         if let Some(home) = non_empty_abs_env("HOME") {
             let library = home.join("Library");
             roots.push(library.join("Preferences/ai.storyteller.pdfcraft.plist"));
             roots.push(library.join("Saved Application State/ai.storyteller.pdfcraft.savedState"));
-            roots.push(home.join("Applications/PdfCraft.app"));
+            roots.push(home.join("Applications/SXPDF.app"));
         }
     }
 
@@ -111,7 +112,7 @@ mod tests {
     fn spec_preserves_pdfcraft_isolation_contract() {
         let spec = spec();
         assert_eq!(spec.app_id, "pdfcraft");
-        assert_eq!(spec.display_name, "PdfCraft");
+        assert_eq!(spec.display_name, "SXPDF");
         assert_eq!(spec.stable_dir_names, &STABLE_DIR_NAMES);
         assert_eq!(spec.stable_package_id, "ai.storyteller.pdfcraft");
         assert_eq!(spec.nightly_package_id, NIGHTLY_FLATPAK_ID);

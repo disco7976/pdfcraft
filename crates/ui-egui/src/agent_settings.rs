@@ -4,7 +4,7 @@
 //! choice and the agent folders. No egui here: the CLI builds it too.
 
 use std::io::Read as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use craft::control::agents::AgentSettings;
 use serde_json::Value;
@@ -12,6 +12,16 @@ use serde_json::Value;
 /// The file in the settings folder: `{"controlPort", "readRoot", "writeRoot", "whenAppClosed",
 /// "allowAgentControl"}`, the framework's `AgentSettings`, and `"connectAgents"` ([`AgentPrefs`]).
 pub const SETTINGS_FILE: &str = "agents.json";
+
+/// The agent folder used while none is set in Preferences › AI Integrations:
+/// `Documents/<app_name>/Agents`, in the Documents folder the framework would choose. The
+/// framework's own default sits under the upstream suite's folder (`Documents/ArtCraft/Agents/…`),
+/// which this app doesn't name.
+pub fn default_agent_folder(app_name: &str) -> Option<PathBuf> {
+    let framework = craft::control::agents::default_folder(app_name)?;
+    let documents = framework.ancestors().nth(craft::control::agents::DEFAULT_FOLDER_PARENTS.len() + 1)?;
+    Some(documents.join(app_name).join("Agents"))
+}
 
 /// The largest settings file read; the settings are a few short strings.
 const MAX_SETTINGS_FILE: u64 = 64 * 1024;

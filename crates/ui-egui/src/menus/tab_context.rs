@@ -172,7 +172,7 @@ mod tests {
 
     /// An English app on a host whose jobs run when the test says.
     fn app_on(jobs: Arc<craft::host::ManualJobs>) -> PdfCraftApp {
-        let info = craft::host::AppInfo { id: "pdfcraft", name: "PdfCraft", version: "0" };
+        let info = craft::host::AppInfo { id: "pdfcraft", name: "SXPDF", version: "0" };
         let host = craft::host::Host::builder(info).jobs(jobs).build();
         let wake = craft::host::Wake::none();
         let (intake, _) = craft::platform::open::FileIntake::new(wake.clone());

@@ -8,7 +8,7 @@
 //! PdfCraft supplies its agent settings (`agents.json`, [`crate::agent_settings`]), answers the
 //! requests with its own control methods ([`crate::control`]) and holds every file they open or
 //! save to the agent folders ([`crate::agent_scope`]): those set in Preferences › AI Integrations,
-//! or `Documents/ArtCraft/Agents/PdfCraft` for an empty one. Without a folder of a kind, that kind
+//! or `Documents/SXPDF/Agents` for an empty one. Without a folder of a kind, that kind
 //! of access is refused.
 
 use std::path::{Path, PathBuf};
@@ -26,8 +26,8 @@ pub use crate::agent_settings::{AgentPrefs, CONNECT_AGENTS, SETTINGS_FILE, read_
 
 /// The id the ArtCraft Launcher's app list names PdfCraft by (its catalog id).
 pub const LAUNCHER_APP_ID: &str = "pdfcraft";
-/// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/PdfCraft`).
-pub const APP_NAME: &str = "PdfCraft";
+/// The app's name in messages and its default agent folder (`Documents/SXPDF/Agents`, [`crate::agent_settings::default_agent_folder`]).
+pub const APP_NAME: &str = pdfcraft_engine::PRODUCT_NAME;
 /// The id of the Preferences page of the agent settings, and the key they sit under in its draft.
 pub const PAGE: &str = "integrations";
 /// The page's title in Preferences, as the other Craft apps name it.
@@ -90,7 +90,7 @@ impl Agents {
             connect_agents,
             save,
             guard_for,
-            default_folder: craft::control::agents::default_folder(APP_NAME),
+            default_folder: crate::agent_settings::default_agent_folder(APP_NAME),
         }
     }
 
@@ -155,7 +155,7 @@ impl PdfCraftApp {
             return Err(format!("agents can't change the agent settings: the person sets them in Preferences › {PAGE_TITLE}"));
         }
         if agents.link.is_none() {
-            return Err("the agent settings can't be changed while PdfCraft runs with --control; change them in a run without it".into());
+            return Err("the agent settings can't be changed while SXPDF runs with --control; change them in a run without it".into());
         }
         if prefs.settings.control_port > u32::from(u16::MAX) {
             return Err(format!("the control port must be 0 to {}, not {}", u16::MAX, prefs.settings.control_port));
@@ -247,9 +247,7 @@ pub(crate) fn bound_request(app: &PdfCraftApp, params: &Value) -> Result<(String
     };
     let held = app.agent_folders.as_ref().is_some_and(|now| same(&read, &now.read) && same(&write, &now.write));
     if !held {
-        return Err(
-            "the agent folders in PdfCraft's Preferences › AI Integrations changed; nothing was done: check agent_folders and try again".into()
-        );
+        return Err("the agent folders in SXPDF's Preferences › AI Integrations changed; nothing was done: check agent_folders and try again".into());
     }
     Ok((method.to_owned(), params.get("params").cloned().unwrap_or_else(|| json!({}))))
 }

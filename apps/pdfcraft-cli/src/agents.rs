@@ -45,10 +45,12 @@ pub use agent_settings::{read_prefs, read_settings};
 
 /// The id the ArtCraft Launcher's app list names PdfCraft by (its catalog id).
 pub const LAUNCHER_APP_ID: &str = "pdfcraft";
-/// The app's name in messages and its default agent folder (`Documents/ArtCraft/Agents/PdfCraft`).
-pub const APP_NAME: &str = "PdfCraft";
-/// The desktop app's file name beside the CLI (without `.exe`).
+/// The app's name in messages and its default agent folder (`Documents/SXPDF/Agents`, `agent_settings::default_agent_folder`).
+pub const APP_NAME: &str = pdfcraft_engine::PRODUCT_NAME;
+/// The desktop app's file name beside the CLI (without `.exe`) in a build tree.
 pub const APP_EXE: &str = "pdfcraft";
+/// The desktop app's file name in the Windows packages (`sxpdf.exe`, beside `sxpdf-cli.exe`).
+pub const APP_EXE_PACKAGED: &str = "sxpdf";
 
 /// How long connecting to the window may take: it is on this computer.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -68,8 +70,8 @@ pub fn allowed_now(connect_agents: bool) -> bool {
 /// `PDFCRAFT_CONFIG_DIR`, no home folder).
 pub fn settings_dir() -> Option<PathBuf> {
     use craft::settings::paths::{self, Portable, Probe};
-    let portable = Portable { markers: &["portable.txt", "PdfCraft.portable"], dir: "PdfCraftData" };
-    paths::resolve_named("pdfcraft", "PdfCraft", &portable, &craft::settings::Location::Auto, &Probe::default()).dir
+    let portable = Portable { markers: &["portable.txt", "SXPDF.portable"], dir: "SXPDFData" };
+    paths::resolve_named("pdfcraft", "SXPDF", &portable, &craft::settings::Location::Auto, &Probe::default()).dir
 }
 
 // ---- The open window ---------------------------------------------------------------------------
@@ -107,10 +109,10 @@ impl Window {
             return Err(format!("{} answered the challenge without a proof; the agent token was not used", self.addr));
         };
         if !security::proof_matches(&self.token, ProofRole::Server, &client_nonce, &server_nonce, &server_proof) {
-            return Err(format!("{} could not prove it holds PdfCraft's agent token; nothing was sent to it", self.addr));
+            return Err(format!("{} could not prove it holds SXPDF's agent token; nothing was sent to it", self.addr));
         }
         let proof = security::handshake_proof(&self.token, ProofRole::Client, &client_nonce, &server_nonce).map_err(|e| e.to_string())?;
-        round_trip(&mut conn, 0, security::AUTH_METHOD, json!({"proof": proof}))?.map_err(|e| format!("PdfCraft refused the agent token: {e}"))?;
+        round_trip(&mut conn, 0, security::AUTH_METHOD, json!({"proof": proof}))?.map_err(|e| format!("SXPDF refused the agent token: {e}"))?;
         self.conn = Some(conn);
         Ok(())
     }
@@ -119,7 +121,7 @@ impl Window {
     /// have run); the next call reconnects.
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
         if self.conn.is_none() {
-            self.connect().map_err(|e| format!("the PdfCraft window is not reachable: {e}; `{method}`: nothing was sent"))?;
+            self.connect().map_err(|e| format!("the SXPDF window is not reachable: {e}; `{method}`: nothing was sent"))?;
         }
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
@@ -128,7 +130,7 @@ impl Window {
             Ok(answer) => answer,
             Err(e) => {
                 self.conn = None;
-                Err(format!("lost the connection to the PdfCraft window ({e}); `{method}` may or may not have run: check the window before retrying"))
+                Err(format!("lost the connection to the SXPDF window ({e}); `{method}` may or may not have run: check the window before retrying"))
             }
         }
     }
@@ -200,24 +202,24 @@ fn tool_entries() -> Vec<Value> {
         json!({"name": FOLDERS_TOOL, "title": "Agent folders", "description": FOLDERS_TOOL_DESCRIPTION,
             "inputSchema": object(json!({}), vec![]), "annotations": read_only("Agent folders")}),
         json!({"name": "ui_state", "title": "Window state",
-            "description": "The open PdfCraft window: its documents (name, path, page count, dirty), the active document, page and zoom, mode, panels, open dialog and notices. Needs the open window, with AI agents let in (Preferences › AI Integrations › Let AI agents use this window; with the suite's AI-MCP flag, ArtCraft Launcher › Settings › AI agents).",
+            "description": "The open SXPDF window: its documents (name, path, page count, dirty), the active document, page and zoom, mode, panels, open dialog and notices. Needs the open window, with AI agents let in (Preferences › AI Integrations › Let AI agents use this window; with the suite's AI-MCP flag, the launcher's Settings › AI agents).",
             "inputSchema": object(json!({}), vec![]), "annotations": read_only("Window state")}),
         json!({"name": "ui_inspect", "title": "Window controls",
-            "description": "The controls of the open PdfCraft window in tree order: id, role, label, value, rect (points), enabled, toggled, focused. Filter by query (words in the label), role or focused; limit caps the list. Needs the open window.",
+            "description": "The controls of the open SXPDF window in tree order: id, role, label, value, rect (points), enabled, toggled, focused. Filter by query (words in the label), role or focused; limit caps the list. Needs the open window.",
             "inputSchema": object(json!({"query": {"type": "string"}, "role": {"type": "string"}, "focused": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1}}), vec![]),
             "annotations": read_only("Window controls")}),
         json!({"name": "ui_screenshot", "title": "Window screenshot",
-            "description": "A PNG of the open PdfCraft window, or of region {x, y, width, height} in points. Needs the open window.",
+            "description": "A PNG of the open SXPDF window, or of region {x, y, width, height} in points. Needs the open window.",
             "inputSchema": object(json!({"region": {"type": "object", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "width": {"type": "number"}, "height": {"type": "number"}}}}), vec![]),
             "annotations": read_only("Window screenshot")}),
         json!({"name": "ui_open", "title": "Open in the window",
-            "description": "Opens a file in the open PdfCraft window, as the person would. The file must be in the agent read folder (agent_folders). Needs the open window.",
+            "description": "Opens a file in the open SXPDF window, as the person would. The file must be in the agent read folder (agent_folders). Needs the open window.",
             "inputSchema": object(json!({"path": {"type": "string"}}), vec!["path"]), "annotations": acting("Open in the window")}),
         json!({"name": "ui_command", "title": "Run a window command",
-            "description": "Runs a PdfCraft menu command by id in the open window, as the menu would (control_call with method ui.commands lists the ids and whether each can run now). Needs the open window.",
+            "description": "Runs a SXPDF menu command by id in the open window, as the menu would (control_call with method ui.commands lists the ids and whether each can run now). Needs the open window.",
             "inputSchema": object(json!({"id": {"type": "string"}}), vec!["id"]), "annotations": acting("Run a window command")}),
         json!({"name": "control_call", "title": "Window control method",
-            "description": "Calls any method of the open PdfCraft window's control channel with raw params: ui.click, ui.key, ui.type, ui.set, ui.dialog.*, ui.pick, ui.commands, ui.quit and the others the automation README lists. Files stay inside the agent folders. Needs the open window.",
+            "description": "Calls any method of the open SXPDF window's control channel with raw params: ui.click, ui.key, ui.type, ui.set, ui.dialog.*, ui.pick, ui.commands, ui.quit and the others the automation README lists. Files stay inside the agent folders. Needs the open window.",
             "inputSchema": object(json!({"method": {"type": "string"}, "params": {"type": "object"}}), vec!["method"]), "annotations": acting("Window control method")}),
     ]
 }
@@ -288,10 +290,7 @@ type SharedHeadless = Arc<Headless>;
 fn roots_for(folders: &AgentFolders, confine: bool) -> Result<Option<Arc<AutomationRoots>>, String> {
     let roots = AutomationRoots::new(folders.read.as_deref(), folders.write.as_deref())?;
     if roots.is_none() && confine {
-        return Err(
-            "there is no agent folder (Documents/ArtCraft/Agents/PdfCraft could not be made, and none is set in Preferences › AI Integrations)"
-                .into(),
-        );
+        return Err("there is no agent folder (Documents/SXPDF/Agents could not be made, and none is set in Preferences › AI Integrations)".into());
     }
     Ok(roots)
 }
@@ -328,7 +327,7 @@ impl LiveConfig {
             launch: None,
             launch_timeout: shared::LAUNCH_TIMEOUT,
             allowed: allowed_now,
-            default_folder: shared::default_folder(APP_NAME),
+            default_folder: agent_settings::default_agent_folder(APP_NAME),
         }
     }
 }
@@ -428,7 +427,7 @@ impl LiveSessions {
             return Ok(());
         }
         Err(
-            "this command was started with folders of its own (--automation-read-root/--automation-write-root), and the PdfCraft window holds agents to the agent folders of its Preferences › AI Integrations instead, so the window tools are off: start the command without those flags, or set the same folders there. The document tools work."
+            "this command was started with folders of its own (--automation-read-root/--automation-write-root), and the SXPDF window holds agents to the agent folders of its Preferences › AI Integrations instead, so the window tools are off: start the command without those flags, or set the same folders there. The document tools work."
                 .into(),
         )
     }
@@ -443,7 +442,7 @@ impl Sessions for LiveSessions {
                 if self.session.is_some() && self.applied.as_ref().is_some_and(|(kept, confined)| *confined && *kept == folders) {
                     return self.session.as_mut().ok_or_else(|| "no session".to_string());
                 }
-                let roots = roots_for(&folders, true).map_err(|e| format!("PdfCraft's agent folders can't be used: {e}"))?;
+                let roots = roots_for(&folders, true).map_err(|e| format!("SXPDF's agent folders can't be used: {e}"))?;
                 (folders, roots)
             }
         };
@@ -499,7 +498,7 @@ impl Sessions for LiveSessions {
             match self.live.resolve()? {
                 Route::Window(window) => window_content(window.lock().unwrap_or_else(PoisonError::into_inner).call(&method, params)?),
                 Route::Headless(_) => Err(format!(
-                    "{name} needs the open PdfCraft window, and this session works without one: open PdfCraft with AI agents let in (Preferences › AI Integrations › Let AI agents use this window; with the suite's AI-MCP flag, ArtCraft Launcher › Settings › AI agents). The document tools work here."
+                    "{name} needs the open SXPDF window, and this session works without one: open SXPDF with AI agents let in (Preferences › AI Integrations › Let AI agents use this window; with the suite's AI-MCP flag, the launcher's Settings › AI agents). The document tools work here."
                 )),
             }
         }))
@@ -507,7 +506,7 @@ impl Sessions for LiveSessions {
 
     fn instructions(&self) -> Option<&str> {
         Some(
-            "While PdfCraft's window is open and AI agents may use it (Preferences › AI Integrations › Let AI agents use this window; with the suite's AI-MCP flag, ArtCraft Launcher › Settings › AI agents), ui_state, ui_inspect, \
+            "While SXPDF's window is open and AI agents may use it (Preferences › AI Integrations › Let AI agents use this window; with the suite's AI-MCP flag, the launcher's Settings › AI agents), ui_state, ui_inspect, \
              ui_screenshot, ui_open, ui_command and control_call drive that window. The document tools work on documents this session \
              opens itself, not on the window's tabs: open and save files in the folders agent_folders names, and show a saved result in \
              the window with ui_open.",

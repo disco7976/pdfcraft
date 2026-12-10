@@ -1,4 +1,4 @@
-//! pdfcraft-cli — headless PdfCraft.
+//! pdfcraft-cli — headless SXPDF (`sxpdf-cli.exe` in the Windows packages).
 //!
 //! Usage: `pdfcraft-cli --help`, which prints `USAGE` below.
 //!
@@ -40,9 +40,9 @@ macro_rules! mcp_usage {
 pdfcraft-cli mcp    [--root DIR] [--compact] [--automation-read-root DIR] [--automation-write-root DIR]
                     [--headless] [--when-closed launch|headless|error]
                                                            MCP server on stdin/stdout (opt-in)
-                                                           while agents may use PdfCraft (Preferences › AI Integrations ›
+                                                           while agents may use SXPDF (Preferences › AI Integrations ›
                                                            Let AI agents use this window; with the suite's AI-MCP flag,
-                                                           ArtCraft Launcher › Settings › AI agents), the ui_* tools drive
+                                                           the launcher's Settings › AI agents), the ui_* tools drive
                                                            the open window, found without a port or token; --headless never
                                                            looks for it; --when-closed overrides what a closed app does
                                                            (Preferences › AI Integrations)
@@ -102,9 +102,26 @@ pdfcraft-cli run    --script steps.json [--root DIR] [--report]
     mcp_usage!(),
     "\
 pdfcraft-cli ui     --control PORT (--control-token-file FILE | --control-token TOKEN) <method> [key=value …] [--out shot.png]
-                                                           drive a running app started with --control PORT
-help and feedback: https://discord.gg/artcraft"
+                                                           drive a running app started with --control PORT"
 );
+
+/// [`USAGE`] under the name this program was started by (`sxpdf-cli` in the Windows packages,
+/// `pdfcraft-cli` elsewhere), then where its source and the project it is based on live.
+fn usage() -> String {
+    let name = std::env::args_os()
+        .next()
+        .and_then(|arg0| Path::new(&arg0).file_stem().and_then(|stem| stem.to_str()).map(str::to_owned))
+        .filter(|stem| !stem.is_empty() && stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .unwrap_or_else(|| "pdfcraft-cli".to_owned());
+    format!(
+        "{}\n{} source code: {}\nBased on the open-source project {} ({})",
+        USAGE.replace("pdfcraft-cli", &name),
+        pdfcraft_engine::PRODUCT_NAME,
+        pdfcraft_engine::links::GITHUB,
+        pdfcraft_engine::UPSTREAM_NAME,
+        pdfcraft_engine::links::UPSTREAM
+    )
+}
 
 fn main() -> ExitCode {
     // Before anything uses aws-lc: an `OPENSSL_ia32cap` naming a CPU feature this processor lacks
@@ -138,8 +155,8 @@ fn main() -> ExitCode {
         _ => args.first().map(String::as_str),
     };
     let result = match command {
-        Some("--help" | "-h" | "help") => stdout_line(format_args!("{USAGE}")),
-        None => Err(format!("usage:\n{USAGE}").into()),
+        Some("--help" | "-h" | "help") => stdout_line(format_args!("{}", usage())),
+        None => Err(format!("usage:\n{}", usage()).into()),
         Some("info") => info(&args[1..]),
         Some("render") => render(&args[1..]),
         Some("text") => text(&args[1..]),
@@ -205,9 +222,8 @@ fn stdout_line(line: std::fmt::Arguments<'_>) -> Result<(), CliError> {
 }
 
 fn version() -> Result<(), CliError> {
-    stdout_line(format_args!("pdfcraft-cli {}", pdfcraft_engine::build_info::version()))?;
-    stdout_line(format_args!("Discord: {}  (help and feedback)", pdfcraft_engine::links::DISCORD))?;
-    stdout_line(format_args!("Web:     {}", pdfcraft_engine::links::APP_PAGE))?;
-    stdout_line(format_args!("Source:  {}", pdfcraft_engine::links::GITHUB))?;
+    stdout_line(format_args!("{} command-line tool {}", pdfcraft_engine::PRODUCT_NAME, pdfcraft_engine::build_info::version()))?;
+    stdout_line(format_args!("Source:   {}", pdfcraft_engine::links::GITHUB))?;
+    stdout_line(format_args!("Based on the open-source project {} ({})", pdfcraft_engine::UPSTREAM_NAME, pdfcraft_engine::links::UPSTREAM))?;
     Ok(())
 }

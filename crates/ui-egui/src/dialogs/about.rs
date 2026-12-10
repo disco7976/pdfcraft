@@ -5,39 +5,47 @@ use craft::ui::patterns::form_dialogs::{AboutImage, AboutInfo, AboutLink, AboutT
 
 use crate::PdfCraftApp;
 
-/// The ArtCraft mark, unmodified (AGENTS.md §1.2); the framework draws it through its SVG picture.
-const MARK: &[u8] = include_bytes!("../../../../docs/brand/artcraft-mark.svg");
-/// The ArtCraft wordmark for a light theme.
-const LOGO: &[u8] = include_bytes!("../../../../docs/brand/artcraft-logo.svg");
-/// The ArtCraft wordmark for a dark theme, which the light one would not read on.
-const LOGO_WHITE: &[u8] = include_bytes!("../../../../docs/brand/artcraft-logo-white.svg");
+/// The app icon, drawn by the framework through its SVG picture (assets/app-icon/README.md).
+const MARK: &[u8] = include_bytes!("../../../../assets/app-icon/sxpdf.svg");
 
 /// The address of the About window's Copy button. The framework's link row reports an activated link's
 /// address and the app acts on it; this one is no web address, so it is never opened.
 const COPY_LINK: &str = "pdfcraft:copy-version-info";
 
-/// What the About tab shows: PdfCraft's name, blurb and version, the ArtCraft brand, and the community links
+/// The copyright notice of the upstream project, as its LICENSE-MIT and NOTICE state it.
+const UPSTREAM_COPYRIGHT: &str = "Copyright (c) 2026 ArtCraft Team and the PdfCraft contributors.";
+
+/// What the About tab says under the name: what the app is, the project it is based on, and the licence
+/// notices (the full texts, and every bundled asset's attribution, travel with the app as LICENSE-MIT,
+/// LICENSE-APACHE, NOTICE and ATTRIBUTION.md; the Contributors tab lists the people).
+fn blurb() -> String {
+    use pdfcraft_engine::{PRODUCT_NAME, UPSTREAM_NAME, UPSTREAM_URL};
+    [
+        tl!("An open-source PDF application written in Rust.").to_owned(),
+        crate::i18n::fmt(tl!("Based on the open-source project {name} ({url})."), &[("name", UPSTREAM_NAME), ("url", UPSTREAM_URL)]),
+        UPSTREAM_COPYRIGHT.to_owned(),
+        crate::i18n::fmt(tl!("Changes copyright (c) the {product} contributors."), &[("product", PRODUCT_NAME)]),
+        tl!("Licensed under the MIT License or the Apache License, Version 2.0, at your option (LICENSE-MIT, LICENSE-APACHE); third-party notices are in NOTICE and ATTRIBUTION.md.").to_owned(),
+    ]
+    .join(" ")
+}
+
+/// What the About tab shows: the app's name, mark, blurb and version, then the source and upstream links
 /// with the Copy version info action after them. `version` is the one the running app gives for itself, so
 /// the tab shows the version that Copy version info copies.
 fn info(version: Option<&str>) -> AboutInfo {
-    let info = AboutInfo::new(
-        "PdfCraft",
-        tl!("A clean-room, open-source PDF application written in Rust. MIT OR Apache-2.0."),
-        pdfcraft_engine::build_info::version_reported(version),
-    )
-    .mark(AboutImage::svg("ArtCraft", MARK))
-    .part_of(AboutImage::svg("ArtCraft", LOGO).dark(LOGO_WHITE))
-    .built_with("Rendering: hayro (bootstrap) · UI: egui · Icons: Lucide (ISC) · Fonts: Inter, JetBrains Mono, Dancing Script (OFL)");
+    let info = AboutInfo::new(pdfcraft_engine::PRODUCT_NAME, blurb(), pdfcraft_engine::build_info::version_reported(version))
+        .mark(AboutImage::svg(pdfcraft_engine::PRODUCT_NAME, MARK))
+        .built_with("Rendering: hayro (bootstrap) · UI: egui · Icons: Lucide (ISC) · Fonts: Inter, JetBrains Mono, Dancing Script (OFL)");
+    let upstream =
+        AboutLink::new(crate::i18n::fmt(tl!("Based on {name}"), &[("name", pdfcraft_engine::UPSTREAM_NAME)]), pdfcraft_engine::links::UPSTREAM)
+            .icon(IconId::new("code-xml"));
     let copy = AboutLink::new(tl!("Copy version info").to_string(), COPY_LINK).icon(IconId::new("copy"));
     info.links(
         pdfcraft_engine::links::LINKS
             .iter()
-            .enumerate()
-            .map(|(i, l)| {
-                let label = if i == 0 { tl!("Join our Discord") } else { tl!(l.label) };
-                AboutLink::new(label.to_string(), l.url).icon(IconId::new(l.icon))
-            })
-            .chain(std::iter::once(copy)),
+            .map(|l| AboutLink::new(tl!(l.label).to_string(), l.url).icon(IconId::new(l.icon)))
+            .chain([upstream, copy]),
     )
 }
 
@@ -85,13 +93,27 @@ mod tests {
     use super::PdfCraftApp;
 
     #[test]
-    fn about_community_links_keep_their_icons_and_destinations() {
+    fn about_links_keep_their_icons_and_destinations() {
         let info = super::info(None);
-        assert_eq!(info.links.len(), pdfcraft_engine::links::LINKS.len() + 1);
+        assert_eq!(info.links.len(), pdfcraft_engine::links::LINKS.len() + 2);
         for (shown, expected) in info.links.iter().zip(pdfcraft_engine::links::LINKS) {
             assert_eq!(shown.url, expected.url);
             assert_eq!(shown.icon, Some(craft::behavior::IconId::new(expected.icon)));
         }
+        assert!(info.links.iter().any(|l| l.url == pdfcraft_engine::UPSTREAM_URL), "the upstream project is linked");
+    }
+
+    /// The fork's licence obligations: the About tab names the upstream project with its address and
+    /// keeps its copyright and licence notice, while the app's own name is the product's.
+    #[test]
+    fn about_credits_the_upstream_project_and_its_licence() {
+        let info = super::info(None);
+        let blurb = info.blurb.as_str();
+        let credit = format!("Based on the open-source project {} ({})", pdfcraft_engine::UPSTREAM_NAME, pdfcraft_engine::UPSTREAM_URL);
+        assert!(blurb.contains(&credit), "{blurb}");
+        assert!(blurb.contains(super::UPSTREAM_COPYRIGHT), "{blurb}");
+        assert!(blurb.contains("MIT License") && blurb.contains("Apache License, Version 2.0"), "{blurb}");
+        assert_eq!(info.app_name.as_str(), pdfcraft_engine::PRODUCT_NAME);
     }
 
     #[test]
@@ -119,7 +141,7 @@ mod tests {
             app.drain_text_copies(&egui::Context::default());
             let writes = recorded.lock().unwrap();
             assert_eq!(writes.len(), 1);
-            assert!(std::str::from_utf8(&writes[0]).unwrap().starts_with("PdfCraft "));
+            assert!(std::str::from_utf8(&writes[0]).unwrap().starts_with(&format!("{} ", pdfcraft_engine::PRODUCT_NAME)));
         }
     }
 }

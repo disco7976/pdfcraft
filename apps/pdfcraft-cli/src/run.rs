@@ -223,12 +223,15 @@ fn mcp_live(
     root: Option<std::path::PathBuf>,
     compact: bool,
 ) -> Result<(), CliError> {
-    use super::agents::{APP_EXE, LiveConfig, LiveSessions};
+    use super::agents::{APP_EXE, APP_EXE_PACKAGED, LiveConfig, LiveSessions};
     let mut cfg = LiveConfig::new(dir);
     cfg.when_closed = when_closed;
     cfg.read_root = given.read;
     cfg.write_root = given.write;
-    cfg.launch = std::env::current_exe().ok().and_then(|exe| craft::control::agents::launcher(&exe, APP_EXE));
+    // The Windows packages name the app `sxpdf.exe`; a build tree has `pdfcraft`.
+    cfg.launch = std::env::current_exe()
+        .ok()
+        .and_then(|exe| craft::control::agents::launcher(&exe, APP_EXE_PACKAGED).or_else(|| craft::control::agents::launcher(&exe, APP_EXE)));
     let make = Box::new(move |roots| {
         let a = pdfcraft_automation::Automation::new();
         let a = match &root {
@@ -240,7 +243,7 @@ fn mcp_live(
     let mut server = pdfcraft_automation::mcp::McpServer::routed(LiveSessions::new(cfg, make)).with_compact(compact);
     let _ = writeln!(
         std::io::stderr().lock(),
-        "pdfcraft-cli: MCP server on stdio (protocol {}{}); the open PdfCraft window while agents may use it (Preferences › AI Integrations › Let AI agents use this window; with the suite's AI-MCP flag, ArtCraft Launcher › Settings › AI agents), otherwise a session without a window; close stdin to stop",
+        "pdfcraft-cli: MCP server on stdio (protocol {}{}); the open SXPDF window while agents may use it (Preferences › AI Integrations › Let AI agents use this window; with the suite's AI-MCP flag, the launcher's Settings › AI agents), otherwise a session without a window; close stdin to stop",
         pdfcraft_automation::mcp::PROTOCOL_VERSIONS[0],
         if compact { ", compact tool list" } else { "" }
     );
