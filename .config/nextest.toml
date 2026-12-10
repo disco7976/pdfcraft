@@ -8,3 +8,13 @@ nextest-version = "0.9.150"
 [[profile.default.overrides]]
 filter = 'package(pdfcraft-ui-egui) & binary(perf)'
 threads-required = "num-test-threads"
+
+# The fork's Windows workflow (.github/workflows/sxpdf-windows.yml): run every test, whatever
+# fails, and write a JUnit report (target/nextest/ci/junit.xml) for the uploaded artifact.
+# The default profile's overrides (the perf binary above) still apply.
+[profile.ci]
+fail-fast = false
+failure-output = "immediate-final"
+
+[profile.ci.junit]
+path = "junit.xml"

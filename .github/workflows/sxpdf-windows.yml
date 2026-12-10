@@ -1,0 +1,144 @@
+name: sxpdf Windows
+
+# The fork's own CI (disco7976/pdfcraft): the whole workspace's tests, egui_kittest UI tests
+# included, on a GitHub-hosted Windows runner for every push to an `sxpdf/**` branch, plus lints on
+# Linux. Upstream's workflows only run on main, release, pull requests, schedules and releases, so
+# none of them run for these pushes. The setup mirrors craft-common-actions' gate-setup: the
+# craft-fonts commit ci.yml pins (with CRAFT_FONTS_REQUIRED), craft-i18n at craft-i18n.rev, stable
+# Rust (the repository has no rust-toolchain.toml) and cargo-nextest 0.9.150.
+on:
+  push:
+    branches: ["sxpdf/**"]
+  workflow_dispatch:
+
+# The token is only used to check out the code: no job writes to the repository.
+permissions:
+  contents: read
+
+# A newer push to a branch cancels that branch's older run.
+concurrency:
+  group: sxpdf-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  # Same craft-fonts commit as ci.yml's gate.
+  CRAFT_FONTS_REF: b076417b5880bd4154bd22f00695b1d28c6bea83
+
+jobs:
+  test-windows:
+    name: test (windows-latest)
+    runs-on: windows-latest
+    # A cold Windows build took 89 minutes upstream (ci.yml, run 46809231999).
+    timeout-minutes: 150
+    env:
+      # As ci.yml's gate-windows: the resources must build, and no debug info (a cold build with it
+      # spent the whole time budget compiling, #9033).
+      PDFCRAFT_REQUIRE_WINRES: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      # egui_kittest's default wgpu setup reads WGPU_BACKEND (egui-wgpu `Backends::from_env`) and
+      # prefers CPU adapters; on the GPU-less runner that is D3D12 on Microsoft WARP.
+      WGPU_BACKEND: dx12
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out craft-fonts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: ${{ env.CRAFT_FONTS_REF }}
+          path: craft-fonts
+          persist-credentials: false
+      - name: Build with craft-fonts
+        shell: bash
+        run: |
+          echo "CRAFT_FONTS_DIR=$GITHUB_WORKSPACE/craft-fonts" >> "$GITHUB_ENV"
+          echo "CRAFT_FONTS_REQUIRED=1" >> "$GITHUB_ENV"
+      # Checks out craft-i18n at craft-i18n.rev and sets CRAFT_I18N_DIR and CRAFT_I18N_REQUIRED=1.
+      - name: Check out craft-i18n
+        uses: storytold/craft-common-actions/actions/checkout-craft-i18n@main
+      - uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
+        with:
+          toolchain: stable
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.150
+      - uses: step-security/rust-cache@8871c8ba063416da7c32246932ea6ae08700453e # v2.9.2
+        with:
+          key: sxpdf-windows
+      - name: Adapter check
+        shell: pwsh
+        run: Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion | Format-Table -AutoSize
+      - name: Tests (nextest)
+        run: cargo nextest run --workspace --profile ci --locked
+      - name: Doctests
+        if: ${{ !cancelled() }}
+        run: cargo test --workspace --doc --locked
+      - name: Upload JUnit report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-windows
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: warn
+      # egui_kittest writes `<name>.new.png` and `<name>.diff.png` beside a snapshot that differs.
+      - name: Upload snapshot diffs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshot-diffs-windows
+          path: |
+            **/tests/snapshots/**/*.new.png
+            **/tests/snapshots/**/*.diff.png
+          if-no-files-found: ignore
+
+  lint:
+    name: fmt and clippy (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out craft-fonts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: ${{ env.CRAFT_FONTS_REF }}
+          path: craft-fonts
+          persist-credentials: false
+      - name: Build with craft-fonts
+        run: |
+          echo "CRAFT_FONTS_DIR=$GITHUB_WORKSPACE/craft-fonts" >> "$GITHUB_ENV"
+          echo "CRAFT_FONTS_REQUIRED=1" >> "$GITHUB_ENV"
+      - name: Check out craft-i18n
+        uses: storytold/craft-common-actions/actions/checkout-craft-i18n@main
+      # The egui/winit/rfd build dependencies, as in ci.yml's gate.
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libx11-dev \
+            libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
+      - uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
+      - uses: step-security/rust-cache@8871c8ba063416da7c32246932ea6ae08700453e # v2.9.2
+        with:
+          key: sxpdf-lint
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
