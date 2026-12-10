@@ -10,16 +10,13 @@ pub fn digest(bytes: &[u8]) -> [u8; 16] {
     const P1: u64 = 0x9E37_79B9_7F4A_7C15;
     const P2: u64 = 0xC2B2_AE3D_27D4_EB4F;
     let (mut a, mut b) = (0x243F_6A88_85A3_08D3u64, 0x1319_8A2E_0370_7344u64);
-    let mut words = bytes.chunks_exact(8);
-    for w in words.by_ref() {
-        let mut word = [0u8; 8];
-        word.copy_from_slice(w);
-        let w = u64::from_le_bytes(word);
+    let (words, rest) = bytes.as_chunks::<8>();
+    for word in words {
+        let w = u64::from_le_bytes(*word);
         a = (a ^ w).wrapping_mul(P1).rotate_left(31);
         b = (b ^ w.rotate_left(29)).wrapping_mul(P2).rotate_left(27);
     }
     let mut tail = [0u8; 8];
-    let rest = words.remainder();
     tail.get_mut(..rest.len()).into_iter().for_each(|t| t.copy_from_slice(rest));
     let w = u64::from_le_bytes(tail);
     let len = bytes.len() as u64;
@@ -50,7 +47,7 @@ pub fn from_hex(s: &str) -> Option<[u8; 16]> {
         return None;
     }
     let mut out = [0u8; 16];
-    for (o, pair) in out.iter_mut().zip(bytes.chunks_exact(2)) {
+    for (o, pair) in out.iter_mut().zip(bytes.as_chunks::<2>().0) {
         *o = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
     }
     Some(out)
