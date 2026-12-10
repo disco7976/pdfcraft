@@ -226,3 +226,16 @@ fn coverage_says_which_face_draws_each_run() {
     let standard = s.text_font_coverage("AB中", None, false).unwrap();
     assert!(standard.iter().any(|r| matches!(r.slot, pdfcraft_fonts::FaceSlot::Fallback(_))), "the standard font draws no Han: {standard:?}");
 }
+
+/// Chinese in the standard font is drawn by a fallback without a word (the user didn't pick the
+/// font for its glyphs), but the report the badge counts still lists it.
+#[test]
+fn a_standard_font_s_fallback_is_reported_but_not_said() {
+    let (mut s, id) = session();
+    let t = AddedText { rect: [20.0, 120.0, 280.0, 180.0], text: "AB中文".into(), size: 18.0, ..Default::default() };
+    s.apply(id, Edit::AddText { page: 0, text: t }).unwrap();
+    assert!(substitutions(&s.get(id).unwrap().edit_notices).is_empty(), "nothing is said");
+    let report = s.get(id).unwrap().font_substitutions();
+    let han = report.iter().find(|r| r.used == "TestHan").unwrap_or_else(|| panic!("{report:?}"));
+    assert_eq!((han.wanted.as_str(), han.chars.as_str()), ("Helvetica", "中文"));
+}

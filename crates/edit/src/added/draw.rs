@@ -239,7 +239,7 @@ fn draw_selected_shaped(doc: &mut Document, t: &AddedText, taken: &Dict, font: &
         out.extend_from_slice(b"ET\nEMC\n");
     }
     out.extend_from_slice(b"Q\n");
-    Ok(DrawnItem { stream: out, resources: res, custom_rect: Some(rect), substitutions: Vec::new() })
+    Ok(DrawnItem { stream: out, resources: res, custom_rect: Some(rect), substitutions: Vec::new(), recorded: Vec::new() })
 }
 
 /// Content and resources produced by drawing an added item.
@@ -250,8 +250,12 @@ pub(super) struct DrawnItem {
     pub resources: Dict,
     /// Adjusted bounding box if drawn with custom font metrics.
     pub custom_rect: Option<[f64; 4]>,
-    /// What was drawn with another face than the item's chosen font.
+    /// What was drawn with another face than the item's chosen font, to be said: not for a
+    /// standard font, which the user didn't pick for its glyphs.
     pub substitutions: Vec<pdfcraft_fonts::GlyphSubstitution>,
+    /// Everything drawn with another face than the item's font, the standard font's too: kept
+    /// with the item (`/PCSubstituted`) for the document's substitution report.
+    pub recorded: Vec<pdfcraft_fonts::GlyphSubstitution>,
 }
 
 /// Whether `t` has a character the standard font (WinAnsi) can't draw, which the bundled Inter
@@ -322,7 +326,7 @@ pub(super) fn draw(
                     if pdfcraft_fonts::source_shaping::required(&t.text) {
                         return Err(EditError::Invalid("Arabic, Hebrew and Thai text can't be drawn with this font yet; choose another font".into()));
                     }
-                    let wanted = if key.family.is_empty() { key.postscript.clone() } else { key.family.clone() };
+                    let wanted = super::chained::wanted_name(doc, &font_dict);
                     let with = ChainedDraw { chosen: Chosen::Face(faces.by_key(&key)), wanted, faces, page };
                     return draw_chained(doc, t, taken, with, out);
                 }
@@ -333,8 +337,7 @@ pub(super) fn draw(
                 // What the font can't show comes from the fallback chain.
                 if metrics.encode(&t.text.replace(['\n', '\r'], "")).is_none() {
                     let face = super::chained::program_face(doc, &font_dict);
-                    let base = pdfcraft_fonts::pdf::base_font_name(doc, &font_dict);
-                    let wanted = base.rsplit('+').next().unwrap_or_default().to_owned();
+                    let wanted = super::chained::wanted_name(doc, &font_dict);
                     let chosen = Chosen::Resource { resource: resource.clone(), metrics: Box::new(metrics), face };
                     return draw_chained(doc, t, taken, ChainedDraw { chosen, wanted, faces, page }, out);
                 }
@@ -386,7 +389,7 @@ pub(super) fn draw(
                 }
                 out.extend_from_slice(b"ET\n");
                 out.extend_from_slice(b"Q\n");
-                return Ok(DrawnItem { stream: out, resources: res, custom_rect: Some(r), substitutions: Vec::new() });
+                return Ok(DrawnItem { stream: out, resources: res, custom_rect: Some(r), substitutions: Vec::new(), recorded: Vec::new() });
             }
             let name = font_name(doc, t, taken);
             let font = standard_font(t);
@@ -404,7 +407,7 @@ pub(super) fn draw(
                 draw_shaped(doc, t, taken, &mut fonts, &mut out)?;
                 res.set(b"Font".to_vec(), Object::Dict(fonts));
                 out.extend_from_slice(b"Q\n");
-                return Ok(DrawnItem { stream: out, resources: res, custom_rect: None, substitutions: Vec::new() });
+                return Ok(DrawnItem { stream: out, resources: res, custom_rect: None, substitutions: Vec::new(), recorded: Vec::new() });
             }
             // Characters the standard font lacks: Inter draws Latin, Greek and Cyrillic, the
             // resolver's faces the rest.
@@ -462,7 +465,7 @@ pub(super) fn draw(
         }
     }
     out.extend_from_slice(b"Q\n");
-    Ok(DrawnItem { stream: out, resources: res, custom_rect: None, substitutions: Vec::new() })
+    Ok(DrawnItem { stream: out, resources: res, custom_rect: None, substitutions: Vec::new(), recorded: Vec::new() })
 }
 
 /// Extracts the parameters of an added item into a `/PCAdded` dictionary.

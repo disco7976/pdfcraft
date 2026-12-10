@@ -240,6 +240,16 @@ fn primary_of(t: &AddedText, chosen: &Chosen) -> (Option<Arc<FaceData>>, Option<
     (face, metrics, cjk)
 }
 
+/// The name a chosen page font `dict` is reported by in substitutions: the family of the face a
+/// placeholder names (else its PostScript name), or the font's `/BaseFont` without a subset tag.
+pub(super) fn wanted_name(doc: &Document, dict: &Dict) -> String {
+    if let Some(key) = pdfcraft_fonts::subset::read_face_key(doc, dict) {
+        return if key.family.is_empty() { key.postscript } else { key.family };
+    }
+    let base = pdfcraft_fonts::pdf::base_font_name(doc, dict);
+    base.rsplit('+').next().unwrap_or_default().to_owned()
+}
+
 /// The face of the page font `dict`'s own program, if it embeds one this can read.
 pub(super) fn program_face(doc: &Document, dict: &Dict) -> Option<Arc<FaceData>> {
     pdfcraft_fonts::pdf::embedded_sfnt(doc, dict)
@@ -513,14 +523,14 @@ pub(super) fn draw_chained(doc: &mut Document, t: &AddedText, taken: &Dict, with
         }
         _ => {}
     }
-    let substitutions = if matches!(chosen, Chosen::Standard { .. }) { Vec::new() } else { substitutions(&laid, &chain, &wanted, why, page) };
+    let recorded = substitutions(&laid, &chain, &wanted, why, page);
+    let substitutions = if matches!(chosen, Chosen::Standard { .. }) { Vec::new() } else { recorded.clone() };
     let mut res = Dict::new();
     res.set(b"Font".to_vec(), Object::Dict(fonts));
-    Ok(DrawnItem { stream: out, resources: res, custom_rect: Some(r), substitutions })
+    Ok(DrawnItem { stream: out, resources: res, custom_rect: Some(r), substitutions, recorded })
 }
 
-/// What `laid` draws with another face than the chosen one, a face at a time. A standard font
-/// is not reported: the user didn't pick it for its glyphs.
+/// What `laid` draws with another face than the chosen one, a face at a time.
 fn substitutions(laid: &[Vec<(String, FaceSlot)>], chain: &Chain, wanted: &str, why: SubstReason, page: usize) -> Vec<GlyphSubstitution> {
     let mut out: Vec<GlyphSubstitution> = Vec::new();
     for (text, slot) in laid.iter().flatten().filter(|(_, s)| *s != FaceSlot::Primary) {

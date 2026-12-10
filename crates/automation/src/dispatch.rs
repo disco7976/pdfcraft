@@ -545,6 +545,14 @@ impl Automation {
                 self.record_listing(id, page, &current);
                 json!({ "page": page + 1, "count": blocks.len(), "paragraphs": blocks })
             }
+            "text_font_coverage" => {
+                let text = a.str("text")?;
+                if text.len() > 65_536 {
+                    return Err(ToolError::InvalidArgs("text must be at most 64 KiB".into()));
+                }
+                let runs = self.session.text_font_coverage(text, a.opt_str("font")?, a.opt_bool("bold")?.unwrap_or(false)).map_err(failed)?;
+                crate::json::coverage(text, &runs)
+            }
             "text_font_files" => {
                 // `None`: no folders given and no confinement, so every installed font.
                 let roots = if let Some(paths) = a.get("directories") {

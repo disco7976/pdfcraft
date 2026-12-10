@@ -832,6 +832,8 @@ fn attachments_of_both_kinds_are_listed_and_extracted() {
             encoding: None,
             substitute: Some("Helvetica".into()),
             substitution: Some(pdfcraft_fonts::fallback::Why::NamedStandard14.note().into()),
+            fallback_for: None,
+            fallback_why: None,
         }]
     );
 }

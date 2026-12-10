@@ -239,6 +239,16 @@ pub fn added_text_runs_with(
     super::chained::chosen_of(doc, &taken, t, faces, program).map(|chosen| super::chained::runs_of(t, &chosen, faces)).unwrap_or_default()
 }
 
+/// The name substitutions report the page font `resource` on `page` by, as the font text added
+/// in it wanted ([`GlyphSubstitution::wanted`]); `None` when the page has no such font.
+pub fn chosen_font_name(doc: &Document, page: usize, resource: &str) -> Option<String> {
+    let p = page_list(doc).into_iter().nth(page)?;
+    let pres = doc.resolve(p.dict.get(b"Resources")?).as_dict().cloned()?;
+    let taken = doc.resolve(pres.get(b"Font")?).as_dict().cloned()?;
+    let dict = doc.resolve(taken.get(resource.as_bytes())?).as_dict().cloned()?;
+    Some(super::chained::wanted_name(doc, &dict))
+}
+
 /// The runs `text` is drawn in when added in `face` (a face the session loaded), or in the
 /// standard font of `t`'s family when `None`: which characters the chosen font draws, which a
 /// fallback face draws and why, and which no face draws ([`FaceSlot::None`](pdfcraft_fonts::FaceSlot::None)).
@@ -296,6 +306,9 @@ fn write(
         added.set(b"UserUnit".to_vec(), Object::Real(user_unit));
     }
     sd.set(b"PCAdded".to_vec(), Object::Dict(added));
+    if !drawn.recorded.is_empty() {
+        sd.set(b"PCSubstituted".to_vec(), crate::substitutions::recorded(&drawn.recorded));
+    }
     let stream = Stream::flate(sd, &drawn.stream);
     let substitutions = drawn.substitutions;
     match obj {

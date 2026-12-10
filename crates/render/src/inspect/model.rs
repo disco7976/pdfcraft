@@ -898,6 +898,12 @@ pub struct FontInfo {
     /// Why a face was substituted, as a sentence for whoever has to act on it. `None` only when
     /// the document's own glyphs are being shown.
     pub substitution: Option<String>,
+    /// The font this one was written to stand in for (`/PCFallbackFor`): PdfCraft drew with it
+    /// what that font couldn't. `None` for every other font.
+    pub fallback_for: Option<String>,
+    /// Why it stands in ([`pdfcraft_fonts::SubstReason::name`], from `/PCFallbackWhy`): set
+    /// with `fallback_for`.
+    pub fallback_why: Option<String>,
 }
 
 /// The review states and reply links of synthetic annotation lists.

@@ -706,6 +706,19 @@ impl Automation {
         if !warnings.is_empty() {
             out["warnings"] = json!(warnings);
         }
+        // What the edit drew with another face than the font chosen for it, as data: the same
+        // entries the warnings word.
+        let substitutions: Vec<Value> = doc
+            .edit_notices
+            .iter()
+            .filter_map(|n| match n {
+                pdfcraft_engine::EditNotice::Substituted(s) => Some(crate::json::substitution(s)),
+                _ => None,
+            })
+            .collect();
+        if !substitutions.is_empty() {
+            out["substitutions"] = json!(substitutions);
+        }
         Ok(out)
     }
 

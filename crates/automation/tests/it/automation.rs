@@ -16646,3 +16646,50 @@ fn image_pages_go_on_a_chosen_paper_size_through_every_create_tool() {
     assert!(close(image_page, A4) || close(image_page, (A4.1, A4.0)), "the image page did go on the sheet: {image_page:?}");
     assert!(pages.len() > 2, "all three sources contributed pages: {}", pages.len());
 }
+
+/// What added text is drawn with, before and after: text_font_coverage says which characters a
+/// loaded face draws and which a fallback draws and why; page_add_text returns the same as
+/// substitutions; doc_info rebuilds them from the saved file, with each fallback font saying what
+/// it stands in for.
+#[test]
+fn coverage_and_substitutions_say_what_a_fallback_draws_and_survive_saving() {
+    let dir = workdir("font-coverage");
+    std::fs::write(dir.join("restricted.otf"), commercial_inter(0x0002)).unwrap();
+    std::fs::write(dir.join("commercial.ttf"), commercial_inter(0x0008)).unwrap();
+    let mut a = auto(&dir);
+    let id = ok(&mut a, "doc_open", json!({"path":"a.pdf"}))["doc"].as_u64().unwrap();
+    let restricted = ok(&mut a, "text_font_import", json!({"doc":id,"page":1,"path":"restricted.otf"}));
+    let font = restricted["font"].as_str().unwrap().to_string();
+
+    let coverage = ok(&mut a, "text_font_coverage", json!({"text":"Hi \u{10FFFD}","font":font}));
+    let runs = coverage["runs"].as_array().unwrap();
+    let hi = runs.iter().find(|r| r["text"].as_str().unwrap().contains("Hi")).unwrap();
+    assert_eq!((hi["slot"].as_str(), hi["why"].as_str()), (Some("fallback"), Some("EmbeddingRestricted")), "{coverage}");
+    assert_eq!(coverage["undrawable"], "\u{10FFFD}", "{coverage}");
+    assert_eq!(coverage["substitutions"][0]["chars"], "Hi", "{coverage}");
+    let standard = ok(&mut a, "text_font_coverage", json!({"text":"Hi"}));
+    assert!(standard["runs"].as_array().unwrap().iter().all(|r| r["slot"] == "chosen"), "Helvetica draws it: {standard}");
+    assert!(a.call("text_font_coverage", &json!({"text":"Hi","font":"NoSuchFont"})).is_err(), "an unknown font is refused");
+
+    let added = ok(&mut a, "page_add_text", json!({"doc":id,"page":1,"text":"World","at":[20,160],"font_resource":restricted["resource"]}));
+    let said = &added["substitutions"][0];
+    assert_eq!(
+        (said["page"].as_u64(), said["why"].as_str(), said["chars"].as_str()),
+        (Some(1), Some("EmbeddingRestricted"), Some("World")),
+        "{added}"
+    );
+    let commercial = ok(&mut a, "text_font_import", json!({"doc":id,"page":1,"path":"commercial.ttf"}));
+    let drawn = ok(&mut a, "page_add_text", json!({"doc":id,"page":1,"text":"Hello","at":[20,100],"font_resource":commercial["resource"]}));
+    assert!(drawn.get("substitutions").is_none(), "nothing stood in: {drawn}");
+
+    ok(&mut a, "doc_save", json!({"doc":id,"path":"with-fallbacks.pdf"}));
+    let re = ok(&mut a, "doc_open", json!({"path":"with-fallbacks.pdf"}))["doc"].as_u64().unwrap();
+    let info = ok(&mut a, "doc_info", json!({"doc":re}));
+    let report = info["substitutions"].as_array().unwrap();
+    assert_eq!(report.len(), 1, "{info}");
+    assert_eq!((&report[0]["wanted"], &report[0]["used"], &report[0]["why"]), (&said["wanted"], &said["used"], &said["why"]), "{info}");
+    // The bundled fallback here is embedded whole and shared, so no font of its own says it; one
+    // that does names a reason with it.
+    assert!(info["fonts"].as_array().unwrap().iter().all(|f| f["fallback_for"].is_null() == f["fallback_why"].is_null()), "{info}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

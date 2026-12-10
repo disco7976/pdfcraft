@@ -230,8 +230,13 @@ each with its collection `index`, `family_local` name and `embedding` permission
 false`); any other face it may read (`index` picks a collection face) goes on the page for added
 text (`subset: true`): `page_add_text.font_resource` draws with a subset of it written per item,
 and characters it lacks, or all of them when its licence forbids embedding
-(`drawn_with_fallbacks`), with the bundled fallback faces, each said in `warnings`. Installed
-fonts are never fallbacks in automation. `text_fonts` lists source/full resources.
+(`drawn_with_fallbacks`), with the bundled fallback faces, each said in `warnings` and, as data,
+in `substitutions` (`page`, `wanted`, `used`, `chars`, `count`, `why`; every edit result carries
+them). `doc_info` rebuilds the document's `substitutions` from the saved file, and each font
+PdfCraft wrote as a fallback says `fallback_for` and `fallback_why`. `text_font_coverage {text,
+font?, bold?}` says, without changing anything, which runs of the text the font (a standard
+family or a face `text_font_import` loaded) draws, which a fallback face draws and why, and
+which no face draws (`undrawable`). Installed fonts are never fallbacks in automation. `text_fonts` lists source/full resources.
 Use `text_edit.font_resource` to choose a resource, or keep source faces and let matching full
 faces complete absent subset glyphs. `text_edit.ranges` accepts disjoint UTF-8 byte ranges;
 `text_edit_layout` measures the same resource/range draft without committing. All changes are

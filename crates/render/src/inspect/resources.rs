@@ -332,6 +332,11 @@ impl<'a> Inspector<'a> {
                     flags,
                     ordering: ordering.as_deref(),
                 });
+                // A fallback PdfCraft wrote names the font it stands in for and why; a reason
+                // this build doesn't know leaves both out.
+                let fallback_why = self.name(f, b"PCFallbackWhy").filter(|w| pdfcraft_fonts::SubstReason::from_name(w).is_some());
+                let fallback_for = fallback_why.as_ref().and_then(|_| self.text(f, b"PCFallbackFor")).filter(|w| !w.is_empty());
+                let fallback_why = fallback_why.filter(|_| fallback_for.is_some());
                 let info = FontInfo {
                     name,
                     kind,
@@ -340,8 +345,10 @@ impl<'a> Inspector<'a> {
                     encoding,
                     substitute: chosen.face_name(),
                     substitution: (!chosen.why.is_faithful()).then(|| chosen.why.note().to_owned()),
+                    fallback_for,
+                    fallback_why,
                 };
-                if seen.insert((info.name.clone(), info.kind.clone(), info.embedded)) {
+                if seen.insert((info.name.clone(), info.kind.clone(), info.embedded, info.fallback_for.clone(), info.fallback_why.clone())) {
                     out.push(info);
                 }
             }
@@ -633,6 +640,29 @@ trailer << /Size 13 /Root 1 0 R >>
 
         // Nothing claims to be embedded, so every font here carries a reason.
         assert!(info.fonts.iter().all(|f| !f.embedded && f.substitution.is_some()), "{:?}", info.fonts);
+    }
+
+    /// Two fallback fonts PdfCraft wrote for "Wanted Sans" with the same face and name, and one
+    /// whose reason this build doesn't know.
+    const FALLBACKS: &[u8] = b"%PDF-1.7
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R /F4 7 0 R >> >> >> endobj
+4 0 obj << /Type /Font /Subtype /Type3 /Name /PCHan /PCFallbackFor (Wanted Sans) /PCFallbackWhy /MissingGlyph >> endobj
+5 0 obj << /Type /Font /Subtype /Type3 /Name /PCHan /PCFallbackFor (Other Serif) /PCFallbackWhy /EmbeddingRestricted >> endobj
+6 0 obj << /Type /Font /Subtype /Type3 /Name /PCHan /PCFallbackFor (Wanted Sans) /PCFallbackWhy /SomethingNew >> endobj
+7 0 obj << /Type /Font /Subtype /TrueType /BaseFont /Helvetica >> endobj
+trailer << /Size 8 /Root 1 0 R >>
+%%EOF";
+
+    #[test]
+    fn a_fallback_font_says_what_it_stands_in_for_and_why() {
+        let info = inspect(Arc::new(FALLBACKS.to_vec()), None).expect("opens");
+        let mut stands_in: Vec<_> = info.fonts.iter().filter_map(|f| Some((f.fallback_for.as_deref()?, f.fallback_why.as_deref()?))).collect();
+        stands_in.sort_unstable();
+        // One row per font it stands in for, though the fonts share a name.
+        assert_eq!(stands_in, [("Other Serif", "EmbeddingRestricted"), ("Wanted Sans", "MissingGlyph")], "{:?}", info.fonts);
+        assert!(font(&info.fonts, "Helvetica").fallback_for.is_none(), "an ordinary font stands in for nothing");
     }
 
     /// An embedded font is reported as faithful: nothing stands in, and there is nothing to explain.

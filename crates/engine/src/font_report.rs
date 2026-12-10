@@ -58,6 +58,12 @@ impl Document {
         self.font_substitutions().iter().map(|s| s.chars.chars().count()).sum()
     }
 
+    /// The name the substitutions of text added in the page font `resource` on `page` give the
+    /// font wanted ([`pdfcraft_edit::added::chosen_font_name`]).
+    pub fn chosen_font_name(&self, page: usize, resource: &str) -> Option<String> {
+        self.editor.as_ref().and_then(|e| guard(|| pdfcraft_edit::added::chosen_font_name(&e.cos, page, resource)).ok().flatten())
+    }
+
     /// The runs added text `t` on `page` is drawn in, each with the face of the fallback chain
     /// that draws it and where it sits, from the chain and segmenter Add text writes with
     /// ([`pdfcraft_edit::added_text_runs`]): what the editor shows while it is typed. `faces` is

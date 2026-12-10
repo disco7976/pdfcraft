@@ -360,7 +360,13 @@ pub(crate) fn info(d: &Document) -> Value {
         "fonts": i.fonts.iter().map(|f| json!({
             "name": f.name, "kind": f.kind, "embedded": f.embedded, "subset": f.subset, "encoding": f.encoding,
             "substitute": f.substitute, "substitution": f.substitution,
+            // A font PdfCraft wrote to draw what `fallback_for` couldn't, and why
+            // (`/PCFallbackFor`, `/PCFallbackWhy`); both null for any other font.
+            "fallback_for": f.fallback_for, "fallback_why": f.fallback_why,
         })).collect::<Vec<_>>(),
+        // What the pages draw with another face than the font chosen for it, read back from
+        // those fallback fonts: one entry per page, font wanted, face used and reason.
+        "substitutions": d.font_substitutions().iter().map(substitution).collect::<Vec<_>>(),
         "warnings": i.warnings,
         "repairs": d.repair_log(),
         // Objects that could not be read (each reads as null): nothing was repaired, what they held is
@@ -437,4 +443,68 @@ fn link_target(i: &pdfcraft_render::DocInfo, target: &pdfcraft_render::LinkTarge
         }),
         pdfcraft_render::LinkTarget::Other(o) => json!({ "other": o }),
     }
+}
+
+/// One substitution: the 1-based page, the font wanted, the face used, its characters (each
+/// once), how many, and why.
+pub(crate) fn substitution(s: &pdfcraft_fonts::GlyphSubstitution) -> Value {
+    json!({
+        "page": s.page + 1, "wanted": s.wanted, "used": s.used, "chars": s.chars,
+        "count": s.chars.chars().count(), "why": s.why.name(),
+    })
+}
+
+/// `text_font_coverage`'s answer for `runs` of `text`.
+pub(crate) fn coverage(text: &str, runs: &[pdfcraft_engine::AddedRun]) -> Value {
+    use pdfcraft_fonts::FaceSlot;
+    let mut substitutions: Vec<(String, String, pdfcraft_fonts::SubstReason)> = Vec::new();
+    let mut undrawable = String::new();
+    let listed: Vec<Value> = runs
+        .iter()
+        .filter_map(|r| {
+            let part = text.get(r.range.clone())?;
+            let slot = match r.slot {
+                FaceSlot::Primary => "chosen",
+                FaceSlot::Fallback(_) => "fallback",
+                FaceSlot::None => "none",
+            };
+            let face = r.face.as_ref().map(|f| f.family.to_string());
+            let visible = part.chars().filter(|c| !c.is_whitespace() && !pdfcraft_fonts::chain::is_default_ignorable(*c));
+            match (r.slot, &face, r.why) {
+                (FaceSlot::None, _, _) => visible.for_each(|c| {
+                    if !undrawable.contains(c) {
+                        undrawable.push(c);
+                    }
+                }),
+                (FaceSlot::Fallback(_), Some(used), Some(why)) => {
+                    let at = match substitutions.iter().position(|(u, _, w)| u == used && *w == why) {
+                        Some(at) => at,
+                        None => {
+                            substitutions.push((used.clone(), String::new(), why));
+                            substitutions.len() - 1
+                        }
+                    };
+                    if let Some((_, chars, _)) = substitutions.get_mut(at) {
+                        visible.for_each(|c| {
+                            if !chars.contains(c) {
+                                chars.push(c);
+                            }
+                        });
+                    }
+                }
+                _ => {}
+            }
+            Some(json!({
+                "start": r.range.start, "end": r.range.end, "text": part, "slot": slot, "face": face,
+                "why": r.why.filter(|_| r.slot != FaceSlot::Primary).map(pdfcraft_fonts::SubstReason::name),
+            }))
+        })
+        .collect();
+    json!({
+        "runs": listed,
+        "substitutions": substitutions.iter().filter(|(_, c, _)| !c.is_empty()).map(|(used, chars, why)| json!({
+            "used": used, "chars": chars, "count": chars.chars().count(), "why": why.name(),
+        })).collect::<Vec<_>>(),
+        "undrawable": undrawable,
+    })
 }
