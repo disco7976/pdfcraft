@@ -1924,6 +1924,18 @@ evidence = ["crates/edit/src/tests.rs::japanese_fallback_reports_the_face_after_
 notes = "edited paragraphs are rewrapped to the box width with the font's own advance widths and the original line spacing, starting at the original text matrix; text state and fill colour restored after; a single line grows to the right margin; U+3000 ideographic spaces are preserved (including paragraph edges and repeated spaces); Japanese Type 3 fallback reports its face through FontDescriptor/FontName after editing and save/reopen; source family/weight matching remains limited (#184)"
 
 [[feature]]
+id = "edit.font-substitution-notices"
+title = "Say which characters are drawn with a substitute font"
+area = "C"
+tier = "P2"
+milestone = "M7"
+status = "shipped"
+commands = ["view.font_substitutions"]
+tools = ["doc_info", "text_font_coverage"]
+evidence = ["crates/ui-egui/src/font_notices.rs::a_substitution_is_said_once_after_the_typing_settles", "crates/ui-egui/src/font_notices.rs::nothing_is_said_while_composing", "crates/ui-egui/src/dialogs/font_substitutions_ui.rs::the_badge_counts_a_reopened_file_s_substitutions_and_opens_the_list", "crates/ui-egui/src/dialogs/font_substitutions_ui.rs::only_a_font_the_user_picked_is_toasted", "crates/ui-egui/src/dialogs/properties.rs::a_fallback_font_s_row_says_what_it_stands_in_for", "crates/engine/tests/it/cjk_fallback.rs::the_substitution_report_is_rebuilt_from_the_saved_file", "crates/automation/tests/it/automation.rs::coverage_and_substitutions_say_what_a_fallback_draws_and_survive_saving"]
+notes = "Text drawn with another face than its font (the font lacks the characters, its fsType forbids embedding or subsetting, it is bitmap-only or variable, or it is not installed) is counted on a mode-bar badge (Font substitutions: n), which opens View ▸ Font substitutions…: one row per page, font, substitute and reason, rebuilt from the /PCFallbackFor fonts and /PCSubstituted items of the file, so it lists the same after reopening. A non-modal notice is shown only when the person picked the font (Add text in a font of their own), once per font, substitute and reason while the tab is open, never while an input method composes and 600 ms after the last committed change. Properties ▸ Fonts marks a substitute font with the font it stands in for; the print dialog says how many characters print in a substitute with a Review link. Headless: doc_info substitutions, edit results' substitutions, text_font_coverage. The interface has no status bar, so the badge sits at the end of the mode bar and is hidden with the toolbar (the View menu command stays)."
+
+[[feature]]
 id = "edit.text-move-resize"
 title = "Move and resize text boxes"
 area = "C"
