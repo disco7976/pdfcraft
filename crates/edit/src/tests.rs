@@ -8625,25 +8625,28 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
     let before: Vec<Vec<String>> = (0..3).map(|p| streams(&reopen(&doc), p)).collect();
     let japanese = AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: "日本語のテキスト".into(), ..AddedText::default() };
     if bundled_draws(&japanese.text) {
-        // A bundled face draws it (the Traditional Chinese face has kana too), as a subset of it.
+        // A bundled face draws it: craft-fonts' Japanese face embedded as the item's font
+        // (`PCFull`, named by family), or else the Traditional Chinese face, which has kana too, as
+        // a fallback subset (`PCFb`, named by PostScript name).
         let mut drawn = doc.clone();
         add_content(&mut drawn, 0, &Content::Text(japanese.clone())).unwrap();
         let fonts = page_fonts_of(&reopen(&drawn), 0);
         let base = |f: &Dict| String::from_utf8_lossy(f.name(b"BaseFont").unwrap_or_default()).into_owned();
         let drawing: Vec<String> = pdfcraft_fonts::bundled_faces()
             .filter(|f| pdfcraft_fonts::embedding::covers(f.bytes, &japanese.text))
-            .map(|f| format!("+{}", pdfcraft_fonts::chain::bundled_face(f).postscript))
+            .flat_map(|f| [pdfcraft_fonts::chain::bundled_face(f).postscript.to_string(), f.family.replace(' ', "")])
             .collect();
-        assert!(fonts.iter().any(|(k, f)| k.starts_with("PCFb") && drawing.iter().any(|d| base(f).ends_with(d.as_str()))), "{fonts:?}");
+        let embedded = |k: &str| k.starts_with("PCFb") || k.starts_with("PCFull");
+        assert!(fonts.iter().any(|(k, f)| embedded(k) && drawing.iter().any(|d| base(f).ends_with(d.as_str()))), "{fonts:?}");
     } else {
         let err = add_content(&mut doc, 0, &Content::Text(japanese)).unwrap_err().to_string();
         assert!(err.contains("\"日\" (U+65E5)"), "{err}");
     }
     // Text no face of this build draws is refused either way.
-    assert!(!bundled_draws(UNDRAWN_TEXT));
-    let text = AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: UNDRAWN_TEXT.into(), ..AddedText::default() };
+    let undrawn = undrawn_han();
+    let text = AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: undrawn.to_string(), ..AddedText::default() };
     let err = add_content(&mut doc, 0, &Content::Text(text)).unwrap_err().to_string();
-    assert!(err.contains("\"한\" (U+D55C)"), "{err}");
+    assert!(err.contains(&format!("\"{undrawn}\" ({})", code(undrawn))), "{err}");
     let hf = HeaderFooter {
         text: ["Ελληνικά".into(), String::new(), String::new(), String::new(), String::new(), String::new()],
         ..HeaderFooter::default()
@@ -8658,8 +8661,8 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
     add_content(&mut doc, 0, &Content::Text(text.clone())).unwrap();
     // Retyping existing text is refused the same way, and the whole document is left as it was.
     let saved = write_incremental(&doc, &SaveOptions::default()).unwrap();
-    let retyped = AddedText { text: "Café 한".into(), ..text.clone() };
-    assert!(update_content(&mut doc, 0, 0, &Content::Text(retyped)).unwrap_err().to_string().contains("U+D55C"));
+    let retyped = AddedText { text: format!("Café {undrawn}"), ..text.clone() };
+    assert!(update_content(&mut doc, 0, 0, &Content::Text(retyped)).unwrap_err().to_string().contains(&code(undrawn)));
     assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), saved, "a refused update changes nothing");
     // A carriage return is checked where it would be drawn: added text splits on LF only, so
     // CRLF would leave a `?`; headers and watermarks split CRLF into lines, but not a lone CR.
@@ -8676,13 +8679,13 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
     let arabic = |text: &str| AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: text.into(), ..AddedText::default() };
     // U+061C is in the Arabic block but is a direction mark that's dropped, not shaped: it never
     // makes text drawable, nor (with the face) undrawable.
-    assert!(add_content(&mut doc, 0, &Content::Text(arabic("\u{061C}한"))).is_err());
+    assert!(add_content(&mut doc, 0, &Content::Text(arabic(&format!("\u{061C}{undrawn}")))).is_err());
     if pdfcraft_fonts::arabic_has('م') {
         add_content(&mut doc, 0, &Content::Text(arabic("مرحبا Hello"))).unwrap();
         add_content(&mut doc, 0, &Content::Text(arabic("\u{061C}Hello"))).unwrap();
-        for text in ["مرحبا 한", "\u{061C}한"] {
-            let err = add_content(&mut doc, 0, &Content::Text(arabic(text))).unwrap_err().to_string();
-            assert!(err.contains("U+D55C"), "{text:?}: {err}");
+        for text in [format!("مرحبا {undrawn}"), format!("\u{061C}{undrawn}")] {
+            let err = add_content(&mut doc, 0, &Content::Text(arabic(&text))).unwrap_err().to_string();
+            assert!(err.contains(&code(undrawn)), "{text:?}: {err}");
         }
     } else {
         // #403's own refusal says what's missing; the Add-text editor still keeps the draft.
@@ -8693,8 +8696,8 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
         // the standard font would write as `?`.
         let n = list_added(&doc).iter().filter(|a| a.page == 0).count();
         add_content(&mut doc, 0, &Content::Text(arabic("x"))).unwrap();
-        let err = update_content(&mut doc, 0, n, &Content::Text(arabic("ب한"))).unwrap_err().to_string();
-        assert!(err.contains("U+D55C"), "{err}");
+        let err = update_content(&mut doc, 0, n, &Content::Text(arabic(&format!("ب{undrawn}")))).unwrap_err().to_string();
+        assert!(err.contains(&code(undrawn)), "{err}");
         update_content(&mut doc, 0, n, &Content::Text(arabic("ب"))).unwrap();
     }
 }
@@ -9186,7 +9189,8 @@ fn added_thai_text_wraps_clusters_and_survives_reopen() {
     assert_eq!(super::added::lines(&narrow), ["กิ่", "กิ่", "กิ่"]);
     update_content(&mut doc, 0, 0, &Content::Text(AddedText { text: "แก้ไข น้ำ".into(), ..t.clone() })).unwrap();
     assert!(!own(&doc, 0).is_empty());
-    let bad = Content::Text(AddedText { text: "ไทย 日".into(), ..t });
+    // Text no face of this build draws (日 is drawn by craft-fonts' Japanese faces).
+    let bad = Content::Text(AddedText { text: format!("ไทย {}", undrawn_han()), ..t });
     let before = list_added(&doc);
     assert!(update_content(&mut doc, 0, 0, &bad).is_err());
     assert_eq!(list_added(&doc), before);
@@ -18322,23 +18326,38 @@ fn the_edit_text_preview_takes_each_missing_character_from_the_face_the_rewrite_
     assert_eq!(drawn, [("TestFirst-Regular", "嘅"), ("TestHan-Regular", "喆堃")]);
     // What the font shows, or no face draws, has no face of the chain.
     assert!(text::editor_fallback_runs(&doc, 0, "F2", "Arial", false, "ab", hant(&faces)).is_empty());
-    assert!(!bundled_draws(UNDRAWN_TEXT));
-    let none = text::editor_fallback_runs(&doc, 0, "F2", "Arial", false, &format!("ab{UNDRAWN_TEXT}"), hant(&TestFaces(vec![])));
-    assert!(none.iter().all(|r| r.face.as_ref().is_none_or(|f| !f.coverage.has('한'))), "{none:?}");
+    let undrawn = undrawn_han();
+    let none = text::editor_fallback_runs(&doc, 0, "F2", "Arial", false, &format!("ab{undrawn}"), hant(&TestFaces(vec![])));
+    assert!(none.iter().all(|r| r.face.as_ref().is_none_or(|f| !f.coverage.has(undrawn))), "{none:?}");
     // With no installed face, 嘅 has the bundled Traditional Chinese face when the build has one,
-    // and no face otherwise.
+    // another bundled face that has it otherwise, and no face in a build with neither.
     let bundled = text::editor_fallback_runs(&doc, 0, "F2", "Arial", false, "ab嘅", hant(&TestFaces(vec![])));
     let faces_of: Vec<Option<&str>> = bundled.iter().map(|r| r.face.as_ref().map(|f| &*f.postscript)).collect();
     if bundled_hant_draws("嘅") {
         assert_eq!(faces_of, [Some("LXGWWenKaiTC-Regular")], "{bundled:?}");
+    } else if bundled_draws("嘅") {
+        // Without it, another bundled face that has it (craft-fonts' Japanese ones) draws it.
+        assert!(
+            bundled.len() == 1 && bundled[0].face.as_ref().is_some_and(|f| f.origin == pdfcraft_fonts::FaceOrigin::Bundled && f.coverage.has('嘅')),
+            "{bundled:?}"
+        );
     } else {
         assert!(bundled.iter().all(|r| r.face.as_ref().is_none_or(|f| !f.coverage.has('嘅'))), "{bundled:?}");
     }
 }
 
-/// Text no face of this build draws: Hangul, which neither the craft-fonts faces nor the bundled
-/// Traditional Chinese face has (the tests using it check that).
-const UNDRAWN_TEXT: &str = "한";
+/// A Han character no face of this build draws: the first CJK Extension B ideograph that neither
+/// a craft-fonts face nor the bundled Traditional Chinese face has. Found rather than named, so
+/// it holds in a build with no bundled faces, either kind or both (with both, every ideograph up
+/// to Extension A is drawn, and craft-fonts' Korean face draws Hangul).
+fn undrawn_han() -> char {
+    ('\u{20000}'..='\u{2A6DF}').find(|c| !bundled_draws(&c.to_string())).expect("an Extension B ideograph no bundled face draws")
+}
+
+/// How an error names `c`.
+fn code(c: char) -> String {
+    format!("U+{:04X}", u32::from(c))
+}
 
 /// Whether the bundled Traditional Chinese face, when the build has one, draws all of `text`.
 fn bundled_hant_draws(text: &str) -> bool {
@@ -18435,13 +18454,11 @@ fn traditional_chinese_takes_each_character_from_the_first_face_that_has_it() {
     assert_eq!(subs.iter().map(|s| s.used.as_str()).collect::<Vec<_>>(), ["TestFirst-Regular"]);
 }
 
-/// A Han character the restricted test face has and no face of this build (the bundled Traditional
-/// Chinese face included) draws.
-const RESTRICTED_ONLY: &str = "龣";
-
 #[test]
 fn a_face_whose_licence_forbids_embedding_never_gives_edit_text_its_outlines() {
-    let han = format!("{}{RESTRICTED_ONLY}", pdfcraft_fonts::testing::HAN_CHARS);
+    // A Han character only the restricted face has: no face of this build draws it.
+    let restricted_only = undrawn_han();
+    let han = format!("{}{restricted_only}", pdfcraft_fonts::testing::HAN_CHARS);
     let restricted = pdfcraft_fonts::testing::inter_as_han_of(pdfcraft_fonts::testing::INTER, &han).unwrap();
     let restricted = pdfcraft_fonts::testing::with_fs_type(&restricted, 0x0002);
     let restricted = test_face(restricted.unwrap(), "TestRestrictedHan");
@@ -18458,13 +18475,19 @@ fn a_face_whose_licence_forbids_embedding_never_gives_edit_text_its_outlines() {
         assert!(han_type3_fonts(&doc).iter().all(|(_, face, _)| face == "TestHan-Regular"));
     }
     // With only the restricted face, 說 comes from the bundled Traditional Chinese face when the
-    // build has one, and is refused otherwise; never from the restricted face.
+    // build has one, from another bundled face that has it (craft-fonts' Japanese ones) without
+    // it, and is refused in a build with neither; never from the restricted face.
     let only = TestFaces(vec![restricted]);
     let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
     let before = write_incremental(&doc, &SaveOptions::default()).unwrap();
     if bundled_hant_draws("說") {
         let (_, subs) = text::replace_line_with(&mut doc, 0, 0, "說", hant(&only)).unwrap();
         assert_eq!(subs.iter().map(|s| s.used.as_str()).collect::<Vec<_>>(), ["LXGW WenKai TC"], "{subs:?}");
+    } else if bundled_draws("說") {
+        let (_, subs) = text::replace_line_with(&mut doc, 0, 0, "說", hant(&only)).unwrap();
+        let bundled: Vec<&str> =
+            pdfcraft_fonts::bundled_faces().filter(|f| pdfcraft_fonts::embedding::covers(f.bytes, "說")).map(|f| f.family).collect();
+        assert!(subs.len() == 1 && bundled.contains(&subs[0].used.as_str()), "{subs:?}");
     } else {
         let err = text::replace_line_with(&mut doc, 0, 0, "說", hant(&only)).unwrap_err();
         assert!(err.to_string().contains("“說” (U+8AAA)"), "{err}");
@@ -18473,9 +18496,9 @@ fn a_face_whose_licence_forbids_embedding_never_gives_edit_text_its_outlines() {
     // What only the restricted face has is refused in either build, and the page is as it was.
     let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
     let before = write_incremental(&doc, &SaveOptions::default()).unwrap();
-    assert!(!bundled_draws(RESTRICTED_ONLY) && only.0[0].coverage.has('龣'));
-    let err = text::replace_line_with(&mut doc, 0, 0, RESTRICTED_ONLY, hant(&only)).unwrap_err();
-    assert!(err.to_string().contains("“龣” (U+9FA3)"), "{err}");
+    assert!(only.0[0].coverage.has(restricted_only));
+    let err = text::replace_line_with(&mut doc, 0, 0, &restricted_only.to_string(), hant(&only)).unwrap_err();
+    assert!(err.to_string().contains(&format!("“{restricted_only}” ({})", code(restricted_only))), "{err}");
     assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), before);
 }
 
@@ -18499,8 +18522,8 @@ fn more_than_240_characters_of_an_installed_face_split_across_fonts_and_a_refusa
         assert_eq!(text::text_lines(&doc, 0).unwrap().iter().map(|l| l.text.as_str()).collect::<String>(), many);
     }
     // The 301st character is in no face: refused before anything is written, whichever path.
-    let missing = '한';
-    assert!(!many.contains(missing) && !bundled_draws(&missing.to_string()));
+    let missing = undrawn_han();
+    assert!(!many.contains(missing));
     for paragraph in [false, true] {
         let mut doc = text_page("BT /F2 12 Tf 72 700 Td (ab) Tj ET");
         let before = write_incremental(&doc, &SaveOptions::default()).unwrap();
@@ -18510,7 +18533,7 @@ fn more_than_240_characters_of_an_installed_face_split_across_fonts_and_a_refusa
         } else {
             text::replace_line_with(&mut doc, 0, 0, &replacement, hant(&faces)).unwrap_err()
         };
-        assert!(err.to_string().contains("U+D55C"), "{err}");
+        assert!(err.to_string().contains(&code(missing)), "{err}");
         assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), before, "paragraph {paragraph}");
     }
 }
