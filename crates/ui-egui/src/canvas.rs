@@ -1754,7 +1754,10 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
     let table_preview = crate::field_table_ui::preview(&mut app.dialogs, doc_id);
     // Full screen shows the pages on black, as production does.
     let surround = if app.full_screen_document() { PasteboardColor::Black } else { PasteboardColor::Default };
+    let text_faces = app.session.text_faces();
     let view = &mut app.views[index];
+    // The editors show text in the faces the session's edits draw it with.
+    view.session.content.faces = crate::text_runs::SessionFaces(Some(text_faces));
     // PLAN: assumed `page_tools::seen_tool(&PageSession, QuickTool) -> QuickTool`, the placing rule `page_tool`
     // applies (copied comments on the pointer make the page see Select), so the parts gate on the same tool.
     let tool = page_tools::seen_tool(&view.session, chosen);
@@ -1766,7 +1769,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
     view.session.objects.prepare(doc, tool == QuickTool::EditText && can_modify);
     let scale = view.render_scale(ui.ctx().pixels_per_point());
     let session = &mut view.session;
-    session.text_background.prepare(ui.ctx(), doc, session.line_editor.as_ref(), session.content.draft.as_ref(), scale);
+    session.text_background.prepare(ui.ctx(), doc, session.line_editor.as_ref(), session.content.draft.as_ref(), &session.content.faces, scale);
     let added = if editing_content { doc.added().to_vec() } else { Vec::new() };
     if editing_content {
         crate::content_ui::after_refresh(&mut view.session, &added);

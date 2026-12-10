@@ -121,7 +121,7 @@ pub use pdfcraft_forms::{
 };
 
 pub use pdfcraft_a11y as a11y;
-pub use pdfcraft_edit::text::{EditorFallbackRun, FontRefusal, SubsetOnly};
+pub use pdfcraft_edit::text::{EditorFallbackRun, FallbackFaces, FontRefusal, SubsetOnly};
 pub use pdfcraft_edit::{
     AddedRun, Backdrop, BlockKey, BlockStyle, PageImage, RangeStyle, TextBlock, TextLine, block_overlapping, first_undrawable, first_undrawable_with,
 };

@@ -109,6 +109,8 @@ image = { version = "0.25", default-features = false }
 # Glyph-coverage test of the interface fonts; the same skrifa pdfcraft-fonts already uses.
 skrifa = "0.44"
 proptest = { workspace = true }
+# Font files derived from Inter, for the tests of the faces text is shown in while it is typed.
+pdfcraft-fonts = { workspace = true, features = ["testing"] }
 
 [build-dependencies]
 serde_json = { workspace = true }

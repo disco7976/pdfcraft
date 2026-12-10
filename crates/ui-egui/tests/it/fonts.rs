@@ -106,6 +106,31 @@ fn chinese_ui_text_prefers_the_chinese_face() {
     }
 }
 
+/// The weighted families the editors show bold text in (`semibold`, `medium`) draw the CJK the
+/// proportional family draws, so bold Chinese typed on a page is never boxes in the editor. Without
+/// a CJK face in the build (no craft-fonts, and installed faces come on demand) there is none to
+/// compare: the families then share the on-demand faces, which egui adds to every family.
+#[test]
+fn weighted_families_draw_the_cjk_the_proportional_family_draws() {
+    let mut compared = 0;
+    for code in ["zh-hant", "zh-hans", "ja", "en"] {
+        let mut fonts = Fonts::new(TextOptions::default(), definitions(code));
+        for text in ["繁體中文說嘅", CHINESE, JAPANESE] {
+            if !fonts.has_glyphs(&FontId::proportional(13.0), text) {
+                continue;
+            }
+            compared += 1;
+            for family in ["semibold", "medium"] {
+                let id = FontId::new(13.0, FontFamily::Name(family.into()));
+                assert!(fonts.has_glyphs(&id, text), "{code}: {family} lacks {text} the proportional family draws");
+            }
+        }
+    }
+    if compared == 0 {
+        eprintln!("skipping weighted_families_draw_the_cjk_the_proportional_family_draws: no CJK face bundled (set CRAFT_FONTS_DIR to run it)");
+    }
+}
+
 /// Non-CJK interface scripts without app faces lead the proportional family for their metrics;
 /// monospace keeps its Latin/code face first. In both cases the script and app face must exist.
 fn assert_script_order(defs: &FontDefinitions, script_is_interface_language: bool, is_script_face: impl Fn(&str) -> bool) {

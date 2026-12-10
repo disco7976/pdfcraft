@@ -169,6 +169,7 @@ use tools::redact_ui;
 use tools::sign_ui;
 use tools::stamps_ui;
 use tools::tags_ui;
+use tools::text_runs;
 use workflows::a11y_ui;
 use workflows::actions_ui;
 use workflows::combine_grid;

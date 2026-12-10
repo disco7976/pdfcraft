@@ -19,7 +19,6 @@ use craft::pages::ui::{PageBody, PlacedPage};
 use craft::text::ui::editor::{CaretLine, EditKind, EditorEnd, HostLine, HostRun, TextEditor, TextEditorHost, TextSelection};
 use craft::ui::canvas_controls::SelectionOutline;
 use craft::ui::contract::{Bind, Props as _, Show as _};
-use craft::ui::fonts::FontRef;
 use craft::ui::runtime::focus::FocusRequest;
 use egui::epaint::text::CharIndex;
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
@@ -151,6 +150,11 @@ impl TypingHistory {
             next_gesture: GestureId::new(0),
             seen: Vec::new(),
         }
+    }
+
+    /// Whether an input method is composing: the box holds marked text no step records yet.
+    pub(crate) fn composing(&self) -> bool {
+        self.composition_before.is_some()
     }
 
     /// The box went to `now` through an edit of `kind`. Its aligns are already followed to the new
@@ -1065,7 +1069,7 @@ fn width_frame(
 struct ParagraphHost<'a> {
     ctx: &'a egui::Context,
     ed: &'a mut LineEditor,
-    faces: &'a BTreeMap<String, FontRef>,
+    faces: &'a crate::text_runs::EditorFaces<'a>,
     view: CanvasView,
     /// Screen pixels per page point.
     scale: f32,
@@ -1279,8 +1283,10 @@ fn editor_session(
     // The layout in the paragraph's source faces, and the cover under the editor until the textless
     // page is ready.
     let cover = ed.has_changes() && !background_ready;
-    let laid = ParagraphCover::new(doc, ed, scale, room, draft_rect, cover).show_at(ui, page_clip);
-    let (faces, width, live) = (laid.faces, laid.width, laid.live);
+    let session_faces = session.content.faces.clone();
+    let laid = ParagraphCover::new(doc, session_faces.clone(), ed, scale, room, draft_rect, cover).show_at(ui, page_clip);
+    let (width, live) = (laid.width, laid.live);
+    let faces = crate::text_runs::EditorFaces { source: laid.faces, fallback: laid.fallback, doc: Some(doc), session: session_faces };
     let frame = [rect_path(doc_rect(&body.view, live.expand(2.0)))];
     let _ = SelectionOutline::solid(tl!("Text editing line").to_string(), &frame).show_at(ui, page_clip);
     ed.overflow = laid.overflow;
@@ -1671,7 +1677,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut sizes = Vec::new();
         ctx.run_ui(egui::RawInput::default(), |ui| {
-            let job = editor_job(ui.ctx(), &ed, &BTreeMap::new(), &ed.text, 1.0, f32::INFINITY);
+            let job = editor_job(ui.ctx(), &ed, &Default::default(), &ed.text, 1.0, f32::INFINITY);
             sizes = job.sections.iter().map(|section| section.format.font_id.size).collect();
         })
         .textures_delta
@@ -1703,7 +1709,7 @@ mod tests {
         let key = (generation, 0, TextTarget::Block(0));
         let mut background = TextBackground::default();
         for _ in 0..100 {
-            background.prepare(&ctx, doc, Some(&ed), None, 1.0);
+            background.prepare(&ctx, doc, Some(&ed), None, &Default::default(), 1.0);
             if background.ready(0, 0) {
                 break;
             }
@@ -1713,13 +1719,13 @@ mod tests {
         assert!(!background.pending());
         let revision = Revision::new(background.tag.unwrap());
         let TextureState::Ready(texture) = store.state(&ctx, &key, revision) else { panic!("the raster is in the store") };
-        background.prepare(&ctx, doc, Some(&ed), None, 1.0);
+        background.prepare(&ctx, doc, Some(&ed), None, &Default::default(), 1.0);
         let TextureState::Ready(again) = store.state(&ctx, &key, revision) else { panic!("the raster stays in the store") };
         assert_eq!(again.id, texture.id, "a second prepare reuses the texture");
         assert_eq!(doc.bytes, source);
         assert_eq!(doc.edit_generation(), generation);
         assert!(!doc.dirty && doc.can_undo().is_none());
-        background.prepare(&ctx, doc, None, None, 1.0);
+        background.prepare(&ctx, doc, None, None, &Default::default(), 1.0);
         assert!(!background.ready(0, 0), "released when the paragraph closes");
         assert_eq!(store.state(&ctx, &key, revision), TextureState::Missing, "the store let go of the raster");
         ctx.end_pass().textures_delta.clear();
@@ -1736,7 +1742,7 @@ mod tests {
         let ctx = egui::Context::default();
         ctx.begin_pass(egui::RawInput { max_texture_side: Some(16384), ..Default::default() });
         let mut background = TextBackground::default();
-        background.prepare(&ctx, doc, Some(&ed), None, 8.0);
+        background.prepare(&ctx, doc, Some(&ed), None, &Default::default(), 8.0);
         let expected = 8.0f32.min(crate::canvas::TILE_THRESHOLD / page.width.max(page.height));
         assert!(expected > crate::canvas::BASE_SIDE / page.width.max(page.height), "the test page needs the larger side");
         assert_eq!(background.tag, Some((expected * 1000.0) as u64));
@@ -1744,7 +1750,7 @@ mod tests {
         ctx.end_pass().textures_delta.clear();
         ctx.begin_pass(egui::RawInput { max_texture_side: Some(2048), ..Default::default() });
         let mut small = TextBackground::default();
-        small.prepare(&ctx, doc, Some(&ed), None, 8.0);
+        small.prepare(&ctx, doc, Some(&ed), None, &Default::default(), 8.0);
         assert_eq!(small.tag, Some(((2048.0 / page.width.max(page.height)) * 1000.0) as u64));
         ctx.end_pass().textures_delta.clear();
     }

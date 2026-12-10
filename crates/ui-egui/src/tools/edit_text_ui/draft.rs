@@ -12,7 +12,7 @@ use craft::ui::style::{ComponentStyle, Metrics, StyleCx};
 use egui::{Color32, CornerRadius, Pos2, Rect, Response, Shape, Vec2, vec2};
 
 use super::LineEditor;
-use super::layout::{color32, editor_fill, editor_galley, editor_job, source_faces};
+use super::layout::{color32, editor_fill, editor_galley, editor_job, fallback_faces, source_faces};
 
 /// The style of the paragraph's paint: it paints the document's own colours and nothing of the theme.
 #[derive(Clone, Debug, PartialEq, ComponentStyle)]
@@ -25,6 +25,7 @@ pub struct ParagraphPaintStyle {
 /// The open paragraph laid out for this pass.
 struct Laid {
     faces: BTreeMap<String, FontRef>,
+    fallback: crate::text_runs::ReadyFaces,
     width: f32,
     overflow: bool,
     live: Rect,
@@ -35,6 +36,8 @@ pub(super) struct ParagraphCoverOutput {
     response: Response,
     /// The faces of the page's embedded font programs that are ready, by the page's font resource.
     pub(super) faces: BTreeMap<String, FontRef>,
+    /// The fallback faces that are ready, by [`crate::text_runs::face_key`].
+    pub(super) fallback: crate::text_runs::ReadyFaces,
     /// The layout width, in screen pixels.
     pub(super) width: f32,
     /// The changed text no longer fits the source box.
@@ -60,6 +63,7 @@ pub(super) struct ParagraphCover<'a> {
     #[common]
     common: Common,
     doc: &'a pdfcraft_engine::Document,
+    session: crate::text_runs::SessionFaces,
     ed: &'a LineEditor,
     /// Screen pixels per page point.
     scale: f32,
@@ -72,14 +76,24 @@ pub(super) struct ParagraphCover<'a> {
 }
 
 impl<'a> ParagraphCover<'a> {
-    pub(super) fn new(doc: &'a pdfcraft_engine::Document, ed: &'a LineEditor, scale: f32, room: f32, draft_rect: Option<Rect>, cover: bool) -> Self {
-        ParagraphCover { common: Common::new(), doc, ed, scale, room, draft_rect, cover, laid: None }
+    pub(super) fn new(
+        doc: &'a pdfcraft_engine::Document,
+        session: crate::text_runs::SessionFaces,
+        ed: &'a LineEditor,
+        scale: f32,
+        room: f32,
+        draft_rect: Option<Rect>,
+        cover: bool,
+    ) -> Self {
+        ParagraphCover { common: Common::new(), doc, session, ed, scale, room, draft_rect, cover, laid: None }
     }
 
     /// The paragraph laid out for the pass: by paint, which keeps it for finish, or by finish when no paint ran.
     fn lay_out(&self, cx: &impl FacesCx, ctx: &egui::Context) -> Laid {
         let (ed, scale) = (self.ed, self.scale);
-        let faces = source_faces(cx, self.doc, ed.page);
+        let source = source_faces(cx, self.doc, ed.page, &self.session);
+        let mut faces = crate::text_runs::EditorFaces { source, fallback: Default::default(), doc: Some(self.doc), session: self.session.clone() };
+        fallback_faces(cx, ctx, &mut faces, ed, &ed.text);
         // The editor opens at the source size. Once text changes, show the real draft extent: single rows grow toward
         // the page edge, paragraphs rewrap at their source width, and the visible frame grows/shrinks vertically with
         // their rows. An OCR phrase (several stretched words on one scanned line) also grows rightwards.
@@ -97,7 +111,7 @@ impl<'a> ParagraphCover<'a> {
         // Unsupported source programs use an interface fallback whose glyph advances can differ from the PDF's. Keep
         // every visible row inside the growing frame.
         let live = self.draft_rect.map_or(visible, |bounds| bounds.union(visible));
-        Laid { faces, width, overflow, live }
+        Laid { faces: faces.source, fallback: faces.fallback, width, overflow, live }
     }
 }
 
@@ -145,8 +159,8 @@ impl Component for ParagraphCover<'_> {
     }
 
     fn finish(mut self, cx: Cx<'_, Self>) -> ParagraphCoverOutput {
-        let Laid { faces, width, overflow, live } = self.laid.take().unwrap_or_else(|| self.lay_out(&cx, &cx.response.ctx));
-        ParagraphCoverOutput { response: cx.response.clone(), faces, width, overflow, live }
+        let Laid { faces, fallback, width, overflow, live } = self.laid.take().unwrap_or_else(|| self.lay_out(&cx, &cx.response.ctx));
+        ParagraphCoverOutput { response: cx.response.clone(), faces, fallback, width, overflow, live }
     }
 }
 

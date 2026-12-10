@@ -2,6 +2,7 @@
 //! font file loaded), found by their [`FaceKey`], and a resolver for the fallbacks (the bundled
 //! faces only, or the installed ones on the desktop).
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use pdfcraft_fonts::{BundledOnly, ChainRequest, FaceBytes, FaceData, FaceKey, FaceOrigin, FaceResolver, HanRegion};
@@ -16,6 +17,9 @@ pub struct TextFaces {
     fallback: RwLock<Arc<dyn FaceResolver>>,
     /// The Han region of the interface language, for text whose font and document don't say.
     region: RwLock<Option<HanRegion>>,
+    /// Counts the changes to what the faces answer, so a caller that keeps an answer knows when to
+    /// ask again ([`Self::generation`]).
+    generation: AtomicU64,
 }
 
 impl Default for TextFaces {
@@ -32,7 +36,17 @@ impl std::fmt::Debug for TextFaces {
 
 impl TextFaces {
     pub fn new(fallback: Arc<dyn FaceResolver>) -> Self {
-        Self { chosen: Mutex::new(Vec::new()), fallback: RwLock::new(fallback), region: RwLock::new(None) }
+        Self { chosen: Mutex::new(Vec::new()), fallback: RwLock::new(fallback), region: RwLock::new(None), generation: AtomicU64::new(0) }
+    }
+
+    /// A number that changes whenever a face is loaded or the fallbacks or region change: an
+    /// answer kept from an earlier generation may be out of date.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Relaxed)
+    }
+
+    fn changed(&self) {
+        self.generation.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Take `region` (the interface language's: [`pdfcraft_fonts::class::han_region_of_language`])
@@ -41,6 +55,7 @@ impl TextFaces {
         if let Ok(mut r) = self.region.write() {
             *r = region;
         }
+        self.changed();
     }
 
     /// The interface language's Han region, when it has one.
@@ -53,6 +68,7 @@ impl TextFaces {
         if let Ok(mut f) = self.fallback.write() {
             *f = fallback;
         }
+        self.changed();
     }
 
     fn fallback(&self) -> Arc<dyn FaceResolver> {
@@ -73,6 +89,8 @@ impl TextFaces {
         if chosen.len() > MAX_CHOSEN_FACES {
             chosen.remove(0);
         }
+        drop(chosen);
+        self.changed();
         Ok(key)
     }
 }

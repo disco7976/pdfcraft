@@ -88,6 +88,7 @@ impl TextBackground {
         doc: &pdfcraft_engine::Document,
         editor: Option<&LineEditor>,
         draft: Option<&crate::content_ui::TextDraft>,
+        faces: &crate::text_runs::SessionFaces,
         scale: f32,
     ) {
         let store = background_store(ctx);
@@ -114,7 +115,9 @@ impl TextBackground {
         if let Some(ed) = editor {
             let draft_key = (ed.text.clone(), ed.style());
             if self.draft_key.as_ref() != Some(&draft_key) {
-                self.draft_rect = doc.text_edit_layout(ed.page, ed.block, &ed.text, &draft_key.1).ok().and_then(|layout| layout.draft_rect);
+                // Measured as Apply will draw it: what the paragraph's font lacks from the session's faces.
+                self.draft_rect =
+                    doc.text_edit_layout_with(ed.page, ed.block, &ed.text, &draft_key.1, faces.fallback()).ok().and_then(|layout| layout.draft_rect);
                 self.draft_key = Some(draft_key);
             }
         }

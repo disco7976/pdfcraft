@@ -81,9 +81,17 @@ pub(crate) fn editor_fill(text: Color32) -> Color32 {
 /// Word-created PDFs often split one face into several subsets: each face chains the page's other
 /// subsets of the same face, so a character one subset lacks takes a sibling's glyph before the
 /// interface family's.
-pub(crate) fn source_faces(cx: &impl FacesCx, doc: &pdfcraft_engine::Document, page: usize) -> BTreeMap<String, FontRef> {
+/// A face the page names by key (one chosen for added text) is shown from this computer's copy, found
+/// among the session's `faces`.
+pub(crate) fn source_faces(
+    cx: &impl FacesCx,
+    doc: &pdfcraft_engine::Document,
+    page: usize,
+    faces: &crate::text_runs::SessionFaces,
+) -> BTreeMap<String, FontRef> {
     // A face the page names but this computer doesn't have has no program to show.
-    let programs: Vec<_> = doc.text_editor_fonts(page).into_iter().filter(|font| !font.choice_only && !font.bytes.is_empty()).collect();
+    let programs: Vec<_> =
+        doc.text_editor_fonts_with(page, faces.resolver()).into_iter().filter(|font| !font.choice_only && !font.bytes.is_empty()).collect();
     // Each program's face key, its resource and its document-face key.
     let keys: Vec<(String, &str, String)> = programs
         .iter()
@@ -104,10 +112,76 @@ pub(crate) fn source_faces(cx: &impl FacesCx, doc: &pdfcraft_engine::Document, p
     faces
 }
 
+/// Whether the paragraph keeps each run's own font: its family, weight and slant unchanged.
+fn original_face(ed: &LineEditor) -> bool {
+    ed.look.family == ed.look0.family && !ed.family_chosen && ed.look.bold == ed.look0.bold && ed.look.italic == ed.look0.italic
+}
+
+/// Each run of `text` in a source font of its own, with that line and its weight: the runs the
+/// rewrite keeps in the paragraph's fonts, drawing what they lack from fallback faces.
+fn source_spans<'a>(ed: &'a LineEditor, text: &str) -> Vec<(std::ops::Range<usize>, &'a pdfcraft_engine::TextLine, bool)> {
+    let Some((block, lines)) = &ed.source else { return Vec::new() };
+    if !original_face(ed) {
+        return Vec::new();
+    }
+    block
+        .edited_spans(text)
+        .into_iter()
+        .filter_map(|(range, index)| {
+            let line = lines.get(index)?;
+            Some((range, line, source_look(&line.base_font, line.size, line.color, line.bold, line.italic).bold))
+        })
+        .collect()
+}
+
+/// Ask for the fallback faces the rewrite draws `text`'s missing characters with (spec §2.10), and
+/// note in `faces` those ready to draw. Their loads run on the document-face queue.
+pub(crate) fn fallback_faces(cx: &impl FacesCx, ctx: &egui::Context, faces: &mut crate::text_runs::EditorFaces<'_>, ed: &LineEditor, text: &str) {
+    let mut wanted: Vec<Arc<pdfcraft_fonts::FaceData>> = Vec::new();
+    for (range, line, bold) in source_spans(ed, text) {
+        let runs = crate::text_runs::editor_fallback(ctx, faces, ed.page, line, bold, text.get(range).unwrap_or_default());
+        wanted.extend(runs.iter().filter_map(|r| r.face.clone()));
+    }
+    crate::text_runs::register(cx, wanted.iter(), &mut faces.fallback);
+}
+
+/// The sections of one source span `piece` (`format` its own): the characters the rewrite draws
+/// from a fallback face in that face (the interface family while it loads), the rest as `format`.
+fn append_span(
+    job: &mut egui::text::LayoutJob,
+    piece: &str,
+    format: egui::TextFormat,
+    ui_font: FontId,
+    fallback: &[pdfcraft_engine::EditorFallbackRun],
+    faces: &crate::text_runs::EditorFaces<'_>,
+) {
+    let mut at = 0usize;
+    for run in fallback.iter().filter(|r| r.range.end <= piece.len()) {
+        if run.range.start < at {
+            continue;
+        }
+        if run.range.start > at {
+            job.append(piece.get(at..run.range.start).unwrap_or_default(), 0.0, format.clone());
+        }
+        let family = run.face.as_ref().and_then(|f| faces.fallback.get(&crate::text_runs::face_key(f))).cloned();
+        let mut own = format.clone();
+        own.font_id = match family {
+            Some(family) => FontId::new(format.font_id.size, family),
+            None => FontId::new(format.font_id.size, ui_font.family.clone()),
+        };
+        own.italics = false;
+        job.append(piece.get(run.range.clone()).unwrap_or_default(), 0.0, own);
+        at = run.range.end;
+    }
+    if at < piece.len() || piece.is_empty() {
+        job.append(piece.get(at..).unwrap_or_default(), 0.0, format);
+    }
+}
+
 pub(super) fn editor_job(
     ctx: &egui::Context,
     ed: &LineEditor,
-    faces: &BTreeMap<String, FontRef>,
+    faces: &crate::text_runs::EditorFaces<'_>,
     text: &str,
     scale: f32,
     width: f32,
@@ -156,9 +230,9 @@ pub(super) fn editor_job(
                 look.size = ed.look.size;
             }
             let mut font = editor_font(&look, (look.size as f32 * scale).clamp(1.0, 300.0));
-            let original_face =
-                ed.look.family == ed.look0.family && !ed.family_chosen && ed.look.bold == ed.look0.bold && ed.look.italic == ed.look0.italic;
-            let source_face = faces.get(&line.font).filter(|_| original_face);
+            let ui_font = font.clone();
+            let original_face = original_face(ed);
+            let source_face = faces.source.get(&line.font).filter(|_| original_face);
             let embedded = source_face.is_some();
             if let Some(face) = source_face {
                 font.family = face.family();
@@ -166,17 +240,28 @@ pub(super) fn editor_job(
             let native_width = ctx.fonts_mut(|f| f.layout_no_wrap(line.text.clone(), font.clone(), Color32::BLACK).size().x);
             let target_width = ((line.rect[2] - line.rect[0]) * look.size / base.max(0.01)) as f32 * scale;
             let spacing = if original_face { (target_width - native_width) / line.text.chars().count().saturating_sub(1).max(1) as f32 } else { 0.0 };
-            job.append(
-                text.get(range).unwrap_or_default(),
-                0.0,
-                egui::TextFormat {
-                    font_id: font,
-                    extra_letter_spacing: spacing + ed.extras.char_spacing as f32 * scale,
-                    color: color32(look.color),
-                    italics: look.italic && !embedded,
-                    ..Default::default()
-                },
-            );
+            let piece = text.get(range).unwrap_or_default();
+            let format = egui::TextFormat {
+                font_id: font,
+                extra_letter_spacing: spacing + ed.extras.char_spacing as f32 * scale,
+                color: color32(look.color),
+                italics: look.italic && !embedded,
+                ..Default::default()
+            };
+            // What the font lacks is shown in the face the rewrite copies its outlines from.
+            let fallback = if original_face {
+                crate::text_runs::editor_fallback(
+                    ctx,
+                    faces,
+                    ed.page,
+                    line,
+                    source_look(&line.base_font, base, line.color, line.bold, line.italic).bold,
+                    piece,
+                )
+            } else {
+                Arc::default()
+            };
+            append_span(&mut job, piece, format, ui_font, &fallback, faces);
         }
     } else {
         job.append(
@@ -198,7 +283,7 @@ pub(super) fn editor_job(
 pub(super) fn editor_galley(
     ctx: &egui::Context,
     ed: &LineEditor,
-    faces: &BTreeMap<String, FontRef>,
+    faces: &crate::text_runs::EditorFaces<'_>,
     text: &str,
     scale: f32,
     width: f32,

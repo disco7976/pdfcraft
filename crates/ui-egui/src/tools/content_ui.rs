@@ -38,24 +38,86 @@ use crate::canvas::page_parts::{Owner, PageLayer, PagePart, PagePress};
 use crate::edit_text_ui::{Typed, TypingHistory};
 
 /// The first character of a draft that can't be drawn, as the engine decides it (it refuses
-/// such text, #125): outside the standard fonts and not shaped with the Arabic face.
-pub(crate) fn undrawable(d: &TextDraft, memo: &UndrawableMemo) -> Option<char> {
+/// such text, #125): no face of the fallback chain draws it ([`FaceSlot::None`]), with the faces
+/// of the session `faces` (the bundled ones when there is none). For text in a chosen font the
+/// writer's runs say it (`runs`, when they are of this text).
+///
+/// [`FaceSlot::None`]: pdfcraft_fonts::FaceSlot::None
+pub(crate) fn undrawable(d: &TextDraft, memo: &UndrawableMemo, faces: &crate::text_runs::SessionFaces, runs: &RunsMemo) -> Option<char> {
     // Checked as `finish` will commit it: without trailing whitespace.
     let t = AddedText { text: d.text.trim_end().to_string(), rect: d.rect, ..d.style.clone() };
-    if let Some((key, c)) = memo.borrow().as_ref()
+    let generation = faces.generation();
+    if let Some((key, at, c)) = memo.borrow().as_ref()
         && *key == t
+        && *at == generation
     {
         return *c;
     }
-    let c = pdfcraft_engine::first_undrawable(&t);
-    *memo.borrow_mut() = Some((t, c));
+    let c = match faces.0.as_deref() {
+        Some(faces) => pdfcraft_engine::first_undrawable_with(&t, faces),
+        None => pdfcraft_engine::first_undrawable(&t),
+    };
+    // A chosen font: what no face of its chain draws, as its runs say. Text shaped with a face
+    // of its own (Arabic, Hebrew, Thai) is the writer's to refuse.
+    let c = c.or_else(|| {
+        if t.font_resource.is_none() || pdfcraft_fonts::source_shaping::required(&t.text) {
+            return None;
+        }
+        let runs = runs.of(d.page, &d.text, &d.style, generation)?;
+        runs.iter()
+            .filter(|r| r.slot == pdfcraft_fonts::FaceSlot::None && r.range.end <= t.text.len())
+            .find_map(|r| d.text.get(r.range.clone()).and_then(|s| s.chars().find(|c| !c.is_whitespace() && *c != '\r')))
+    });
+    *memo.borrow_mut() = Some((t, generation, c));
     c
 }
 
-/// The last draft [`undrawable`] checked and its answer: the check lays the text out (and shapes
-/// Arabic), too slow to repeat every frame for long text, so it reruns only when the text or
-/// anything that changes its layout does.
-pub(crate) type UndrawableMemo = std::cell::RefCell<Option<(AddedText, Option<char>)>>;
+/// The last draft [`undrawable`] checked, at which generation of the session's faces, and its
+/// answer: the check lays the text out (and shapes Arabic), too slow to repeat every frame for
+/// long text, so it reruns only when the text, anything that changes its layout, or the faces do.
+pub(crate) type UndrawableMemo = std::cell::RefCell<Option<(AddedText, u64, Option<char>)>>;
+
+/// The key of a draft's runs: its page, text and style, and the faces' generation.
+type RunsKey = (usize, String, AddedText, u64);
+
+/// The runs the writer draws the open draft in ([`pdfcraft_engine::Document::added_text_runs`]),
+/// kept until the text, its style or the faces change. A cache: two are always equal.
+#[derive(Clone, Default)]
+pub(crate) struct RunsMemo(std::cell::RefCell<Option<(RunsKey, Arc<Vec<pdfcraft_engine::AddedRun>>)>>);
+
+impl RunsMemo {
+    /// The runs of `text` in `style` on `page` with the faces of `generation`, if they are kept.
+    fn of(&self, page: usize, text: &str, style: &AddedText, generation: u64) -> Option<Arc<Vec<pdfcraft_engine::AddedRun>>> {
+        let memo = self.0.borrow();
+        let ((p, t, s, g), runs) = memo.as_ref()?;
+        (*p == page && t == text && s == style && *g == generation).then(|| Arc::clone(runs))
+    }
+
+    /// The runs of the draft `d` on its page of `doc`, laid out again when anything they depend
+    /// on changed. Reads no file.
+    fn get(&self, doc: &Document, d: &TextDraft, faces: &crate::text_runs::SessionFaces) -> Arc<Vec<pdfcraft_engine::AddedRun>> {
+        let generation = faces.generation();
+        if let Some(runs) = self.of(d.page, &d.text, &d.style, generation) {
+            return runs;
+        }
+        let t = AddedText { text: d.text.clone(), ..d.style.clone() };
+        let runs = Arc::new(doc.added_text_runs(d.page, &t, faces.resolver()));
+        *self.0.borrow_mut() = Some(((d.page, d.text.clone(), d.style.clone(), generation), Arc::clone(&runs)));
+        runs
+    }
+}
+
+impl PartialEq for RunsMemo {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for RunsMemo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RunsMemo")
+    }
+}
 
 /// The warning shown for text with `c` in it.
 pub(crate) fn undrawable_message(c: char) -> String {
@@ -119,6 +181,9 @@ pub struct TextDraft {
     pub selection: Option<TextSelection>,
     /// The box's own Undo history, from the text the box opened with.
     pub(crate) history: TypingHistory,
+    /// The faces of the writer's runs that are ready to draw, from the last pass that asked
+    /// ([`crate::text_runs::register`]).
+    pub(crate) faces: crate::text_runs::ReadyFaces,
 }
 
 /// Two drafts are equal when everything the user sees and commits is: the history is how the box got
@@ -140,7 +205,7 @@ impl TextDraft {
     /// `text` in `style`: nothing selected, no focus requested, and an Undo history that starts at `text`.
     pub fn new(page: usize, index: Option<usize>, rect: [f64; 4], text: String, style: AddedText) -> TextDraft {
         let history = TypingHistory::new(Typed::of(text.clone(), None, style.aligns.clone()));
-        TextDraft { page, index, rect, text, style, focus: false, selection: None, history }
+        TextDraft { page, index, rect, text, style, focus: false, selection: None, history, faces: Default::default() }
     }
 
     /// Typing the page doesn't have yet: Undo takes it back in the box before touching the document.
@@ -242,7 +307,10 @@ pub struct ContentView {
     preview: Option<Preview>,
     drawn: Option<DraftPaint>,
     undrawable: UndrawableMemo,
-    layout: Option<(AddedText, f32, f64, [f64; 4])>,
+    layout: Option<(AddedText, f32, f64, usize, [f64; 4])>,
+    /// The session's text faces, as the page body last set them.
+    pub(crate) faces: crate::text_runs::SessionFaces,
+    runs: RunsMemo,
 }
 
 impl ContentView {
@@ -270,7 +338,14 @@ impl ContentView {
     /// The draft's first character the standard fonts can't draw. Such a draft is kept open, and
     /// counts as unsaved work, until it is corrected or discarded.
     pub(crate) fn blocked(&self) -> Option<char> {
-        self.draft.as_ref().and_then(|d| undrawable(d, &self.undrawable))
+        self.draft.as_ref().and_then(|d| undrawable(d, &self.undrawable, &self.faces, &self.runs))
+    }
+
+    /// The character the box's warning names: [`Self::blocked`], but not while an input method
+    /// composes, whose marked text is not the text yet (spec §2.9: no notices while composing).
+    pub(crate) fn blocked_shown(&self) -> Option<char> {
+        let composing = self.draft.as_ref().is_some_and(|d| d.history.composing());
+        self.blocked().filter(|_| !composing)
     }
 
     /// Keeps a blocked draft open and focused instead of finishing or replacing it.
@@ -852,10 +927,17 @@ struct AddedTextHost<'a> {
     view: craft::behavior::CanvasView,
     layout: BoxLayout,
     laid_out: Option<(String, Vec<Option<pdfcraft_engine::TextAlign>>, Arc<egui::Galley>)>,
+    /// What the runs of the text the writer draws are worked out with: the document, the session's
+    /// faces, and the kept runs.
+    doc: &'a Document,
+    faces: &'a crate::text_runs::SessionFaces,
+    runs: &'a RunsMemo,
 }
 
 impl AddedTextHost<'_> {
-    /// The galley of the draft's text now, laid out again only when the text or its alignments changed.
+    /// The galley of the draft's text now, laid out again only when the text or its alignments changed
+    /// (or a face it is shown in became ready). Each run is in the face the writer draws it with: the
+    /// text is segmented again for each edit, a composition's marked text included.
     fn galley(&mut self) -> Arc<egui::Galley> {
         if let Some((text, aligns, galley)) = &self.laid_out
             && *text == self.draft.text
@@ -863,8 +945,8 @@ impl AddedTextHost<'_> {
         {
             return Arc::clone(galley);
         }
-        let BoxLayout { font, color, letter_spacing, wrap, .. } = &self.layout;
-        let galley = aligned_galley(&self.ctx, &self.draft.text, &self.draft.style, font, *color, *letter_spacing, *wrap);
+        let runs = crate::text_runs::added_runs(&self.runs.get(self.doc, self.draft, self.faces), &self.draft.faces);
+        let galley = aligned_galley(&self.ctx, &self.draft.text, &self.draft.style, &runs, &self.layout);
         self.laid_out = Some((self.draft.text.clone(), self.draft.style.aligns.clone(), Arc::clone(&galley)));
         galley
     }
@@ -894,6 +976,14 @@ impl AddedTextHost<'_> {
 impl TextEditorHost for AddedTextHost<'_> {
     fn text(&self) -> &str {
         &self.draft.text
+    }
+
+    /// Asks for the faces of the writer's runs; one that became ready lays the text out again.
+    fn lay_out(&mut self, cx: &craft::text::ui::editor::HostCx<'_>) {
+        let runs = self.runs.get(self.doc, self.draft, self.faces);
+        if crate::text_runs::register(cx, runs.iter().filter_map(|r| r.face.as_ref()), &mut self.draft.faces) {
+            self.laid_out = None;
+        }
     }
 
     fn replace(&mut self, range: Range<usize>, text: &str, kind: EditKind) -> Option<usize> {
@@ -1029,7 +1119,8 @@ fn draft_session(
     let cv = &mut session.content;
     let draft = cv.draft.as_mut().filter(|d| d.page == page)?;
     let font = crate::edit_text_ui::editor_font(&draft.style, (draft.style.size as f32 * zoom).clamp(1.0, 300.0));
-    grow(&ctx, draft, &mut cv.layout, &font, zoom, page_width);
+    let runs = crate::text_runs::added_runs(&cv.runs.get(doc, draft, &cv.faces), &draft.faces);
+    grow(&ctx, draft, &mut cv.layout, &runs, &font, zoom, page_width);
     let r = frame.screen_rect(draft.rect);
     let source_rect = draft.index.map(|_| frame.screen_rect(draft.style.rect));
     // Where the least width is wider than the box, the editor reaches past it away from the edge its
@@ -1060,7 +1151,7 @@ fn draft_session(
     // canvas background: that press is the one that opened it, not a click away from it.
     let fresh = if body.pass.is_some() { std::mem::replace(&mut draft.focus, false) } else { draft.focus };
     let mut selection = draft.selection.unwrap_or_else(|| TextSelection::caret_at(draft.text.chars().count()));
-    let mut host = AddedTextHost { draft, ctx: ctx.clone(), view: body.view, layout, laid_out: None };
+    let mut host = AddedTextHost { draft, ctx: ctx.clone(), view: body.view, layout, laid_out: None, doc, faces: &cv.faces, runs: &cv.runs };
     let paper = Rect::from_min_size(at, egui::vec2(width, host.galley().rect.height() + INSET.y * 2.0));
     let editor = TextEditor::new(tl!("Added text"), &mut host, Bind::bound(&mut selection)).esc_commits(false).id(editor_id);
     let output = if fresh { editor.request_focus(FocusRequest::Take) } else { editor }.show_at(ui, paper);
@@ -1077,8 +1168,9 @@ fn draft_session(
     if let Some(d) = cv.draft.as_mut() {
         d.selection = Some(selection);
     }
-    // Page text is drawn with the standard fonts; anything else would be saved as `?` (#125).
-    let blocked = cv.blocked();
+    // Text no face draws can't be saved (#125). Not while an input method composes: its marked text
+    // is not the text yet.
+    let blocked = cv.blocked_shown();
     let (mut done, mut discard) = (false, false);
     // Hung below the box (above when there is no room), in place of production's bar beside it; the
     // warning for text the fonts can't draw is its first member.
@@ -1116,16 +1208,19 @@ fn draft_session(
 fn grow(
     ctx: &egui::Context,
     draft: &mut TextDraft,
-    cache: &mut Option<(AddedText, f32, f64, [f64; 4])>,
+    cache: &mut Option<(AddedText, f32, f64, usize, [f64; 4])>,
+    runs: &[crate::text_runs::ShownRun],
     font: &egui::FontId,
     zoom: f32,
     page_width: f64,
 ) {
     let text = AddedText { text: draft.text.clone(), ..draft.style.clone() };
-    if let Some((key, z, width, rect)) = cache.as_ref()
+    let ready = draft.faces.len();
+    if let Some((key, z, width, faces, rect)) = cache.as_ref()
         && *key == text
         && *z == zoom
         && *width == page_width
+        && *faces == ready
     {
         draft.rect = *rect;
         return;
@@ -1134,14 +1229,15 @@ fn grow(
     if draft.index.is_some() && draft.text == draft.style.text {
         draft.rect = source;
     } else {
-        let natural = ctx.fonts_mut(|f| f.layout_no_wrap(draft.text.clone(), font.clone(), Color32::BLACK).size().x) as f64 / zoom as f64;
+        let (job, _) = crate::text_runs::runs_job(&draft.text, 0, runs, font, Color32::BLACK, 0.0, f32::INFINITY);
+        let natural = ctx.fonts_mut(|f| f.layout_job(job).size().x) as f64 / zoom as f64;
         let width = natural.max(pdfcraft_engine::added_text_width(&text)) + 2.0;
         let available = page_width - source[0];
         let width = width.max(source[2] - source[0]).min(available.max(1.0));
         draft.rect = [source[0], source[1], source[0] + width, source[3]];
         draft.rect = pdfcraft_engine::added_text_rect(&AddedText { rect: draft.rect, ..text.clone() });
     }
-    *cache = Some((text, zoom, page_width, draft.rect));
+    *cache = Some((text, zoom, page_width, ready, draft.rect));
 }
 
 /// A finished draft as an edit: new text is added (and selected once it exists), retyped text
@@ -1185,20 +1281,24 @@ fn aligned_galley(
     ctx: &egui::Context,
     text: &str,
     style: &AddedText,
-    font: &egui::FontId,
-    color: Color32,
-    letter_spacing: f32,
-    wrap: f32,
+    runs: &[crate::text_runs::ShownRun],
+    layout: &BoxLayout,
 ) -> std::sync::Arc<egui::Galley> {
     use pdfcraft_engine::TextAlign;
-    let job = |text: &str, align: TextAlign| {
-        let mut job = spaced_job(text, font, color, letter_spacing, wrap, egui::Align::Min);
+    let BoxLayout { font, color, letter_spacing, wrap, .. } = layout;
+    let (color, letter_spacing, wrap) = (*color, *letter_spacing, *wrap);
+    // The piece of `text` from `offset`, each run in its face, on one baseline as the page sets it.
+    let laid = |piece: &str, offset: usize, align: TextAlign| {
+        let (mut job, rises) = crate::text_runs::runs_job(piece, offset, runs, font, color, letter_spacing, wrap);
+        job.halign = egui::Align::Min;
         job.justify = align == TextAlign::Justify;
-        job
+        let mut galley = ctx.fonts_mut(|f| f.layout_job(job));
+        crate::text_runs::share_baseline(&mut galley, &rises);
+        galley
     };
     let uniform = text.split('\n').enumerate().all(|(i, _)| style.paragraph_align(i) == style.align);
     if uniform && style.align != TextAlign::Center && style.align != TextAlign::Right {
-        return ctx.fonts_mut(|f| f.layout_job(job(text, style.align)));
+        return laid(text, 0, style.align);
     }
     // Each paragraph on its own (egui aligns a whole job one way), its rows moved within the
     // box's width, then joined in order: the caret and selection see one text.
@@ -1209,7 +1309,7 @@ fn aligned_galley(
         // The last paragraph keeps a trailing break, as egui's own split does.
         let last = end + 1 == text.len();
         let piece = if last { text.get(start..).unwrap_or_default() } else { paragraph };
-        let mut galley = ctx.fonts_mut(|f| f.layout_job(job(piece, style.paragraph_align(i))));
+        let mut galley = laid(piece, start, style.paragraph_align(i));
         let g = std::sync::Arc::make_mut(&mut galley);
         for placed in &mut g.rows {
             let free = (wrap - placed.row.size.x).max(0.0);
@@ -1226,7 +1326,7 @@ fn aligned_galley(
         }
         start = end + 1;
     }
-    let whole = std::sync::Arc::new(spaced_job(text, font, color, letter_spacing, wrap, egui::Align::Min));
+    let whole = std::sync::Arc::new(crate::text_runs::runs_job(text, 0, runs, font, color, letter_spacing, wrap).0);
     std::sync::Arc::new(egui::Galley::concat(whole, &galleys, ctx.pixels_per_point()))
 }
 
@@ -1724,17 +1824,6 @@ pub(crate) fn image_panel(ui: &mut egui::Ui, img: &pdfcraft_engine::AddedImage) 
     out
 }
 
-/// The editor's layout of added text with character spacing. The page puts the spacing after every
-/// character, the last of a line included (`latin_width`), while epaint puts it only between
-/// characters: the wrap width gives up one spacing so both break lines at the same place.
-fn spaced_job(text: &str, font: &egui::FontId, color: Color32, letter_spacing: f32, wrap_width: f32, halign: egui::Align) -> egui::text::LayoutJob {
-    let format = egui::TextFormat { font_id: font.clone(), color, extra_letter_spacing: letter_spacing, ..Default::default() };
-    let mut job = egui::text::LayoutJob::single_section(text.to_owned(), format);
-    job.wrap.max_width = (wrap_width - letter_spacing).max(0.0);
-    job.halign = halign;
-    job
-}
-
 #[cfg(test)]
 mod tests {
     use egui_kittest::kittest::Queryable;
@@ -1924,7 +2013,7 @@ mod tests {
             let mut h = egui_kittest::Harness::new_ui_state(
                 move |ui, n: &mut usize| {
                     let font = egui::FontId::proportional(14.0);
-                    let job = spaced_job("AAAA BBBB", &font, Color32::BLACK, 10.0, wrap, egui::Align::Min);
+                    let job = crate::text_runs::runs_job("AAAA BBBB", 0, &[], &font, Color32::BLACK, 10.0, wrap).0;
                     *n = ui.fonts_mut(|f| f.layout_job(job)).rows.len();
                 },
                 n,
@@ -1941,7 +2030,7 @@ mod tests {
             let mut h = egui_kittest::Harness::new_ui_state(
                 |ui, w: &mut f32| {
                     let font = egui::FontId::proportional(14.0);
-                    let job = spaced_job("AAAA BBBB", &font, Color32::BLACK, 10.0, f32::INFINITY, egui::Align::Min);
+                    let job = crate::text_runs::runs_job("AAAA BBBB", 0, &[], &font, Color32::BLACK, 10.0, f32::INFINITY).0;
                     *w = ui.fonts_mut(|f| f.layout_job(job)).rect.width();
                 },
                 w,
@@ -1953,5 +2042,149 @@ mod tests {
         // Page width = width + 10 (spacing after the last character) > width + 5: the page wraps.
         assert_eq!(rows(width + 5.0), 2, "the saved text wraps here, so the editor must too");
         assert_eq!(rows(width + 10.0), 1, "and keeps the line when the spacing fits");
+    }
+
+    /// Fallbacks offered as if installed.
+    struct Installed(Vec<Arc<pdfcraft_fonts::FaceData>>);
+
+    impl pdfcraft_fonts::FaceResolver for Installed {
+        fn candidates(&self, _: &pdfcraft_fonts::ChainRequest) -> Vec<Arc<pdfcraft_fonts::FaceData>> {
+            self.0.clone()
+        }
+        fn by_key(&self, key: &pdfcraft_fonts::FaceKey) -> Option<Arc<pdfcraft_fonts::FaceData>> {
+            self.0.iter().find(|f| *f.postscript == *key.postscript && f.index == key.index).cloned()
+        }
+    }
+
+    /// A session offering the stand-in Han face as installed, a blank page open, and the bundled
+    /// Inter loaded as the user's face and put on page 0: its resource there.
+    fn session_with_a_latin_face() -> (pdfcraft_engine::Session, pdfcraft_engine::DocId, String) {
+        use pdfcraft_fonts::testing::{INTER, inter_as_han};
+        let mut han = pdfcraft_fonts::FaceData::read(
+            pdfcraft_fonts::FaceBytes::Shared(inter_as_han(INTER).unwrap().into()),
+            0,
+            pdfcraft_fonts::FaceOrigin::Installed,
+        )
+        .unwrap();
+        han.postscript = "TestHan-Regular".into();
+        let mut s = pdfcraft_engine::Session::new();
+        s.set_fallback_faces(Arc::new(Installed(vec![Arc::new(han)])));
+        let blank = s.create_blank(300.0, 200.0, 1).unwrap();
+        let id = s.open("blank.pdf", None, blank, None).unwrap();
+        let key = s.load_text_face(Arc::from(INTER), 0, pdfcraft_fonts::FaceOrigin::UserFile).unwrap();
+        s.apply(id, Edit::RegisterTextFace { page: 0, key: key.clone() }).unwrap();
+        let resource = s.get(id).unwrap().text_face_resource(0, &key).unwrap();
+        (s, id, resource)
+    }
+
+    /// The interface fonts with each face of `runs` served as a family of its own, as the document
+    /// faces serve them, and every such face marked ready in `ready`.
+    fn served(runs: &[pdfcraft_engine::AddedRun], ready: &mut crate::text_runs::ReadyFaces) -> egui::FontDefinitions {
+        let mut defs = egui::FontDefinitions::default();
+        for face in runs.iter().filter_map(|r| r.face.as_ref()) {
+            let key = crate::text_runs::face_key(face);
+            let mut data = egui::FontData::from_owned(face.bytes.as_ref().to_vec());
+            data.index = face.index;
+            defs.font_data.insert(key.clone(), Arc::new(data));
+            defs.families.insert(egui::FontFamily::Name(key.clone().into()), vec![key.clone()]);
+            ready.insert(key.clone(), egui::FontFamily::Name(key.into()));
+        }
+        defs
+    }
+
+    /// The font of the section `galley`'s char at byte `at` is in.
+    fn font_at(galley: &egui::Galley, at: usize) -> egui::FontId {
+        let section = galley.job.sections.iter().find(|s| s.byte_range.start.0 <= at && at < s.byte_range.end.0).unwrap();
+        section.format.font_id.clone()
+    }
+
+    /// Composing Chinese in the Add text box: the marked text is laid out with the writer's runs
+    /// on each keystroke, every character in a face that has its glyph, with no warning; once
+    /// committed and added, the page's fallback subset is the face the box showed the Chinese in,
+    /// and the edit reports the substitution once.
+    #[test]
+    fn composed_chinese_shows_in_the_face_the_page_saves_it_with() {
+        let (mut s, id, resource) = session_with_a_latin_face();
+        let style = AddedText { rect: [20.0, 120.0, 280.0, 180.0], size: 18.0, font_resource: Some(resource), ..AddedText::default() };
+        let mut cv = ContentView {
+            faces: crate::text_runs::SessionFaces(Some(s.text_faces())),
+            draft: Some(TextDraft::new(0, None, style.rect, String::new(), style)),
+            ..ContentView::default()
+        };
+        let doc = s.get(id).unwrap();
+        // Every face the text could take, served before typing starts (the queue's job).
+        let probe = AddedText { text: "AB中文ㄓ".into(), ..cv.draft.as_ref().unwrap().style.clone() };
+        let mut ready = crate::text_runs::ReadyFaces::new();
+        let defs = served(&doc.added_text_runs(0, &probe, cv.faces.resolver()), &mut ready);
+        cv.draft.as_mut().unwrap().faces = ready;
+        let ctx = egui::Context::default();
+        ctx.set_fonts(defs);
+        let layout =
+            |at: Pos2| BoxLayout { font: egui::FontId::proportional(18.0), color: Color32::BLACK, letter_spacing: 0.0, wrap: 500.0, origin: at };
+        let view = craft::behavior::CanvasView::new(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0)), Point::ORIGIN, 1.0);
+        let mut composing = None;
+        let mut committed = None;
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            let ContentView { draft, faces, runs, .. } = &mut cv;
+            let draft = draft.as_mut().unwrap();
+            let mut host = AddedTextHost { draft, ctx: ctx.clone(), view, layout: layout(Pos2::ZERO), laid_out: None, doc, faces, runs };
+            host.replace(0..0, "AB", EditKind::Typed);
+            // The input method's marked text, a keystroke at a time, then the candidate.
+            for marked in ["ㄓ", "中", "中文"] {
+                let len = host.draft.text.chars().count();
+                host.replace(2..len, marked, EditKind::Composing);
+                let galley = host.galley();
+                composing.get_or_insert_with(Vec::new).push((host.draft.text.clone(), galley));
+            }
+            host.replace(2..4, "中文", EditKind::Committed);
+            committed = Some(host.galley());
+        });
+        output.textures_delta.clear();
+        let han_key = |text: &str, galley: &egui::Galley| {
+            let at = text.find('中').unwrap();
+            font_at(galley, at)
+        };
+        for (text, galley) in composing.unwrap() {
+            for (at, c) in text.char_indices().filter(|(_, c)| *c != 'ㄓ') {
+                let font = font_at(&galley, at);
+                assert!(matches!(font.family, egui::FontFamily::Name(_)), "{c} is in a face of the writer's runs: {font:?}");
+                assert!(ctx.fonts_mut(|f| f.has_glyphs(&font, &c.to_string())), "{c} has a glyph, not .notdef, in {font:?}");
+            }
+        }
+        // While composing, a marked character no face draws is no warning yet.
+        // A keystroke as the box takes it, and the pass that lays it out.
+        let set = |cv: &mut ContentView, text: &str, kind: EditKind| {
+            let d = cv.draft.as_mut().unwrap();
+            d.text = text.into();
+            let now = d.typed();
+            d.history.record(kind, now);
+            let _ = cv.runs.get(doc, cv.draft.as_ref().unwrap(), &cv.faces);
+        };
+        set(&mut cv, "AB中ㄓ", EditKind::Composing);
+        assert_eq!(cv.blocked(), Some('ㄓ'), "no face of the chain draws it");
+        assert_eq!(cv.blocked_shown(), None, "but it is marked text, not yet the text");
+        set(&mut cv, "AB中文", EditKind::Committed);
+        assert_eq!(cv.blocked_shown(), None);
+        let committed = committed.unwrap();
+        let shown = han_key("AB中文", &committed);
+        assert!(s.get(id).unwrap().edit_notices.is_empty(), "nothing is said before the text is added");
+        let edit = cv.finish_draft(s.get(id).unwrap().added()).unwrap();
+        s.apply(id, edit).unwrap();
+        let said: Vec<_> = s.get(id).unwrap().edit_notices.iter().filter(|n| matches!(n, pdfcraft_engine::EditNotice::Substituted(_))).collect();
+        assert_eq!(said.len(), 1, "{said:?}");
+        // The saved page's fallback font is a subset of the face the box showed.
+        let saved = pdfcraft_cos::Document::open(s.save_bytes(id).unwrap()).unwrap();
+        let page = pdfcraft_model::pages(&saved)[0].dict.clone();
+        let res = saved.resolve(page.get(b"Resources").unwrap()).as_dict().unwrap().clone();
+        let fonts = saved.resolve(res.get(b"Font").unwrap()).as_dict().unwrap().clone();
+        let base: Vec<String> = fonts
+            .iter()
+            .filter(|(k, _)| k.starts_with(b"PCFb"))
+            .map(|(_, f)| String::from_utf8_lossy(saved.resolve(f).as_dict().unwrap().name(b"BaseFont").unwrap()).into_owned())
+            .collect();
+        assert_eq!(base.len(), 1, "{base:?}");
+        let postscript = base[0].split_once('+').map_or(base[0].as_str(), |(_, name)| name);
+        let egui::FontFamily::Name(family) = &shown.family else { panic!("{shown:?}") };
+        assert!(family.starts_with(&format!("pc-face-{postscript}-")), "the box showed 中 in {family}, the page draws it in {postscript}");
     }
 }
