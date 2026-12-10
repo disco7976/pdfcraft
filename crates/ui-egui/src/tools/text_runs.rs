@@ -175,7 +175,9 @@ pub(crate) fn append_runs(job: &mut egui::text::LayoutJob, text: &str, offset: u
     rises
 }
 
-/// A job for `text` (from `offset` of the runs' text) in `font` and the runs' faces.
+/// A job for `text` (from `offset` of the runs' text) in `font` and the runs' faces. Empty text is
+/// one empty section in `font`, so its row is as tall as a line of it (as `LayoutJob::simple`
+/// lays it out): an emptied text box keeps its height, and its bar stays below it.
 pub(crate) fn runs_job(
     text: &str,
     offset: usize,
@@ -187,7 +189,11 @@ pub(crate) fn runs_job(
 ) -> (egui::text::LayoutJob, Vec<f32>) {
     let base = egui::TextFormat { font_id: font.clone(), color, extra_letter_spacing: letter_spacing, ..Default::default() };
     let mut job = egui::text::LayoutJob::default();
-    let rises = append_runs(&mut job, text, offset, runs, &base);
+    let mut rises = append_runs(&mut job, text, offset, runs, &base);
+    if job.sections.is_empty() {
+        job.append("", 0.0, base);
+        rises.push(0.0);
+    }
     job.wrap.max_width = (wrap_width - letter_spacing).max(0.0);
     (job, rises)
 }
@@ -345,6 +351,16 @@ mod tests {
         }
         assert_eq!(LOADS_HERE.with(std::cell::Cell::get), 0, "no face was loaded on the interface thread");
         assert!(LOADS.load(std::sync::atomic::Ordering::Relaxed) >= before + 2, "both faces were loaded");
+    }
+
+    #[test]
+    fn empty_text_lays_out_a_row_as_tall_as_a_line_of_its_font() {
+        let font = FontId::proportional(20.0);
+        let mut fonts = egui::epaint::text::Fonts::new(egui::epaint::text::TextOptions::default(), egui::FontDefinitions::default());
+        let mut fonts = fonts.with_pixels_per_point(1.0);
+        let mut height = |text: &str| fonts.layout_job(runs_job(text, 0, &[], &font, Color32::BLACK, 0.0, f32::INFINITY).0).rect.height();
+        let (empty, line) = (height(""), height("A"));
+        assert!(line > 0.0 && (empty - line).abs() < 0.01, "empty {empty}, a line {line}");
     }
 
     #[test]
