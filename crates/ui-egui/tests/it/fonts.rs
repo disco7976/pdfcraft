@@ -115,7 +115,7 @@ fn weighted_families_draw_the_cjk_the_proportional_family_draws() {
     let mut compared = 0;
     for code in ["zh-hant", "zh-hans", "ja", "en"] {
         let mut fonts = Fonts::new(TextOptions::default(), definitions(code));
-        for text in ["繁體中文說嘅", CHINESE, JAPANESE] {
+        for text in [TRADITIONAL, CHINESE, JAPANESE] {
             if !fonts.has_glyphs(&FontId::proportional(13.0), text) {
                 continue;
             }
@@ -128,6 +128,45 @@ fn weighted_families_draw_the_cjk_the_proportional_family_draws() {
     }
     if compared == 0 {
         eprintln!("skipping weighted_families_draw_the_cjk_the_proportional_family_draws: no CJK face bundled (set CRAFT_FONTS_DIR to run it)");
+    }
+}
+
+const TRADITIONAL: &str = "繁體中文說嘅";
+
+/// The weighted families the editors use, and the proportional one.
+fn text_families() -> Vec<FontId> {
+    ["semibold", "medium"].into_iter().map(|f| FontId::new(13.0, FontFamily::Name(f.into()))).chain([FontId::proportional(13.0)]).collect()
+}
+
+/// With the bundled Traditional Chinese face, Traditional Chinese text has real glyphs in the
+/// proportional, `semibold` and `medium` families with no installed font (as with
+/// `PDFCRAFT_SYSTEM_FONTS=0`): in the stack itself, leading the Han faces, when the interface is
+/// Traditional Chinese, and as the last layer egui asks otherwise, which the stack does not hold,
+/// so nothing parses the face before a character needs it.
+#[test]
+fn traditional_chinese_draws_in_every_family_from_the_bundled_face() {
+    let Some(hant) = pdfcraft_fonts::document_hant_font() else {
+        eprintln!("skipping traditional_chinese_draws_in_every_family_from_the_bundled_face: no Hant face bundled (set SXPDF_HANT_FONT to run it)");
+        return;
+    };
+    let name = hant.name();
+    let defs = definitions("zh-hant");
+    let chain = &defs.families[&FontFamily::Proportional];
+    let first_han = chain.iter().position(|n| n == &name || pdfcraft_fonts::CRAFT_FONTS.iter().any(|f| f.is_cjk() && f.name() == *n));
+    assert_eq!(first_han.map(|i| chain[i].as_str()), Some(name.as_str()), "the Hant face leads the Han faces: {chain:?}");
+    let mut fonts = Fonts::new(TextOptions::default(), defs);
+    for id in text_families() {
+        assert!(fonts.has_glyphs(&id, TRADITIONAL), "zh-hant: {id:?} lacks {TRADITIONAL}");
+    }
+    for code in ["en", "ja", "zh-hans"] {
+        let defs = definitions(code);
+        assert!(!defs.font_data.contains_key(&name), "{code}: the stack holds the Hant face, so egui parses it at start-up");
+        let provider = pdfcraft_ui_egui::fonts::bundled_hant_provider().expect("the build has the face");
+        let mut fonts = Fonts::new(TextOptions::default(), defs).with_font_providers(vec![provider]);
+        for id in text_families() {
+            assert!(fonts.has_glyphs(&id, TRADITIONAL), "{code}: {id:?} lacks {TRADITIONAL}");
+        }
+        assert!(fonts.has_glyphs(&FontId::proportional(13.0), "PdfCraft"));
     }
 }
 

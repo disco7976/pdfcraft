@@ -2221,8 +2221,10 @@ mod tests {
             d.history.record(kind, now);
             let _ = cv.runs.get(doc, cv.draft.as_ref().unwrap(), &cv.faces);
         };
-        set(&mut cv, "AB中ㄓ", EditKind::Composing);
-        assert_eq!(cv.blocked(), Some('ㄓ'), "no face of the chain draws it");
+        // A private-use character no face has (Bopomofo such as ㄓ is drawn by the bundled
+        // Traditional Chinese face when the build has one).
+        set(&mut cv, "AB中\u{10FFFD}", EditKind::Composing);
+        assert_eq!(cv.blocked(), Some('\u{10FFFD}'), "no face of the chain draws it");
         assert_eq!(cv.blocked_shown(), None, "but it is marked text, not yet the text");
         set(&mut cv, "AB中文", EditKind::Committed);
         assert_eq!(cv.blocked_shown(), None);

@@ -4,8 +4,13 @@
 
 use std::sync::{Arc, LazyLock};
 
-use craft::ui::fonts::{CjkRows, Emoji, Family, FontRef, I18nScripts, NoCandidates, SEMIBOLD, SystemCandidates, UiFonts, noto_emoji};
-use egui::epaint::text::{FallbackAlign, FontData, FontTweak, HintingTarget, SmoothHinting};
+use craft::ui::fonts::{
+    CjkRows, EmbeddedFace, Emoji, Family, FontRef, I18nScripts, NoCandidates, SEMIBOLD, SystemCandidates, UiFonts, han_for_locale, noto_emoji,
+};
+use craft_i18n::Han;
+use egui::epaint::text::{
+    FallbackAlign, FallbackRequest, FontData, FontInsert, FontPriority, FontProvider, FontTweak, HintingTarget, InsertFontFamily, SmoothHinting,
+};
 
 use crate::i18n::{LANGUAGES, Lang};
 
@@ -51,7 +56,8 @@ fn own_face(platform: FontPolicyPlatform, name: &str, bytes: &'static [u8]) -> F
 
 /// The interface font stack for `lang`: Inter and JetBrains Mono first, then the craft-fonts faces
 /// (none without `CRAFT_FONTS_DIR`) and installed system fonts on demand, unless
-/// `PDFCRAFT_SYSTEM_FONTS=0`. Install it with [`UiFonts::install`] when the language changes.
+/// `PDFCRAFT_SYSTEM_FONTS=0`, and the bundled Traditional Chinese face where the build has one
+/// ([`HantLayer`]). Install it with [`UiFonts::install`] when the language changes.
 pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
     let platform = current_platform();
     let proportional = FontRef::proportional();
@@ -60,6 +66,8 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
     let semibold = FontRef::named(SEMIBOLD);
     let codes: Vec<&str> = LANGUAGES.iter().map(|l| l.code).collect();
     let system_fonts_off = std::env::var_os("PDFCRAFT_SYSTEM_FONTS").is_some_and(|v| v == "0");
+    let locale = os_locale();
+    let hant_layer = HantLayer::for_language(lang.code(), locale.as_deref());
     let mut emoji = Emoji::default();
     emoji.monochrome = noto_emoji();
     let fonts = UiFonts::new(&SCRIPTS)
@@ -74,15 +82,85 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
         // and other text symbols.
         .egui_face("Hack", &[proportional, monospace, medium, semibold])
         .emoji(emoji)
+        .craft_faces(hant_layer.leading_faces())
         .craft_faces(pdfcraft_fonts::CRAFT_FONTS)
         .languages(&codes)
         .ui_language(lang.code())
         .cjk_rows(CjkRows::Grow);
-    let fonts = match os_locale() {
-        Some(locale) => fonts.os_locale(&locale),
+    let fonts = match &locale {
+        Some(locale) => fonts.os_locale(locale),
+        None => fonts,
+    };
+    let fonts = match hant_layer.provider() {
+        Some(provider) => fonts.system_provider(provider),
         None => fonts,
     };
     if system_fonts_off { fonts.on_demand(Arc::new(NoCandidates)) } else { fonts.on_demand(Arc::new(SystemCandidates)) }
+}
+
+/// Where the bundled Traditional Chinese face ([`pdfcraft_fonts::document_hant_font`], native
+/// builds given `SXPDF_HANT_FONT`) goes in the interface stack.
+#[derive(Clone, Copy, Debug)]
+enum HantLayer {
+    /// The build has none (always on the web).
+    None,
+    /// The interface language or the OS locale is Traditional Chinese: a craft face, so the stack
+    /// orders it first among the Han faces for Traditional Chinese and one line keeps one face.
+    /// egui then parses it when it first lays text out, from the embedded bytes (no file is read).
+    Stack,
+    /// Any other language: the last layer of every family, after the stack's own faces and the
+    /// installed faces the on-demand loader has added. egui asks for it only when a Han or
+    /// Bopomofo character has no face, so the face is not parsed at start-up.
+    Lazy(&'static EmbeddedFace),
+}
+
+impl HantLayer {
+    fn for_language(ui_language: &str, os_locale: Option<&str>) -> Self {
+        let Some(face) = pdfcraft_fonts::document_hant_font().filter(|_| !cfg!(target_arch = "wasm32")) else { return Self::None };
+        if matches!(han_for_locale(ui_language, os_locale), Some(Han::Traditional | Han::HongKong)) { Self::Stack } else { Self::Lazy(face) }
+    }
+
+    fn leading_faces(self) -> &'static [EmbeddedFace] {
+        match self {
+            Self::Stack => pdfcraft_fonts::HANT_FONTS,
+            Self::None | Self::Lazy(_) => &[],
+        }
+    }
+
+    fn provider(self) -> Option<Arc<dyn FontProvider>> {
+        match self {
+            Self::Lazy(face) => Some(Arc::new(BundledHant(face))),
+            Self::None | Self::Stack => None,
+        }
+    }
+}
+
+/// The bundled Traditional Chinese face as a font provider: egui asks it for a Han, Bopomofo or
+/// CJK punctuation character that none of a family's faces has, and it answers with the face when
+/// the face has that character. Given to the stack as its system provider (the build has none
+/// of its own), which the stack asks after its configured faces.
+struct BundledHant(&'static EmbeddedFace);
+
+impl FontProvider for BundledHant {
+    fn font_for(&self, request: &FallbackRequest<'_>) -> Option<FontInsert> {
+        let c = request.cluster.chars().next()?;
+        let wanted = pdfcraft_fonts::chain::is_han(c)
+            || pdfcraft_fonts::chain::is_cjk_punctuation(c)
+            || matches!(c, '\u{3100}'..='\u{312F}' | '\u{31A0}'..='\u{31BF}');
+        // The coverage is built once, the first time a character gets here.
+        if !wanted || !pdfcraft_fonts::bundled_face(self.0).coverage.has(c) {
+            return None;
+        }
+        let data = FontData { index: self.0.index, ..FontData::from_static(self.0.bytes) };
+        Some(FontInsert::new(&self.0.name(), data, vec![InsertFontFamily { family: request.family.clone(), priority: FontPriority::Lowest }]))
+    }
+}
+
+/// The bundled Traditional Chinese face as the provider the interface asks last, when the build
+/// has one; for tests that lay text out with [`UiFonts::stack`]'s definitions, which hold no
+/// provider.
+pub fn bundled_hant_provider() -> Option<Arc<dyn FontProvider>> {
+    pdfcraft_fonts::document_hant_font().filter(|_| !cfg!(target_arch = "wasm32")).map(|face| Arc::new(BundledHant(face)) as Arc<dyn FontProvider>)
 }
 
 const INTER_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/Inter-Medium.ttf");
@@ -130,6 +208,31 @@ mod tests {
         defs.font_data.insert("JetBrainsMono".to_owned(), Arc::new(own_face(platform, "JetBrainsMono", JETBRAINS_MONO)));
         defs.families.insert(FontFamily::Monospace, vec!["JetBrainsMono".to_owned()]);
         defs
+    }
+
+    /// The bundled Traditional Chinese face joins the stack for a Traditional Chinese interface
+    /// language or OS locale, and is otherwise only the provider asked last, so an English start
+    /// parses it nowhere.
+    #[test]
+    fn the_hant_face_is_in_the_stack_only_for_traditional_chinese() {
+        let Some(face) = pdfcraft_fonts::document_hant_font() else {
+            assert!(matches!(HantLayer::for_language("zh-hant", None), HantLayer::None));
+            assert!(bundled_hant_provider().is_none());
+            return;
+        };
+        for (ui, locale) in [("zh-hant", None), ("en", Some("zh_TW.UTF-8")), ("en", Some("zh-HK"))] {
+            let layer = HantLayer::for_language(ui, locale);
+            assert!(matches!(layer, HantLayer::Stack) && layer.provider().is_none(), "{ui} {locale:?}: {layer:?}");
+            assert!(std::ptr::eq(&layer.leading_faces()[0], face));
+        }
+        for (ui, locale) in [("en", None), ("zh-hans", Some("zh_TW")), ("ja", Some("zh_TW")), ("en", Some("zh_CN"))] {
+            let layer = HantLayer::for_language(ui, locale);
+            assert!(matches!(layer, HantLayer::Lazy(_)) && layer.leading_faces().is_empty() && layer.provider().is_some(), "{ui} {locale:?}");
+        }
+        let provider = bundled_hant_provider().unwrap();
+        let ask = |cluster: &str| provider.font_for(&FallbackRequest { cluster, family: &egui::FontFamily::Name(SEMIBOLD.into()) });
+        assert!(ask("嘅").is_some_and(|insert| insert.name == face.name()));
+        assert!(ask("A").is_none() && ask("\u{10FFFD}").is_none(), "only Han, Bopomofo and CJK punctuation the face has");
     }
 
     #[test]
