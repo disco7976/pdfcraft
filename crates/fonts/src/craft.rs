@@ -10,6 +10,24 @@ pub use craft_fonts_build::EmbeddedFace;
 
 include!(concat!(env!("OUT_DIR"), "/craft_fonts.rs"));
 
+// `HANT_FONTS`: the native-only Traditional Chinese face (LXGW WenKai TC Regular) from
+// `SXPDF_HANT_FONT` or craft-fonts' `fonts/traditional-chinese-manifest.txt`; empty without either
+// and on wasm. Kept apart from `CRAFT_FONTS` so the interface stack adds it only where it is
+// wanted (`crates/ui-egui/src/fonts.rs`) instead of parsing it in every build's first frame.
+include!(concat!(env!("OUT_DIR"), "/hant_fonts.rs"));
+
+/// The bundled Traditional Chinese face for documents and the interface: the first `Hant` face
+/// of [`HANT_FONTS`]. `None` when the build has none (no `SXPDF_HANT_FONT`, no craft-fonts
+/// Traditional Chinese manifest, or the web build).
+pub fn document_hant_font() -> Option<&'static EmbeddedFace> {
+    HANT_FONTS.iter().find(|f| f.has_script("Hant"))
+}
+
+/// Every embedded face: the craft-fonts faces, then the bundled Traditional Chinese one.
+pub fn bundled_faces() -> impl Iterator<Item = &'static EmbeddedFace> + Clone {
+    CRAFT_FONTS.iter().chain(HANT_FONTS)
+}
+
 /// The `Jpan` craft-fonts faces in the order the interface prefers them: BIZ UDPGothic (a UI
 /// face) first, then the rest in manifest order. Empty without craft-fonts.
 pub fn ui_japanese_fonts() -> Vec<&'static EmbeddedFace> {
@@ -91,25 +109,48 @@ fn hebrew_face(faces: &[EmbeddedFace], bold: bool) -> Option<&EmbeddedFace> {
     hebr().find(|f| f.style == style).or_else(|| hebr().find(|f| f.style == "Regular")).or_else(|| hebr().next())
 }
 
-/// Interface CJK faces in fallback order for the UI language: Simplified Chinese first when
-/// `prefer_hans`, otherwise Japanese first (the historical default).
+/// The script whose interface CJK faces lead for a UI language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CjkLead {
+    /// Japanese first (the historical default).
+    Jpan,
+    /// Simplified Chinese first.
+    Hans,
+    /// Traditional Chinese first (`zh-hant`).
+    Hant,
+}
+
+impl CjkLead {
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Jpan => "Jpan",
+            Self::Hans => "Hans",
+            Self::Hant => "Hant",
+        }
+    }
+}
+
+/// Interface CJK faces in fallback order for the UI language: the `lead` script's faces first,
+/// then the other Chinese ones, then the Japanese ones (Japanese first, the historical default,
+/// for [`CjkLead::Jpan`]). The bundled Traditional Chinese face is among them.
 ///
 /// The order matters beyond glyph shapes. egui renders each character with the FIRST face that
 /// has its glyph, so with Japanese first a Simplified-only character (e.g. U+6B22 欢, absent
 /// from Japanese faces) lands in a different face than its neighbours; the mixed vertical
 /// metrics then sink it below the line. Preferring the UI language's face keeps one line in
 /// one face with one baseline.
-pub fn ui_cjk_fonts(prefer_hans: bool) -> Vec<&'static EmbeddedFace> {
-    order_cjk(CRAFT_FONTS.iter(), prefer_hans)
+pub fn ui_cjk_fonts(lead: CjkLead) -> Vec<&'static EmbeddedFace> {
+    order_cjk(bundled_faces(), lead)
 }
 
-fn order_cjk<'a>(faces: impl IntoIterator<Item = &'a EmbeddedFace>, prefer_hans: bool) -> Vec<&'a EmbeddedFace> {
-    let mut out: Vec<&'a EmbeddedFace> = faces.into_iter().filter(|f| f.has_script("Hans") || f.has_script("Jpan")).collect();
-    let first = if prefer_hans { "Hans" } else { "Jpan" };
-    // The preferred script's faces first (a face covering both counts as preferred); within each
-    // group the Japanese UI face (BIZ UDPGothic, not a serif) leads, otherwise manifest order
-    // (the sort is stable).
-    out.sort_by_key(|f| (!f.has_script(first), f.family != "BIZ UDPGothic"));
+fn order_cjk<'a>(faces: impl IntoIterator<Item = &'a EmbeddedFace>, lead: CjkLead) -> Vec<&'a EmbeddedFace> {
+    let mut out: Vec<&'a EmbeddedFace> = faces.into_iter().filter(|f| ["Hans", "Hant", "Jpan"].iter().any(|s| f.has_script(s))).collect();
+    let first = lead.tag();
+    // The preferred script's faces first (a face covering both counts as preferred), then the
+    // Chinese faces before the Japanese ones when Chinese leads; within each group the Japanese UI
+    // face (BIZ UDPGothic, not a serif) leads, otherwise manifest order (the sort is stable).
+    let chinese_lead = lead != CjkLead::Jpan;
+    out.sort_by_key(|f| (!f.has_script(first), chinese_lead && f.has_script("Jpan"), f.family != "BIZ UDPGothic"));
     out
 }
 
@@ -237,19 +278,27 @@ mod tests {
         let inter = EmbeddedFace { family: "Inter", style: "Regular", scripts: LATN, index: 0, bytes: BYTES, role: None };
         let faces = [biz_bold, biz, hans, inter];
         // Chinese mode: the Hans group first (manifest order), then Japanese.
-        let zh: Vec<&str> = order_cjk([&faces[0], &faces[2], &faces[1]], true).iter().map(|f| f.family).collect();
+        let zh: Vec<&str> = order_cjk([&faces[0], &faces[2], &faces[1]], CjkLead::Hans).iter().map(|f| f.family).collect();
         assert_eq!(zh, ["FakeHans", "BIZ UDPGothic", "BIZ UDPGothic"]);
         // Japanese mode keeps the historical default: the Japanese UI face first.
-        let ja: Vec<&str> = order_cjk([&faces[0], &faces[2], &faces[1]], false).iter().map(|f| f.family).collect();
+        let ja: Vec<&str> = order_cjk([&faces[0], &faces[2], &faces[1]], CjkLead::Jpan).iter().map(|f| f.family).collect();
         assert_eq!(ja, ["BIZ UDPGothic", "BIZ UDPGothic", "FakeHans"]);
         // Latin-only faces are never interface CJK fallbacks.
-        assert!(order_cjk(&faces, true).iter().all(|f| f.has_script("Hans") || f.has_script("Jpan")));
+        assert!(order_cjk(&faces, CjkLead::Hans).iter().all(|f| f.has_script("Hans") || f.has_script("Jpan")));
         // A serif listed first in the manifest never leads the Japanese group, in either mode.
         let mincho = EmbeddedFace { family: "Shippori Mincho", style: "Regular", scripts: JPAN_LATN, index: 0, bytes: BYTES, role: None };
-        let zh: Vec<&str> = order_cjk([&mincho, &faces[2], &faces[1]], true).iter().map(|f| f.family).collect();
+        let zh: Vec<&str> = order_cjk([&mincho, &faces[2], &faces[1]], CjkLead::Hans).iter().map(|f| f.family).collect();
         assert_eq!(zh, ["FakeHans", "BIZ UDPGothic", "Shippori Mincho"]);
-        let ja: Vec<&str> = order_cjk([&mincho, &faces[2], &faces[1]], false).iter().map(|f| f.family).collect();
+        let ja: Vec<&str> = order_cjk([&mincho, &faces[2], &faces[1]], CjkLead::Jpan).iter().map(|f| f.family).collect();
         assert_eq!(ja, ["BIZ UDPGothic", "Shippori Mincho", "FakeHans"]);
+        // Traditional Chinese: the Hant face leads, the other Chinese face before the Japanese ones;
+        // elsewhere it follows them.
+        static HANT: &[&str] = &["Hani", "Hant"];
+        let tc = EmbeddedFace { family: "FakeHant", style: "Regular", scripts: HANT, index: 0, bytes: BYTES, role: None };
+        let order = |lead| order_cjk([&mincho, &tc, &faces[1], &faces[2]], lead).iter().map(|f| f.family).collect::<Vec<_>>();
+        assert_eq!(order(CjkLead::Hant), ["FakeHant", "FakeHans", "BIZ UDPGothic", "Shippori Mincho"]);
+        assert_eq!(order(CjkLead::Hans), ["FakeHans", "FakeHant", "BIZ UDPGothic", "Shippori Mincho"]);
+        assert_eq!(order(CjkLead::Jpan), ["BIZ UDPGothic", "Shippori Mincho", "FakeHant", "FakeHans"]);
     }
 
     #[test]
@@ -288,7 +337,7 @@ mod tests {
         let ar: Vec<&str> = arabic(&faces).iter().map(|f| f.family).collect();
         assert_eq!(ar, ["FakeNaskh", "FakeKufi"]);
         // An Arabic face is never a CJK fallback, and the other way round.
-        assert!(order_cjk(&faces, false).iter().all(|f| f.family == "BIZ UDPGothic"));
+        assert!(order_cjk(&faces, CjkLead::Jpan).iter().all(|f| f.family == "BIZ UDPGothic"));
         assert_eq!(ui_arabic_fonts().len(), CRAFT_FONTS.iter().filter(|f| f.has_script("Arab")).count());
     }
 
@@ -345,6 +394,37 @@ mod tests {
         }
         assert_eq!(document_latin_fonts(false)[0].style, "Regular");
         assert_eq!(document_latin_fonts(true)[0].style, "SemiBold");
+    }
+
+    /// The bundled Traditional Chinese face (`SXPDF_HANT_FONT` or craft-fonts' Traditional Chinese
+    /// manifest) meets the policy for fonts we distribute, may be embedded and edited, is static,
+    /// fits the native cap and draws Traditional and Hong Kong characters. Without one in the build
+    /// there is nothing to check.
+    #[test]
+    fn the_bundled_hant_face_is_open_static_embeddable_and_traditional() {
+        use crate::cjk_scripts::{MAX_NATIVE_UI_CJK_BYTES, NATIVE_UI_CJK_FAMILIES};
+        let Some(face) = document_hant_font() else {
+            assert!(HANT_FONTS.is_empty());
+            eprintln!("skipping the bundled Traditional Chinese face checks: built without one (set SXPDF_HANT_FONT to run them)");
+            return;
+        };
+        assert!(!cfg!(target_arch = "wasm32"), "the Traditional Chinese face is native-only");
+        assert!(NATIVE_UI_CJK_FAMILIES.contains(&face.family));
+        assert!(u64::try_from(face.bytes.len()).is_ok_and(|n| n <= MAX_NATIVE_UI_CJK_BYTES), "{} bytes", face.bytes.len());
+        crate::embedding::validate_bundled_input(face.bytes).unwrap();
+        crate::embedding::validate(face.bytes).unwrap();
+        let (_, postscript) = crate::embedding::names(face.bytes).unwrap();
+        let key = crate::embedding::face_key;
+        assert!(key(&postscript).starts_with(&key(face.family)), "{postscript} is not the {} it is embedded as", face.family);
+        let data = crate::chain::bundled_face(face);
+        assert!(data.permission.editable() && !data.permission.no_subsetting, "{:?}", data.permission);
+        assert_eq!(data.han_region(), Some(crate::HanRegion::Hant));
+        for ch in "繁體中文說嘅喆堃𨋢裏峯綫".chars() {
+            assert!(data.coverage.has(ch), "{} lacks {ch}", face.name());
+        }
+        assert!(!CRAFT_FONTS.iter().any(|f| std::ptr::eq(f, face)), "kept out of the craft-fonts table");
+        assert!(bundled_faces().any(|f| std::ptr::eq(f, face)));
+        assert_eq!(ui_cjk_fonts(CjkLead::Hant).first().map(|f| f.family), Some(face.family));
     }
 
     #[test]
