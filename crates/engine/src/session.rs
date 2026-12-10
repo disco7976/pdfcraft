@@ -85,4 +85,16 @@ impl Session {
     pub fn set_fallback_faces(&self, fallback: Arc<dyn pdfcraft_fonts::FaceResolver>) {
         self.text_faces.set_fallback(fallback);
     }
+
+    /// The interface language (a BCP 47 tag): which Han glyph forms Edit text falls back to when
+    /// neither the paragraph's font nor the document says (Traditional Chinese for `zh-Hant`).
+    pub fn set_text_language(&self, language: &str) {
+        self.text_faces.set_region(pdfcraft_fonts::class::han_region_of_language(language));
+    }
+
+    /// What Edit text draws the characters a paragraph's font lacks with: the session's faces and
+    /// the interface language's Han region.
+    pub fn fallback_faces(&self) -> pdfcraft_edit::text::FallbackFaces<'_> {
+        pdfcraft_edit::text::FallbackFaces { faces: &*self.text_faces, region: self.text_faces.region() }
+    }
 }

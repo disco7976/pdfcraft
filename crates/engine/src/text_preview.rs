@@ -113,9 +113,22 @@ impl Document {
         text: &str,
         style: &pdfcraft_edit::BlockStyle,
     ) -> Result<pdfcraft_edit::text::TextEditLayout, String> {
+        self.text_edit_layout_with(page, block, text, style, pdfcraft_edit::text::FallbackFaces::BUNDLED)
+    }
+
+    /// [`Self::text_edit_layout`] drawing what the paragraph's font lacks with `faces`
+    /// ([`Session::fallback_faces`](crate::Session::fallback_faces)), as Apply will.
+    pub fn text_edit_layout_with(
+        &self,
+        page: usize,
+        block: usize,
+        text: &str,
+        style: &pdfcraft_edit::BlockStyle,
+        faces: pdfcraft_edit::text::FallbackFaces,
+    ) -> Result<pdfcraft_edit::text::TextEditLayout, String> {
         guard(|| {
             let editor = self.editor.as_ref().ok_or("the document can't be read")?;
-            pdfcraft_edit::text::text_edit_layout(&editor.cos, page, block, text, style).map_err(|e| e.to_string())
+            pdfcraft_edit::text::text_edit_layout_with(&editor.cos, page, block, text, style, faces).map_err(|e| e.to_string())
         })?
     }
 
@@ -123,6 +136,13 @@ impl Document {
     /// This is read-only; no source font is installed or exported.
     pub fn text_editor_fonts(&self, page: usize) -> Vec<pdfcraft_edit::text::TextEditorFont> {
         self.editor.as_ref().and_then(|e| pdfcraft_edit::text::text_editor_fonts(&e.cos, page).ok()).unwrap_or_default()
+    }
+
+    /// [`Self::text_editor_fonts`] with the faces the page names by key
+    /// ([`Edit::RegisterTextFace`](crate::Edit::RegisterTextFace)) found among `faces`
+    /// ([`Session::text_faces`](crate::Session::text_faces)): with this computer's bytes, or none.
+    pub fn text_editor_fonts_with(&self, page: usize, faces: &dyn pdfcraft_fonts::FaceResolver) -> Vec<pdfcraft_edit::text::TextEditorFont> {
+        self.editor.as_ref().and_then(|e| pdfcraft_edit::text::text_editor_fonts_with(&e.cos, page, faces).ok()).unwrap_or_default()
     }
 
     /// The resource that names the face of `key` on `page`, put there by

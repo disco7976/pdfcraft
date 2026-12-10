@@ -149,3 +149,34 @@ fn the_bundled_faces_answer_without_reading_any_file() {
     let _ = s.apply(id, Edit::AddText { page: 0, text: t });
     assert_eq!(pdfcraft_engine::text_fonts::io_on_this_thread(), before);
 }
+
+#[test]
+fn edit_text_draws_traditional_characters_the_page_font_lacks_from_the_session_s_faces() {
+    for paragraph in [false, true] {
+        let (mut s, id) = session();
+        s.set_text_language("zh-TW");
+        let t = AddedText { rect: [20.0, 120.0, 280.0, 180.0], text: "ab".into(), size: 18.0, ..Default::default() };
+        s.apply(id, Edit::AddText { page: 0, text: t }).unwrap();
+        let saved = s.save_bytes(id).unwrap();
+        let re = s.open("saved.pdf", None, saved, None).unwrap();
+        let edit = if paragraph {
+            Edit::EditTextBlock { page: 0, block: 0, text: "ab嘅喆堃".into(), style: Default::default() }
+        } else {
+            Edit::EditTextLine { page: 0, line: 0, text: "ab嘅喆堃".into() }
+        };
+        s.apply(re, edit).unwrap();
+        let notices = s.get(re).unwrap().edit_notices.clone();
+        let subs = substitutions(&notices);
+        let han = subs.iter().find(|s| s.used == "TestHan").unwrap_or_else(|| panic!("{notices:?}"));
+        assert_eq!((han.chars.as_str(), han.why), ("嘅喆堃", SubstReason::MissingGlyph));
+        let (doc, fonts) = page_fonts(s.save_bytes(re).unwrap());
+        let fallback = fonts
+            .iter()
+            .find(|(k, _)| k.starts_with("PCHan"))
+            .map(|(_, f)| f)
+            .unwrap_or_else(|| panic!("{:?}", fonts.iter().map(|(k, _)| k).collect::<Vec<_>>()));
+        assert!(fallback.get(b"PCFallbackFor").is_some(), "the Type 3 font says what it stands in for");
+        let text: String = pdfcraft_edit::text::text_lines(&doc, 0).unwrap().iter().map(|l| l.text.clone()).collect();
+        assert!(text.contains("ab嘅喆堃"), "the text reads back as typed: {text:?}");
+    }
+}

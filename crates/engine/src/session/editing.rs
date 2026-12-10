@@ -168,6 +168,7 @@ impl Session {
         let xfa_time_scale = self.xfa_time_scale.unwrap_or(1);
         let xfa_answers = self.xfa_answers.take().unwrap_or_default();
         let faces: Arc<dyn pdfcraft_fonts::FaceResolver> = self.text_faces.clone();
+        let text_region = self.text_faces.region();
         let doc = self.doc_mut(id)?;
         // A script of an XFA click run on a worker ran away: the form's scripts go off, whether
         // or not the click was kept.
@@ -194,6 +195,7 @@ impl Session {
         cx.highlight = highlight;
         cx.today = today;
         cx.faces = faces;
+        cx.text_region = text_region;
         let reason = doc.read_only_reason.clone().unwrap_or_default();
         let signed = doc.is_signed();
         let editor = doc.editor.as_mut().ok_or(EditError::ReadOnly(reason))?;

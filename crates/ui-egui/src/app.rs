@@ -859,6 +859,9 @@ impl PdfCraftApp {
         // Form date fields name months in the date language (Preferences ▸ Date format), which
         // follows the interface language until one is picked (#5303).
         pdfcraft_engine::dates::use_form_date_language(self.session.date_language().unwrap_or(lang.code()));
+        // Edit text falls back to the interface language's Han glyph forms when neither the
+        // paragraph's font nor the document says which.
+        self.session.set_text_language(lang.code());
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.poll_pending_opens(ctx);

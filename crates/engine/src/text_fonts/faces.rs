@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex, RwLock};
 
-use pdfcraft_fonts::{BundledOnly, ChainRequest, FaceBytes, FaceData, FaceKey, FaceOrigin, FaceResolver};
+use pdfcraft_fonts::{BundledOnly, ChainRequest, FaceBytes, FaceData, FaceKey, FaceOrigin, FaceResolver, HanRegion};
 
 /// The most chosen faces a session keeps; the least recently loaded goes first. A document that
 /// names a face no longer kept draws new text with the fallbacks, as on a computer without it.
@@ -14,6 +14,8 @@ pub const MAX_CHOSEN_FACES: usize = 16;
 pub struct TextFaces {
     chosen: Mutex<Vec<(FaceKey, Arc<FaceData>)>>,
     fallback: RwLock<Arc<dyn FaceResolver>>,
+    /// The Han region of the interface language, for text whose font and document don't say.
+    region: RwLock<Option<HanRegion>>,
 }
 
 impl Default for TextFaces {
@@ -30,7 +32,20 @@ impl std::fmt::Debug for TextFaces {
 
 impl TextFaces {
     pub fn new(fallback: Arc<dyn FaceResolver>) -> Self {
-        Self { chosen: Mutex::new(Vec::new()), fallback: RwLock::new(fallback) }
+        Self { chosen: Mutex::new(Vec::new()), fallback: RwLock::new(fallback), region: RwLock::new(None) }
+    }
+
+    /// Take `region` (the interface language's: [`pdfcraft_fonts::class::han_region_of_language`])
+    /// for text whose font and document say nothing of theirs.
+    pub fn set_region(&self, region: Option<HanRegion>) {
+        if let Ok(mut r) = self.region.write() {
+            *r = region;
+        }
+    }
+
+    /// The interface language's Han region, when it has one.
+    pub fn region(&self) -> Option<HanRegion> {
+        self.region.read().ok().and_then(|r| *r)
     }
 
     /// Offer fallbacks from `fallback` from now on.

@@ -303,7 +303,9 @@ pub(crate) struct EditCtx {
     pub(crate) prepared: Option<pdfcraft_edit::text::forms::Preparation>,
     /// The faces added text is drawn with ([`Session::text_faces`](crate::Session::text_faces)).
     pub(crate) faces: Arc<dyn pdfcraft_fonts::FaceResolver>,
-    /// What the edit's added text drew with another face than the one chosen.
+    /// The interface language's Han region, for Edit text whose font and document don't say.
+    pub(crate) text_region: Option<pdfcraft_fonts::HanRegion>,
+    /// What the edit's added or edited text drew with another face than the one chosen.
     pub(crate) substitutions: Vec<pdfcraft_fonts::GlyphSubstitution>,
 }
 
@@ -361,6 +363,7 @@ impl EditCtx {
             redaction_identification: pdfcraft_redact::Identification::default(),
             prepared: None,
             faces: Arc::new(pdfcraft_fonts::BundledOnly),
+            text_region: None,
             substitutions: Vec::new(),
         }
     }
@@ -937,7 +940,9 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
             a11y::move_tag(doc, *object, *anchor, *placement).map_err(|e| EditError::Accessibility(e.to_string()))?;
         }
         Edit::EditTextLine { page, line, text } => {
-            pdfcraft_edit::replace_line(doc, *page, *line, text)?;
+            let faces = pdfcraft_edit::text::FallbackFaces { faces: &*cx.faces, region: cx.text_region };
+            let (_, substituted) = pdfcraft_edit::replace_line_with(doc, *page, *line, text, faces)?;
+            cx.substitutions.extend(substituted);
         }
         Edit::SetFieldScript { name, event, script } => {
             pdfcraft_forms::set_field_script(doc, name, event, script.as_deref())?;
@@ -963,7 +968,9 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         Edit::DeleteObjects { page, objects } => crate::object_clip::delete(doc, *page, objects, |doc, edit| run_edit(doc, edit, cx))?,
         Edit::PasteObjects { page, clip, offset } => crate::object_clip::paste(doc, *page, clip, *offset)?,
         Edit::EditTextBlock { page, block, text, style } => {
-            pdfcraft_edit::rewrite_block(doc, *page, *block, Some(text), style)?;
+            let faces = pdfcraft_edit::text::FallbackFaces { faces: &*cx.faces, region: cx.text_region };
+            let (_, substituted) = pdfcraft_edit::rewrite_block_with(doc, *page, *block, Some(text), style, faces)?;
+            cx.substitutions.extend(substituted);
         }
         Edit::PrepareText { page } => {
             let result = pdfcraft_edit::text::forms::prepare(doc, *page)?;
