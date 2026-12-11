@@ -218,3 +218,17 @@ fn the_stamps_close_goes_back_to_the_tool_it_opened_over() {
     h.run_steps(4);
     assert!(!h.state().left_open(), "opened with the panel closed, the stamps' × closes it");
 }
+
+/// Add a stamp opened from the All tools list: its × goes back to the list, as its ‹ does, and the panel stays open.
+#[test]
+fn the_stamps_close_from_all_tools_goes_back_to_the_list() {
+    let mut h = harness(|_| {});
+    click_mode_tab(&mut h, "All tools");
+    h.get_all_by_label("Add a stamp").next().expect("the All tools row").click();
+    h.run_steps(4);
+    assert_eq!(h.state().left, pdfcraft_ui_egui::LeftPanel::Tool("stamp"), "the row opens the stamps");
+    h.get_by_role_and_label(Role::Button, "Close Add a stamp").click();
+    h.run_steps(4);
+    assert!(h.state().left_open(), "the stamps' × leaves the Tools panel open");
+    assert_eq!(h.state().left, pdfcraft_ui_egui::LeftPanel::AllTools, "back to the All tools list");
+}

@@ -718,19 +718,20 @@ fn closes_tools(action: &Action<PanelId>) -> bool {
     matches!(action, Action::Close { panel: PanelId::Tools, .. } | Action::CloseGroup { panel: PanelId::Tools, .. })
 }
 
-/// The × of Add a stamp opened over another tool (Edit a PDF ▸ Add a stamp) goes back to that tool, as a sub-panel
-/// closes, rather than closing the whole Tools panel. Whether it did.
+/// The × of Add a stamp goes back, as a sub-panel closes, rather than closing the whole Tools panel: to the tool it
+/// opened over (Edit a PDF ▸ Add a stamp), or else to the workspace's own panel (All tools' list, as its ‹ does).
+/// Opened with the Tools panel closed, it closes it again. Whether it went back.
 pub(crate) fn back_from_sub_tool(app: &mut PdfCraftApp) -> bool {
-    if app.left != LeftPanel::Tool("stamp") {
+    const STAMP: LeftPanel = LeftPanel::Tool("stamp");
+    if app.left != STAMP {
         return false;
     }
-    match app.tool_return.take() {
-        Some(back) if back != LeftPanel::Tool("stamp") => {
-            app.left = back;
-            true
-        }
-        _ => false,
+    let back = app.tool_return.take().unwrap_or_else(|| crate::organize_panel::workspace_panel(app.mode));
+    if back == STAMP {
+        return false;
     }
+    app.left = back;
+    true
 }
 
 /// A side panel's close collapses the rail to its icons instead of taking panels out of the layout, which would drop
