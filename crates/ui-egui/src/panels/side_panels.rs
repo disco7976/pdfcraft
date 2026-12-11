@@ -381,6 +381,8 @@ pub(crate) struct DockSpecs {
     tools_title: String,
     /// Whether the Tools panel shows its footer bar.
     tools_footer: bool,
+    /// Whether the Tools panel has its ×: Add a stamp, a sub-panel, goes back with its ‹ instead.
+    tools_closable: bool,
     /// The toolbar's title.
     toolbar_title: String,
     /// The number of cells of the toolbar's rail.
@@ -412,6 +414,7 @@ impl DockSpecs {
             replies: replies.map(|replies| crate::i18n::trn(crate::i18n::current(), replies as u64, "{n} reply", "{n} replies")),
             tools_title: tools_title.to_owned(),
             tools_footer: !calc_order && super::tools::has_footer(app),
+            tools_closable: app.left != STAMP,
             toolbar_title: tl!("Toolbar").to_string(),
             toolbar_cells: crate::hotbar::rail_cells(app),
             toolbar_body_height: None,
@@ -454,7 +457,7 @@ impl PanelSpecs<PanelId> for DockSpecs {
     }
 
     fn permissions(&self, panel: &PanelId) -> Permissions {
-        permissions(panel)
+        if *panel == PanelId::Tools && !self.tools_closable { permissions(panel).closable(false) } else { permissions(panel) }
     }
 }
 
@@ -533,6 +536,10 @@ impl DockPanels<PanelId> for Panels<'_> {
             PanelId::Tools => {
                 if self.app.left == LeftPanel::CalculationOrder {
                     crate::calc_order_ui::header(ui);
+                } else if self.app.left == STAMP && !crate::organize_panel::showing(self.app) {
+                    if IconButton::new(IconId::new("chevron_left")).label(tl!("Back")).show(ui).clicked() {
+                        back_from_stamps(self.app);
+                    }
                 } else if crate::organize_panel::showing(self.app) {
                     IconButton::command(IconSpec::svg(IconId::new("chevron_left")), CommandRef::new("tools.all"))
                         .label(crate::commands::control_label("tools.all"))
@@ -690,13 +697,7 @@ pub fn dock(app: &mut PdfCraftApp, ui: &mut Ui) {
     app.dock_specs = specs;
     app.dock_shown = shown;
     let before = right_of(&app.dock);
-    let actions: Vec<_> = output
-        .actions
-        .into_iter()
-        .chain(output.requested)
-        .filter(|action| !(closes_tools(action) && back_from_sub_tool(app)))
-        .filter_map(keep_rail_icons)
-        .collect();
+    let actions: Vec<_> = output.actions.into_iter().chain(output.requested).filter_map(keep_rail_icons).collect();
     if !actions.is_empty() {
         let dock = Arc::make_mut(&mut app.dock);
         for action in actions {
@@ -713,25 +714,14 @@ pub fn dock(app: &mut PdfCraftApp, ui: &mut Ui) {
     }
 }
 
-/// Whether an action closes the Tools panel.
-fn closes_tools(action: &Action<PanelId>) -> bool {
-    matches!(action, Action::Close { panel: PanelId::Tools, .. } | Action::CloseGroup { panel: PanelId::Tools, .. })
-}
+/// Add a stamp is a sub-panel: it has no ×, only a ‹ that goes back to the tool it opened over (Edit a PDF ▸ Add a
+/// stamp), or else to the workspace's own panel (All tools' list).
+const STAMP: LeftPanel = LeftPanel::Tool("stamp");
 
-/// The × of Add a stamp goes back, as a sub-panel closes, rather than closing the whole Tools panel: to the tool it
-/// opened over (Edit a PDF ▸ Add a stamp), or else to the workspace's own panel (All tools' list, as its ‹ does).
-/// Opened with the Tools panel closed, it closes it again. Whether it went back.
-pub(crate) fn back_from_sub_tool(app: &mut PdfCraftApp) -> bool {
-    const STAMP: LeftPanel = LeftPanel::Tool("stamp");
-    if app.left != STAMP {
-        return false;
-    }
-    let back = app.tool_return.take().unwrap_or_else(|| crate::organize_panel::workspace_panel(app.mode));
-    if back == STAMP {
-        return false;
-    }
-    app.left = back;
-    true
+/// The ‹ of Add a stamp: back to the tool it opened over, or the workspace's own panel.
+fn back_from_stamps(app: &mut PdfCraftApp) {
+    let back = app.tool_return.take().filter(|back| *back != STAMP).unwrap_or_else(|| crate::organize_panel::workspace_panel(app.mode));
+    app.left = if back == STAMP { LeftPanel::AllTools } else { back };
 }
 
 /// A side panel's close collapses the rail to its icons instead of taking panels out of the layout, which would drop

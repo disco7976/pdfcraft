@@ -857,10 +857,9 @@ impl PdfCraftApp {
             "comment.import" => self.import_comments_dialog(),
             "form.import_data" => self.import_data_dialog(),
             "comment.stamp" => {
-                // Opened over another open tool (Edit a PDF), the stamps' × goes back to it; opened with the
-                // Tools panel closed, the × closes it again (the stamps' own id marks that).
+                // Opened over another open tool (Edit a PDF), the stamps' ‹ goes back to it.
                 if self.left != crate::LeftPanel::Tool("stamp") {
-                    self.tool_return = Some(if self.left_open() { self.left } else { crate::LeftPanel::Tool("stamp") });
+                    self.tool_return = self.left_open().then_some(self.left);
                 }
                 self.left = crate::LeftPanel::Tool("stamp");
                 self.reveal_tools();

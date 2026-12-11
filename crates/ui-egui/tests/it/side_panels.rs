@@ -197,38 +197,35 @@ fn keyboard_and_accessibility_reopen_the_current_tool_panel() {
     }
 }
 
-/// The × of Add a stamp, opened from Edit a PDF, closes only the stamps and goes back to Edit a PDF; Edit a PDF's
-/// own × still closes the Tools panel, and Add a stamp opened with the panel closed closes it again.
+/// Add a stamp is a sub-panel: no ×, only a ‹ (Back) that goes back to Edit a PDF when opened from it, leaving the
+/// Tools panel open; Edit a PDF keeps its ×.
 #[test]
-fn the_stamps_close_goes_back_to_the_tool_it_opened_over() {
+fn the_stamps_have_no_close_and_go_back_to_the_tool_they_opened_over() {
     let mut h = harness(|_| {});
     click_mode_tab(&mut h, "Edit");
     h.state_mut().run_command(&egui::Context::default(), "comment.stamp");
     h.run_steps(4);
-    h.get_by_role_and_label(Role::Button, "Close Add a stamp").click();
+    assert!(h.query_by_role_and_label(Role::Button, "Close Add a stamp").is_none(), "the stamps have no ×");
+    h.get_by_role_and_label(Role::Button, "Back").click();
     h.run_steps(4);
-    assert!(h.state().left_open(), "the stamps' × leaves the Tools panel open");
+    assert!(h.state().left_open(), "Back leaves the Tools panel open");
     assert_eq!(h.state().left, pdfcraft_ui_egui::LeftPanel::Tool("edit"), "back to Edit a PDF");
     h.get_by_role_and_label(Role::Button, "Close Edit a PDF").click();
     h.run_steps(4);
     assert!(!h.state().left_open(), "Edit a PDF's × closes the panel");
-    h.state_mut().run_command(&egui::Context::default(), "comment.stamp");
-    h.run_steps(4);
-    h.get_by_role_and_label(Role::Button, "Close Add a stamp").click();
-    h.run_steps(4);
-    assert!(!h.state().left_open(), "opened with the panel closed, the stamps' × closes it");
 }
 
-/// Add a stamp opened from the All tools list: its × goes back to the list, as its ‹ does, and the panel stays open.
+/// Add a stamp opened from the All tools list: no ×, and its ‹ goes back to the list.
 #[test]
-fn the_stamps_close_from_all_tools_goes_back_to_the_list() {
+fn the_stamps_back_from_all_tools_goes_back_to_the_list() {
     let mut h = harness(|_| {});
     click_mode_tab(&mut h, "All tools");
     h.get_all_by_label("Add a stamp").next().expect("the All tools row").click();
     h.run_steps(4);
     assert_eq!(h.state().left, pdfcraft_ui_egui::LeftPanel::Tool("stamp"), "the row opens the stamps");
-    h.get_by_role_and_label(Role::Button, "Close Add a stamp").click();
+    assert!(h.query_by_role_and_label(Role::Button, "Close Add a stamp").is_none(), "the stamps have no ×");
+    h.get_by_role_and_label(Role::Button, "Back").click();
     h.run_steps(4);
-    assert!(h.state().left_open(), "the stamps' × leaves the Tools panel open");
+    assert!(h.state().left_open(), "Back leaves the Tools panel open");
     assert_eq!(h.state().left, pdfcraft_ui_egui::LeftPanel::AllTools, "back to the All tools list");
 }

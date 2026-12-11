@@ -221,7 +221,7 @@ pub(super) fn stamp_palette(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
             crate::stamps_ui::palette_section(app, ui);
         });
     });
-    if (shown.output.closed.is_some() || shown.output.action == Some(HeaderAction::Close)) && !super::side_panels::back_from_sub_tool(app) {
+    if shown.output.closed.is_some() || shown.output.action == Some(HeaderAction::Close) {
         app.set_left_open(false);
     }
 }
