@@ -317,6 +317,7 @@ impl PdfCraftApp {
             blank_paper: crate::paper::Paper::system(),
             mode_override: None,
             left: LeftPanel::AllTools,
+            tool_return: None,
             last_right: RightPanel::Comments,
             notice_inset: 0.0,
             toolbar_tools_open: true,

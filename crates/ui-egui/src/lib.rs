@@ -319,6 +319,8 @@ pub struct PdfCraftApp {
     /// Explicit CLI/control mode lasts for this session and is never persisted.
     mode_override: Option<Mode>,
     pub left: LeftPanel,
+    /// The tool panel Add a stamp opened over, which its × goes back to instead of closing the Tools panel.
+    pub(crate) tool_return: Option<LeftPanel>,
     /// The side panel F4 reopens: the one open last.
     pub(crate) last_right: RightPanel,
     /// The height of the notice bars over the document, as the last pass drew them: the dock keeps the floating

@@ -196,3 +196,25 @@ fn keyboard_and_accessibility_reopen_the_current_tool_panel() {
         assert_eq!(tab.accesskit_node().is_selected(), Some(true));
     }
 }
+
+/// The × of Add a stamp, opened from Edit a PDF, closes only the stamps and goes back to Edit a PDF; Edit a PDF's
+/// own × still closes the Tools panel, and Add a stamp opened with the panel closed closes it again.
+#[test]
+fn the_stamps_close_goes_back_to_the_tool_it_opened_over() {
+    let mut h = harness(|_| {});
+    click_mode_tab(&mut h, "Edit");
+    h.state_mut().run_command(&egui::Context::default(), "comment.stamp");
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Close Add a stamp").click();
+    h.run_steps(4);
+    assert!(h.state().left_open(), "the stamps' × leaves the Tools panel open");
+    assert_eq!(h.state().left, pdfcraft_ui_egui::LeftPanel::Tool("edit"), "back to Edit a PDF");
+    h.get_by_role_and_label(Role::Button, "Close Edit a PDF").click();
+    h.run_steps(4);
+    assert!(!h.state().left_open(), "Edit a PDF's × closes the panel");
+    h.state_mut().run_command(&egui::Context::default(), "comment.stamp");
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Close Add a stamp").click();
+    h.run_steps(4);
+    assert!(!h.state().left_open(), "opened with the panel closed, the stamps' × closes it");
+}

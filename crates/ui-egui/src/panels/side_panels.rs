@@ -690,7 +690,13 @@ pub fn dock(app: &mut PdfCraftApp, ui: &mut Ui) {
     app.dock_specs = specs;
     app.dock_shown = shown;
     let before = right_of(&app.dock);
-    let actions: Vec<_> = output.actions.into_iter().chain(output.requested).filter_map(keep_rail_icons).collect();
+    let actions: Vec<_> = output
+        .actions
+        .into_iter()
+        .chain(output.requested)
+        .filter(|action| !(closes_tools(action) && back_from_sub_tool(app)))
+        .filter_map(keep_rail_icons)
+        .collect();
     if !actions.is_empty() {
         let dock = Arc::make_mut(&mut app.dock);
         for action in actions {
@@ -704,6 +710,26 @@ pub fn dock(app: &mut PdfCraftApp, ui: &mut Ui) {
     }
     if let Some(panel) = open_side(&app.dock).and_then(PanelId::side) {
         app.last_right = panel;
+    }
+}
+
+/// Whether an action closes the Tools panel.
+fn closes_tools(action: &Action<PanelId>) -> bool {
+    matches!(action, Action::Close { panel: PanelId::Tools, .. } | Action::CloseGroup { panel: PanelId::Tools, .. })
+}
+
+/// The × of Add a stamp opened over another tool (Edit a PDF ▸ Add a stamp) goes back to that tool, as a sub-panel
+/// closes, rather than closing the whole Tools panel. Whether it did.
+pub(crate) fn back_from_sub_tool(app: &mut PdfCraftApp) -> bool {
+    if app.left != LeftPanel::Tool("stamp") {
+        return false;
+    }
+    match app.tool_return.take() {
+        Some(back) if back != LeftPanel::Tool("stamp") => {
+            app.left = back;
+            true
+        }
+        _ => false,
     }
 }
 

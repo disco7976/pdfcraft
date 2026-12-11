@@ -67,6 +67,7 @@ impl PdfCraftApp {
             self.put_down_edit_text(ctx);
         }
         self.left = LeftPanel::Tool(id);
+        self.tool_return = None;
         self.reveal_tools();
         if let Some(view) = self.active.and_then(|i| self.views.get_mut(i)) {
             if id == "organize" {
@@ -85,6 +86,7 @@ impl PdfCraftApp {
         if let Some(view) = self.active.and_then(|i| self.views.get_mut(i)) {
             view.organize = false;
         }
+        self.tool_return = None;
         self.left = match mode {
             Mode::Edit => LeftPanel::Tool("edit"),
             Mode::Convert => LeftPanel::Tool("export"),
