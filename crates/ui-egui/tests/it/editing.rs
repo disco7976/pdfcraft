@@ -8857,7 +8857,8 @@ fn dragging_the_rotate_knob_past_the_page_edge_turns_the_picture() {
 }
 
 /// Organize pages has Acrobat's panel whenever the grid shows, however it was opened. Its header
-/// keeps only the dock close control, and the grid's Close ends Organize and restores All tools.
+/// has only its ‹ (no × that would close the whole Tools panel), and the grid's Close ends Organize
+/// and restores All tools.
 #[test]
 fn organize_panel_comes_with_the_grid_and_closes_it() {
     let mut h = organize(3);
@@ -8865,7 +8866,8 @@ fn organize_panel_comes_with_the_grid_and_closes_it() {
     h.get_by_label("Bates numbering");
     h.get_by_label("Page properties");
     assert!(h.query_by_label("Close panel").is_none(), "the panel header has no duplicate close control");
-    h.get_by_label("Close All tools");
+    assert!(h.query_by_label("Close All tools").is_none(), "a page with a ‹ has no ×");
+    h.get_by_label("Back to all tools");
     h.get_all_by_label("Close").last().expect("the grid Close button").click();
     h.run_steps(3);
     assert!(!h.state().views[0].organize, "Close ends Organize");

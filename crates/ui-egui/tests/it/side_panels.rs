@@ -224,8 +224,24 @@ fn the_stamps_back_from_all_tools_goes_back_to_the_list() {
     h.run_steps(4);
     assert_eq!(h.state().left, pdfcraft_ui_egui::LeftPanel::Tool("stamp"), "the row opens the stamps");
     assert!(h.query_by_role_and_label(Role::Button, "Close Add a stamp").is_none(), "the stamps have no ×");
-    h.get_by_role_and_label(Role::Button, "Back").click();
+    h.get_by_role_and_label(Role::Button, "Back to all tools").click();
     h.run_steps(4);
     assert!(h.state().left_open(), "Back leaves the Tools panel open");
+    assert_eq!(h.state().left, pdfcraft_ui_egui::LeftPanel::AllTools, "back to the All tools list");
+}
+
+/// Every tool page with a ‹ has no ×, so nothing there closes the whole Tools panel: Prepare a form opened from All
+/// tools goes back to the list with its ‹.
+#[test]
+fn tool_pages_with_a_back_arrow_have_no_close() {
+    let mut h = harness(|_| {});
+    click_mode_tab(&mut h, "All tools");
+    h.get_all_by_label("Prepare a form").next().expect("the All tools row").click();
+    h.run_steps(4);
+    assert_eq!(h.state().left, pdfcraft_ui_egui::LeftPanel::Tool("form"), "the row opens Prepare a form");
+    assert!(h.query_by_role_and_label(Role::Button, "Close Prepare a form").is_none(), "a page with a ‹ has no ×");
+    h.get_by_role_and_label(Role::Button, "Back to all tools").click();
+    h.run_steps(4);
+    assert!(h.state().left_open(), "the ‹ leaves the Tools panel open");
     assert_eq!(h.state().left, pdfcraft_ui_egui::LeftPanel::AllTools, "back to the All tools list");
 }

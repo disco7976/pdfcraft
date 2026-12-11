@@ -381,7 +381,8 @@ pub(crate) struct DockSpecs {
     tools_title: String,
     /// Whether the Tools panel shows its footer bar.
     tools_footer: bool,
-    /// Whether the Tools panel has its ×: Add a stamp, a sub-panel, goes back with its ‹ instead.
+    /// Whether the Tools panel has its ×: a page with a ‹ (a tool opened from All tools, Add a stamp, Organize,
+    /// Calculation order) goes back with it instead, so the × never closes the whole panel from a sub-page.
     tools_closable: bool,
     /// The toolbar's title.
     toolbar_title: String,
@@ -414,7 +415,7 @@ impl DockSpecs {
             replies: replies.map(|replies| crate::i18n::trn(crate::i18n::current(), replies as u64, "{n} reply", "{n} replies")),
             tools_title: tools_title.to_owned(),
             tools_footer: !calc_order && super::tools::has_footer(app),
-            tools_closable: app.left != STAMP,
+            tools_closable: !tools_has_back(app),
             toolbar_title: tl!("Toolbar").to_string(),
             toolbar_cells: crate::hotbar::rail_cells(app),
             toolbar_body_height: None,
@@ -536,7 +537,12 @@ impl DockPanels<PanelId> for Panels<'_> {
             PanelId::Tools => {
                 if self.app.left == LeftPanel::CalculationOrder {
                     crate::calc_order_ui::header(ui);
-                } else if self.app.left == STAMP && !crate::organize_panel::showing(self.app) {
+                } else if self.app.left == STAMP
+                    && !crate::organize_panel::showing(self.app)
+                    && (self.app.tool_return.is_some() || self.app.mode != Mode::AllTools)
+                {
+                    // Opened over another tool or under a workspace tab: back to that. From All tools' list, the
+                    // list's own ‹ below.
                     if IconButton::new(IconId::new("chevron_left")).label(tl!("Back")).show(ui).clicked() {
                         back_from_stamps(self.app);
                     }
@@ -548,7 +554,9 @@ impl DockPanels<PanelId> for Panels<'_> {
                     || (self.app.mode == Mode::AllTools && matches!(self.app.left, LeftPanel::Tool(_)))
                 {
                     // A tool opened from All tools returns to its list; workspace tabs keep their own panels.
-                    IconButton::command(IconSpec::svg(IconId::new("chevron_left")), CommandRef::new("tools.all")).show(ui);
+                    IconButton::command(IconSpec::svg(IconId::new("chevron_left")), CommandRef::new("tools.all"))
+                        .label(crate::commands::control_label("tools.all"))
+                        .show(ui);
                 } else if self.app.left == LeftPanel::AllTools {
                     IconButton::command(IconSpec::svg(IconId::new("maximize_2")), CommandRef::new("tools.expand"))
                         .label(crate::commands::control_label("tools.expand"))
@@ -717,6 +725,16 @@ pub fn dock(app: &mut PdfCraftApp, ui: &mut Ui) {
 /// Add a stamp is a sub-panel: it has no ×, only a ‹ that goes back to the tool it opened over (Edit a PDF ▸ Add a
 /// stamp), or else to the workspace's own panel (All tools' list).
 const STAMP: LeftPanel = LeftPanel::Tool("stamp");
+
+/// Whether the Tools panel's header shows a ‹ (as `group_header` draws it). Such a page has no ×: it is a page within
+/// the panel, left with its ‹, while the workspace's own panel (Edit a PDF under Edit, All tools' list) keeps the ×.
+fn tools_has_back(app: &PdfCraftApp) -> bool {
+    app.left == LeftPanel::CalculationOrder
+        || app.left == STAMP
+        || crate::organize_panel::showing(app)
+        || (app.left == LeftPanel::Tool("edit") && app.mode != Mode::Edit)
+        || (app.mode == Mode::AllTools && matches!(app.left, LeftPanel::Tool(_)))
+}
 
 /// The ‹ of Add a stamp: back to the tool it opened over, or the workspace's own panel.
 fn back_from_stamps(app: &mut PdfCraftApp) {
