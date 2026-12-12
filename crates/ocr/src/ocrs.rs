@@ -29,7 +29,7 @@ fn checked_len(width: u32, height: u32) -> Result<usize, OcrError> {
 }
 
 /// The languages the models read (ISO 639-1); all use the Latin alphabet without accents.
-pub const LANGUAGES: &[(&str, &str)] = &[("en", "English")];
+const LANGUAGES: &[(&str, &str)] = &[("en", "English")];
 
 /// The model files, as named in ATTRIBUTION.toml.
 pub const DETECTION_MODEL: &str = "text-detection.onnx";

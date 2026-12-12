@@ -6174,9 +6174,16 @@ fn creating_from_text_refuses_what_the_font_cannot_draw() {
     // WinAnsi characters, line breaks and tabs are still fine.
     let d = ok(&mut a, "doc_create", json!({ "from": "text", "text": "Price: 5 € at café\r\n\tnext\u{c}page two" }))["doc"].as_u64().unwrap();
     assert_eq!(page_text(&mut a, d).len(), 2);
-    // #959: page_add_text refuses it too.
+    // #959: page_add_text refuses what no font here has either. It may substitute an installed or
+    // bundled face for Korean, so either it refuses or the text really is on the page; a
+    // private-use character has no face to fall back on.
     let doc = ok(&mut a, "doc_create", json!({ "from": "blank" }))["doc"].as_u64().unwrap();
-    refused(a.call("page_add_text", &json!({ "doc": doc, "page": 1, "text": "ABC 제안서 시험", "at": [20, 20] })));
+    match a.call("page_add_text", &json!({ "doc": doc, "page": 1, "text": "ABC 제안서 시험", "at": [20, 20] })) {
+        Ok(_) => assert_eq!(page_text(&mut a, doc), ["ABC 제안서 시험"]),
+        r => refused(r),
+    }
+    let r = a.call("page_add_text", &json!({ "doc": doc, "page": 1, "text": "ABC \u{10FF12}", "at": [20, 60] }));
+    assert!(matches!(&r, Err(ToolError::InvalidArgs(m) | ToolError::Failed(m)) if m.contains("U+10FF12")), "{r:?}");
 }
 
 #[test]
@@ -10276,8 +10283,9 @@ fn ocr_tools_make_a_scan_searchable() {
     let mut a = auto(&dir);
     let status = ok(&mut a, "ocr_status", json!({}));
     assert_eq!(status["languages"][0]["code"], "en");
-    assert_eq!(status["engines"][0]["id"], "ocrs", "{status}");
-    assert!(status["engines"][1]["id"] == "tesseract" && status["engines"][1]["available"].is_boolean(), "{status}");
+    assert_eq!(status["engines"][0]["id"], "paddle", "the default engine comes first: {status}");
+    let tesseract = status["engines"].as_array().unwrap().iter().find(|e| e["id"] == "tesseract").unwrap();
+    assert!(tesseract["available"].is_boolean(), "{status}");
     if status["available"] != true {
         eprintln!("skipped: OCR models not installed");
         return;
@@ -10293,18 +10301,19 @@ fn ocr_tools_make_a_scan_searchable() {
     assert!(again["pages"][0]["skipped"].is_string(), "{again}");
     assert!(matches!(a.call("ocr_recognize", &json!({ "doc": scan, "language": "xx" })), Err(ToolError::InvalidArgs(_))));
     // An engine that cannot run is named up front, before anything is read.
-    if status["engines"][1]["available"] != true {
+    if tesseract["available"] != true {
         let why = a.call("ocr_recognize", &json!({ "doc": scan, "engine": "tesseract", "skip_text_pages": false })).unwrap_err();
         assert!(matches!(why, ToolError::Failed(_)), "{why}");
         assert!(why.to_string().contains("tesseract"), "{why}");
     }
     // ocr_words: the recognition's words with confidence, band and suspects, changing nothing.
-    // ocrs reports no confidences, so `auto` + a confidence merge is asked for when the second
-    // engine is there to supply them; without it confidence and band are honestly null.
+    // ocrs and Windows report no confidences, so without PaddleOCR `auto` + a confidence merge is asked
+    // for when Tesseract is there to supply them; without it confidence and band are honestly null.
     ok(&mut a, "doc_close", json!({ "doc": scan, "discard_changes": true }));
     let scan = ok(&mut a, "doc_create", json!({ "from": "images", "paths": [png.to_string_lossy()] }))["doc"].as_u64().unwrap();
     let mut args = json!({ "doc": scan });
-    if status["engines"][1]["available"] == true {
+    let paddle = status["engines"][0]["available"] == true;
+    if !paddle && tesseract["available"] == true {
         args["engine"] = json!("auto");
         args["strategy"] = json!("confidence");
     }
@@ -10312,14 +10321,14 @@ fn ocr_tools_make_a_scan_searchable() {
     assert!(words["words"].as_u64().unwrap() >= 4, "{words}");
     let first = &words["pages"][0]["words"][0];
     assert!(first["text"].is_string() && first["box"].as_array().is_some_and(|b| b.len() == 4), "{words}");
-    if status["engines"][1]["available"] == true {
+    if paddle || tesseract["available"] == true {
         let with_confidence = words["pages"][0]["words"]
             .as_array()
             .expect("words")
             .iter()
             .filter(|w| w["confidence"].is_number() && w["band"].as_str().is_some())
             .count();
-        assert!(with_confidence >= 4, "the second engine's confidences arrive: {words}");
+        assert!(with_confidence >= 4, "the engine's confidences arrive: {words}");
     } else {
         assert!(first["confidence"].is_null() && first["band"].is_null() && first["suspect"] == false, "{words}");
     }

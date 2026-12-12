@@ -124,13 +124,13 @@ Copy-Item (Join-Path $Root 'assets\app-icon\LICENSE-document.txt') $Stage
 
 & (Join-Path $PSScriptRoot 'sign.ps1') (Join-Path $Stage 'sxpdf.exe') (Join-Path $Stage 'sxpdf-cli.exe')
 
-# OCR models (#103): the app looks in models\ beside sxpdf.exe. `cargo xtask models` fetches every
-# ATTRIBUTION.toml `kind = "model"` file (verified by SHA-256) with its licence and ATTRIBUTION.txt;
+# OCR models (#103): the app looks in models\ beside sxpdf.exe. `cargo xtask models` fetches the
+# PaddleOCR files that ATTRIBUTION.toml lists (verified by SHA-256) with its licence and ATTRIBUTION.txt;
 # the MSI and the portable zip take the whole folder, so new models ship without naming them here.
 $Models = Join-Path $Stage 'models'
 New-Item -ItemType Directory -Force -Path $Models | Out-Null
 Push-Location $Root
-try { Invoke-Native 'cargo xtask models' { cargo xtask models $Models } } finally { Pop-Location }
+try { Invoke-Native 'cargo xtask models' { cargo xtask models $Models ppocr- } } finally { Pop-Location }
 Remove-Item -Force (Join-Path $Models '*.part') -ErrorAction SilentlyContinue
 if (-not (Test-Path (Join-Path $Models 'ATTRIBUTION.txt')) -or -not (Get-ChildItem (Join-Path $Models '*.LICENCE.txt'))) {
   throw "no OCR models in $Models after cargo xtask models"
@@ -150,6 +150,11 @@ if ($env:CRAFT_FONTS_DIR) {
     Copy-Item -LiteralPath $ofl.FullName -Destination (Join-Path $Docs "OFL-$($ofl.Directory.Name).txt")
     $HasCraftFontLicences = 1
   }
+}
+# A build given the Traditional Chinese font (SXPDF_HANT_FONT) carries the OFL.txt beside it.
+if ($env:SXPDF_HANT_FONT) {
+  Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $env:SXPDF_HANT_FONT) 'OFL.txt') -Destination (Join-Path $Docs 'OFL-source-han-sans-tc.txt')
+  $HasCraftFontLicences = 1
 }
 # ---- end font notices for the MSI --------------------------------------------------------------
 

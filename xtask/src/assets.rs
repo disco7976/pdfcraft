@@ -317,11 +317,11 @@ pub fn check(root: &Path, m: &Manifest, repo_files: &[String], lock: &BTreeSet<(
 }
 
 /// Download (if needed) and verify every `[[fetched]]` entry of `kind` into `dir`, with its licence
-/// text. Returns the paths of the fetched files. Uses `curl`, present on macOS, Windows 10+ and Linux.
-pub fn fetch_all(m: &Manifest, dir: &Path, kind: &str) -> Result<Vec<PathBuf>> {
+/// text; only files whose name starts with `prefix`. Returns the paths of the fetched files. Uses `curl`, present on macOS, Windows 10+ and Linux.
+pub fn fetch_all(m: &Manifest, dir: &Path, kind: &str, prefix: &str) -> Result<Vec<PathBuf>> {
     std::fs::create_dir_all(dir)?;
     let mut out = Vec::new();
-    for f in m.fetched.iter().filter(|f| f.kind == kind) {
+    for f in m.fetched.iter().filter(|f| f.kind == kind && f.file.starts_with(prefix)) {
         let path = dir.join(&f.file);
         fetch_verified(&f.url, &path, &f.sha256)?;
         let licence = dir.join(format!("{}.LICENCE.txt", f.file));
@@ -350,24 +350,30 @@ fn fetch_verified(url: &str, path: &Path, sha256: &str) -> Result<()> {
     Ok(())
 }
 
-/// `cargo xtask models [DIR]`: fetch the OCR models (`kind = "model"`) into `assets/models/` (git-ignored),
+/// `cargo xtask models [DIR [PREFIX]]`: fetch the OCR models (`kind = "model"`) into `assets/models/` (git-ignored),
 /// where the app and tests look for them. Each comes with its licence (`<file>.LICENCE.txt`), and
-/// `ATTRIBUTION.txt` credits them all, so the release packages can ship the directory as it is.
+/// `ATTRIBUTION.txt` credits them all, so the release packages can ship the directory as it is. `PREFIX` limits it to one
+/// engine's files: `ppocr-` (PaddleOCR) or `text-` (ocrs).
 pub fn models(args: &[String]) -> Result<()> {
     let root = root();
     let m = load(&root)?;
     let dir = args.first().map(PathBuf::from).unwrap_or_else(|| root.join("assets/models"));
-    for p in fetch_all(&m, &dir, "model")? {
+    let prefix = args.get(1).map_or("", String::as_str);
+    let fetched = fetch_all(&m, &dir, "model", prefix)?;
+    if fetched.is_empty() {
+        bail!("no OCR model file starts with `{prefix}`");
+    }
+    for p in fetched {
         println!("models: {}", p.display());
     }
-    std::fs::write(dir.join("ATTRIBUTION.txt"), models_attribution(&m))?;
+    std::fs::write(dir.join("ATTRIBUTION.txt"), models_attribution(&m, prefix))?;
     Ok(())
 }
 
 /// The credits shipped beside the models (their licences require attribution).
-fn models_attribution(m: &Manifest) -> String {
+fn models_attribution(m: &Manifest, prefix: &str) -> String {
     let mut s = String::from("PdfCraft's text recognition (Scan & OCR) uses these models, unmodified.\n");
-    for f in m.fetched.iter().filter(|f| f.kind == "model") {
+    for f in m.fetched.iter().filter(|f| f.kind == "model" && f.file.starts_with(prefix)) {
         let _ = write!(
             s,
             "\n{}\n  {}\n  by {}\n  from {}\n  licence: {} ({}; full text in {}.LICENCE.txt)\n",
@@ -451,7 +457,7 @@ mod tests {
     #[test]
     fn models_attribution_credits_every_model() {
         let m = load(&root()).unwrap();
-        let text = models_attribution(&m);
+        let text = models_attribution(&m, "");
         let models: Vec<_> = m.fetched.iter().filter(|f| f.kind == "model").collect();
         assert!(!models.is_empty());
         for f in models {

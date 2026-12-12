@@ -4,6 +4,7 @@
 use crate::PdfCraftApp;
 
 mod about;
+mod ai_guide;
 pub(crate) mod attachment_description;
 pub(super) mod bates_files_ui;
 pub mod bookmark_styles_ui;

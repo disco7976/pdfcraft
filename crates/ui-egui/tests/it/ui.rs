@@ -2756,3 +2756,34 @@ fn clicking_blank_page_view_returns_keyboard_from_zoom() {
     h.run_steps(3);
     assert!(h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Current page").is_focused(), "other controls retain intentional focus");
 }
+
+/// The AI assistant panel's own tools need a model nobody has configured; the button under them
+/// opens the offline guide for connecting a desktop AI app, with no document open.
+#[test]
+fn the_ai_panel_opens_the_guide_for_connecting_an_ai_app() {
+    let mut h = harness(|_| {});
+    h.get_by_label("View more"); // the list is collapsed, and the assistant is in it all the same
+    tool_row(&h, "AI assistant");
+    if let Ok(dir) = std::env::var("PDFCRAFT_AI_PANEL_SHOTS") {
+        h.state_mut().set_option(&egui::Context::default(), "language", "zh-hant").unwrap();
+        h.run_steps(6);
+        let _gpu = crate::gpu();
+        h.render().unwrap().save(std::path::Path::new(&dir).join("tools.png")).unwrap();
+        return;
+    }
+    h.state_mut().left = pdfcraft_ui_egui::LeftPanel::Tool("ai");
+    h.run_steps(3);
+    let button = h.get_by_role_and_label(egui::accesskit::Role::Button, "How to connect your AI app: click here");
+    assert!(button.rect().top() >= h.get_by_label("Translate").rect().bottom(), "the button is below the tools");
+    if let Ok(dir) = std::env::var("PDFCRAFT_AI_PANEL_SHOTS") {
+        h.state_mut().set_option(&egui::Context::default(), "language", "zh-hant").unwrap();
+        h.run_steps(6);
+        let _gpu = crate::gpu();
+        h.render().unwrap().save(std::path::Path::new(&dir).join("ai-panel.png")).unwrap();
+        return;
+    }
+    button.click();
+    let urls = crate::support::step_collecting_urls(&mut h, 4);
+    assert_eq!(urls.len(), 1, "one page opens");
+    assert!(urls[0].starts_with("file:///") && urls[0].ends_with("/connect-ai.html"), "{urls:?}");
+}

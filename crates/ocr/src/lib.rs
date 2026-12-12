@@ -1,7 +1,9 @@
 //! pdfcraft-ocr — Scan & OCR ▸ Recognize text (L4).
 //!
-//! The caller renders a page to pixels ([`OcrImage`]) and hands it to a [`Recognizer`]. Two
-//! engines exist: the pure-Rust `OcrsRecognizer` (ocrs, MIT/Apache-2.0, with its pre-trained
+//! The caller renders a page to pixels ([`OcrImage`]) and hands it to a [`Recognizer`]. Four
+//! engines exist: off the web, `paddle::PaddleOcr` (the default: PaddleOCR's models, Apache-2.0, for
+//! Chinese and English) and `windows_ocr::WindowsOcr` (the recogniser built into Windows); the
+//! pure-Rust `OcrsRecognizer` (ocrs, MIT/Apache-2.0, with its pre-trained
 //! models, CC-BY-SA-4.0, fetched by `cargo xtask models`; see ATTRIBUTION.toml) and — off the
 //! web — `tesseract::TesseractCli`, which drives an installed `tesseract` binary as an external
 //! process. `merge` combines two engines' readings (ROVER), `preprocess` cleans the raster up
@@ -24,22 +26,30 @@ pub mod addon_manifest;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod addons;
 pub mod confidence;
+#[cfg(not(target_arch = "wasm32"))]
+mod han;
 pub mod merge;
 mod ocrs;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod paddle;
 mod pitch;
 pub mod preprocess;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tesseract;
 mod tiles;
+#[cfg(windows)]
+pub mod windows_ocr;
 
 pub use confidence::{ConfidenceBand, band_for, is_suspect, low_confidence};
 pub use merge::{MergeStrategy, StrategyOutcome, mean_confidence, recognize_with_strategy, rover_merge};
-pub use ocrs::{
-    ALPHABET, DETECTION_MODEL, DETECTION_MODEL_SHA256, LANGUAGES, Models, Ocr, OcrsRecognizer, RECOGNITION_MODEL, RECOGNITION_MODEL_SHA256,
-};
+pub use ocrs::{ALPHABET, DETECTION_MODEL, DETECTION_MODEL_SHA256, Models, Ocr, OcrsRecognizer, RECOGNITION_MODEL, RECOGNITION_MODEL_SHA256};
 
 pub use pdfcraft_fonts::TextPlan;
 pub use pdfcraft_fonts::helvetica_width;
+
+/// The document languages recognition offers: BCP 47 codes and their English names. Which of them
+/// an engine reads is its own [`Recognizer::languages`].
+pub const LANGUAGES: &[(&str, &str)] = &[("en", "English"), ("zh-Hant", "Chinese (Traditional)")];
 
 /// Hard cap on either side of an image any code in this crate will touch, in pixels; larger
 /// images are rejected with [`OcrError::ImageTooLarge`] instead of being processed.

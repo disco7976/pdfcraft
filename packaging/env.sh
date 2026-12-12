@@ -98,7 +98,7 @@ stage_models() {
   local dest="$1"
   mkdir -p "$dest"
   dest="$(cd "$dest" && pwd)"
-  (cd "$ROOT" && cargo xtask models "$dest")
+  (cd "$ROOT" && cargo xtask models "$dest" "${2:-}")
   rm -f "$dest"/*.part
   if ! ls "$dest"/*.LICENCE.txt >/dev/null 2>&1 || [[ ! -s "$dest/ATTRIBUTION.txt" ]]; then
     echo "error: no OCR models in $dest after cargo xtask models" >&2

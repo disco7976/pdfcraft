@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SXPDF 連接桌面版 AI 教學</title>
+<style>
+:root { color-scheme: light dark; --ink: #1c1f26; --soft: #5a6272; --page: #ffffff; --block: #f2f4f8; --line: #d5dae3; --mark: #1f5fbf; }
+@media (prefers-color-scheme: dark) { :root { --ink: #e8eaf0; --soft: #a9b1c0; --page: #1b1c21; --block: #26282f; --line: #3b3f4a; --mark: #82b1ff; } }
+body { margin: 0 auto; max-width: 46rem; padding: 2rem 1.25rem 4rem; background: var(--page); color: var(--ink); font: 1rem/1.75 "Microsoft JhengHei UI", "Noto Sans TC", system-ui, sans-serif; }
+h1 { font-size: 1.7rem; line-height: 1.3; } h2 { margin-top: 2.5rem; font-size: 1.25rem; } h3 { font-size: 1.05rem; }
+pre, code { font-family: Consolas, monospace; font-size: .9rem; }
+pre { padding: 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--block); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+code { overflow-wrap: anywhere; } .note { color: var(--soft); } a { color: var(--mark); }
+table { width: 100%; border-collapse: collapse; } th, td { padding: .5rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+</style>
+</head>
+<body>
+<h1>SXPDF 連接桌面版 AI 教學</h1>
+<p>把 SXPDF 接到你電腦上的 Claude、ChatGPT 或 Codex，就能用對話整理、合併、加浮水印和編輯 PDF。</p>
+<p class="note">點一下灰色方塊會選取整段，再按 Ctrl+C 複製。</p>
+
+<h2>開始之前</h2>
+<ol>
+<li>建立資料夾 <code>C:\SXPDF-AI</code>，放要給 AI 處理的 PDF。</li>
+<li>在裡面再建立 <code>out</code> 資料夾，AI 會把結果存在這裡。</li>
+</ol>
+<p>AI 只能開啟 <code>C:\SXPDF-AI</code> 裡的檔案，也只能存到 <code>out</code>，所以原始檔不會被覆寫。</p>
+<p><strong>隱私提醒：</strong>SXPDF 在你的電腦上處理檔案，但 AI 讀到的 PDF 內容會送到你使用的 AI 服務。機密文件請先確認公司規定。</p>
+
+<h2>方法一：請 AI 幫你設定</h2>
+<p>適合可以修改電腦檔案的 AI，例如 Claude Code 或 Codex。把這段貼給它：</p>
+<pre>請幫我把 SXPDF 的 MCP 伺服器接到我正在使用的桌面版 AI。
+
+1. 確認這個程式存在：@CLI@
+   找不到就停下來問我，不要從網路下載。
+2. 確認 C:\SXPDF-AI 和 C:\SXPDF-AI\out 存在，沒有就建立。
+3. 修改 MCP 設定檔之前先備份，保留我原有的其他設定，只新增一個名為 sxpdf 的伺服器：
+   指令：@CLI@
+   參數：mcp --headless --compact --automation-read-root C:\SXPDF-AI --automation-write-root C:\SXPDF-AI\out
+4. 檢查設定檔格式是否正確，告訴我改了哪個檔案，並提醒我完全結束 AI 程式再重新開啟。</pre>
+
+<h2>方法二：自己設定</h2>
+<h3>Claude Desktop</h3>
+<ol>
+<li>開啟「設定」（Settings）→「開發人員」（Developer）→「編輯設定」（Edit Config）。</li>
+<li>把下面內容加入 <code>claude_desktop_config.json</code>。檔案裡如果已經有 <code>mcpServers</code>，只加入 <code>"sxpdf"</code> 那一段，並用逗號和其他項目隔開。</li>
+<li>完全結束 Claude Desktop（包含右下角的圖示），再重新開啟。</li>
+</ol>
+<pre>{
+  "mcpServers": {
+    "sxpdf": {
+      "command": "@CLI_JSON@",
+      "args": [
+        "mcp", "--headless", "--compact",
+        "--automation-read-root", "C:\\SXPDF-AI",
+        "--automation-write-root", "C:\\SXPDF-AI\\out"
+      ]
+    }
+  }
+}</pre>
+<h3>ChatGPT 桌面版與 Codex</h3>
+<p>在 ChatGPT 桌面版的「設定」→「MCP servers」新增 STDIO 伺服器，或把下面內容加入你的使用者資料夾裡的 <code>.codex\config.toml</code>，再重新啟動程式。</p>
+<pre>[mcp_servers.sxpdf]
+command = '@CLI@'
+args = ['mcp', '--headless', '--compact', '--automation-read-root', 'C:\SXPDF-AI', '--automation-write-root', 'C:\SXPDF-AI\out']</pre>
+
+<h2>試試看</h2>
+<p>先把一份不重要的 PDF 放進 <code>C:\SXPDF-AI</code>，再對 AI 說：</p>
+<ul>
+<li>「用 SXPDF 開啟 C:\SXPDF-AI\測試.pdf，告訴我有幾頁，並整理每頁重點。」</li>
+<li>「把 C:\SXPDF-AI 裡的 A.pdf 和 B.pdf 依序合併，存成 C:\SXPDF-AI\out\合併.pdf。」</li>
+<li>「比較合約舊版.pdf 和合約新版.pdf，列出文字差異。」</li>
+</ul>
+<p>交出正式文件前，請自己打開結果檢查一次。</p>
+
+<h2>連不上時</h2>
+<table>
+<tr><th>狀況</th><th>處理方式</th></tr>
+<tr><td>AI 裡看不到 sxpdf</td><td>完全結束 AI 程式再開，並檢查設定檔的逗號、括號和雙反斜線。</td></tr>
+<tr><td>顯示找不到檔案（ENOENT）</td><td>SXPDF 可能換過安裝位置。從 SXPDF 重新開啟這份教學，路徑會自動更新。</td></tr>
+<tr><td>伺服器一開就停止</td><td>確認 <code>C:\SXPDF-AI</code> 和 <code>C:\SXPDF-AI\out</code> 都已建立。</td></tr>
+<tr><td>顯示 outside the read root 或 write root</td><td>把 PDF 移進 <code>C:\SXPDF-AI</code>，並要求 AI 存到 <code>out</code>。</td></tr>
+</table>
+</body>
+</html>

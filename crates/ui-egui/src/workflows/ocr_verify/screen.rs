@@ -21,7 +21,7 @@ use pdfcraft_engine::ocr::{EngineChoice, MergeStrategy, OutputMode};
 
 use super::{Phase, apply, panes, source};
 use crate::PdfCraftApp;
-use crate::workflows::ocr_ui::{self, OcrPages};
+use crate::workflows::ocr_ui::{self, OcrPages, engine_about, engine_label, engines_offered};
 
 /// What a frame's controls asked for, applied after the drawing (the panes read `app` while
 /// the controls write it, so nothing mutates through an open borrow).
@@ -155,29 +155,15 @@ fn language_name(code: &str, name: &str) -> String {
 /// The Engine dropdown's entries. An engine that cannot run is disabled and says why; the others
 /// say what they do. Automatic's description names the Strategy that combines the two.
 fn engine_entries() -> Vec<Entry<EngineChoice>> {
-    [
-        (EngineChoice::Auto, engine_label(EngineChoice::Auto), tl!("Both engines, combined as the Strategy says")),
-        (EngineChoice::Ocrs, engine_label(EngineChoice::Ocrs), tl!("The built-in engine (pure Rust)")),
-        (EngineChoice::Tesseract, engine_label(EngineChoice::Tesseract), tl!("The tesseract program, run as an external process")),
-    ]
-    .into_iter()
-    .map(|(choice, label, what)| {
-        let entry = Entry::new(choice, label);
-        match pdfcraft_engine::ocr::engine_unavailable_reason(choice) {
-            Some(reason) => entry.disabled_reason(crate::i18n::t(&reason).to_string()),
-            None => entry.description(what),
-        }
-    })
-    .collect()
-}
-
-/// The Engine dropdown's text.
-fn engine_label(engine: EngineChoice) -> &'static str {
-    match engine {
-        EngineChoice::Auto => tl!("Automatic"),
-        EngineChoice::Ocrs => tl!("Built-in"),
-        EngineChoice::Tesseract => "Tesseract",
-    }
+    engines_offered()
+        .map(|choice| {
+            let entry = Entry::new(choice, engine_label(choice));
+            match pdfcraft_engine::ocr::engine_unavailable_reason(choice) {
+                Some(reason) => entry.disabled_reason(crate::i18n::t(&reason).to_string()),
+                None => entry.description(engine_about(choice)),
+            }
+        })
+        .collect()
 }
 
 /// The Strategy dropdown's text.
@@ -221,8 +207,10 @@ fn options_bar(app: &mut PdfCraftApp, ui: &mut Ui, n: &mut Intents) {
     // Production's bar is one wide row pair; in a narrower centre column (the side panels stay) the same controls
     // are grouped into rows that each fit, so nothing runs out of the screen.
     let wide = ui.available_width() >= 1000.0;
+    let language_before = d.language_or_default().to_string();
+    let mut chosen_language = language_before.clone();
     let mut language = |ui: &mut Ui| {
-        Select::new(tl!("Language"), Bind::bound(&mut d.language), &languages).show(ui);
+        Select::new(tl!("Language"), Bind::bound(&mut chosen_language), &languages).show(ui);
         Select::new(tl!("Engine"), Bind::bound(&mut d.engine), &engines).show(ui);
     };
     let mut reading = |ui: &mut Ui| {
@@ -333,6 +321,9 @@ fn options_bar(app: &mut PdfCraftApp, ui: &mut Ui, n: &mut Intents) {
     }
     if let Some(to) = to {
         d.to = to.round().max(1.0) as usize;
+    }
+    if chosen_language != language_before {
+        d.language = chosen_language;
     }
     if verified != page_done {
         n.toggle_page_verified = true;

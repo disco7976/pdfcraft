@@ -38,6 +38,7 @@ pub const LANGUAGE_CODES: &[(&str, &str)] = &[
     ("pt", "por"),
     ("ru", "rus"),
     ("zh", "chi_sim"),
+    ("zh-Hant", "chi_tra"),
     ("ja", "jpn"),
     ("ko", "kor"),
     ("ar", "ara"),
@@ -54,6 +55,7 @@ pub const LANGUAGE_NAMES: &[(&str, &str)] = &[
     ("pt", "Portuguese"),
     ("ru", "Russian"),
     ("zh", "Chinese (Simplified)"),
+    ("zh-Hant", "Chinese (Traditional)"),
     ("ja", "Japanese"),
     ("ko", "Korean"),
     ("ar", "Arabic"),
@@ -63,8 +65,8 @@ pub const LANGUAGE_NAMES: &[(&str, &str)] = &[
 /// Map a settings language code to a Tesseract one: trimmed, case-insensitive, allow-listed;
 /// anything unknown falls back to `"eng"`.
 pub fn language_code(code: &str) -> &'static str {
-    let c = code.trim().to_ascii_lowercase();
-    LANGUAGE_CODES.iter().find(|(k, _)| *k == c).map(|(_, v)| *v).unwrap_or("eng")
+    let c = code.trim();
+    LANGUAGE_CODES.iter().find(|(k, _)| k.eq_ignore_ascii_case(c)).map(|(_, v)| *v).unwrap_or("eng")
 }
 
 /// The user-configured program location, when valid: `$PDFCRAFT_TESSERACT` (a user

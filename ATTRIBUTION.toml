@@ -30,7 +30,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "translation"
 usage = "Interface text in Traditional Chinese, merged into the embedded zh-hant PdfCraft catalog by crates/ui-egui/build.rs: rows the craft-i18n commit in craft-i18n.rev lacks or keeps in English. Clean-room translations written from the meaning of PdfCraft's English labels"
-sha256 = "7e1830c1db3a7a8a836d782c92c674c8d788510cc08f96d895573a2ddf88a934"
+sha256 = "d2d26d507ee7eeb059d316eec9e1ee7474bb53d2e6e58f7f55d460693bf60b59"
 
 [[asset]]
 path = "assets/icons/accessibility.svg"
@@ -2038,6 +2038,45 @@ licence_sha256 = "28a9529c7d0bb4dc51f4bf5c116a3d16ef247a052f7591466768ddf563fd1c
 kind = "model"
 usage = "Scan & OCR: reads the words it finds (cargo xtask models)"
 sha256 = "86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5"
+
+[[fetched]]
+file = "ppocr-v6-small-det.onnx"
+url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.onnx"
+title = "PP-OCRv6 small text detection model"
+author = "PaddlePaddle Authors"
+source = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/blob/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/README.md (author-published ONNX export; model card licence: apache-2.0)"
+licence = "Apache-2.0"
+licence_url = "https://www.apache.org/licenses/LICENSE-2.0.txt"
+licence_sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+kind = "model"
+usage = "Scan & OCR: finds lines of text on page images (cargo xtask models)"
+sha256 = "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
+
+[[fetched]]
+file = "ppocr-v6-small-rec.onnx"
+url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx"
+title = "PP-OCRv6 small text recognition model"
+author = "PaddlePaddle Authors"
+source = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/blob/b8f84f0b80c529de40b4fbb3544b84fa7233a513/README.md (author-published ONNX export; model card licence: apache-2.0)"
+licence = "Apache-2.0"
+licence_url = "https://www.apache.org/licenses/LICENSE-2.0.txt"
+licence_sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+kind = "model"
+usage = "Scan & OCR: reads Chinese and English lines (cargo xtask models)"
+sha256 = "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"
+
+[[fetched]]
+file = "ppocr-v6-small-rec.yml"
+url = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.yml"
+title = "PP-OCRv6 small text recognition settings"
+author = "PaddlePaddle Authors"
+source = "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/blob/b8f84f0b80c529de40b4fbb3544b84fa7233a513/README.md (author-published ONNX export; model card licence: apache-2.0)"
+licence = "Apache-2.0"
+licence_url = "https://www.apache.org/licenses/LICENSE-2.0.txt"
+licence_sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+kind = "model"
+usage = "Scan & OCR: the characters the recognition model knows (cargo xtask models)"
+sha256 = "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1"
 
 [[build_input]]
 name = "craft-i18n"

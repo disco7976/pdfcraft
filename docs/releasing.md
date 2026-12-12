@@ -71,11 +71,12 @@ deliberately.
 
 **OCR models:** desktop packaging stages the Scan & OCR models (#103).
 The packaging scripts call `stage_models` (`packaging/env.sh`; `package.ps1` on Windows), which runs `cargo xtask models` to fetch every `kind = "model"` file in `ATTRIBUTION.toml` and verify its SHA-256.
-The current detection and recognition files are `text-detection.onnx` and `text-recognition.onnx`.
+The default engine's files are `ppocr-v6-small-det.onnx`, `ppocr-v6-small-rec.onnx` and `ppocr-v6-small-rec.yml` (PaddleOCR, Chinese and English); Windows packages ship only these.
+The ocrs files (English) are `text-detection.onnx` and `text-recognition.onnx`; the web package ships only these.
 Each model ships with its licence text and the directory's `ATTRIBUTION.txt`, so packaging needs the network.
 Upstream announced the legacy RTEN download URLs' brownout in [ocrs #282](https://github.com/robertknight/ocrs/issues/282) on 2026-10-27 and directs consumers to the ONNX models.
 
-Runtime discovery prefers a complete ONNX detection/recognition pair within each directory, then a complete legacy `text-detection.rten` / `text-recognition.rten` pair.
+For ocrs, runtime discovery prefers a complete ONNX detection/recognition pair within each directory, then a complete legacy `text-detection.rten` / `text-recognition.rten` pair.
 An incomplete ONNX update can therefore use an intact RTEN pair in the same directory.
 Discovery never combines model formats or files from different directories.
 Directory precedence stays the same: `$PDFCRAFT_MODELS`, the release-package locations beside the executable, then the source tree's `assets/models/`.

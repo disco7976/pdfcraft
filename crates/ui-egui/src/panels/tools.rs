@@ -19,7 +19,8 @@ use egui::Color32;
 use super::edit::{actions_menu, edit_panel, stamp_palette};
 use super::{Availability, LeftPanel, PdfCraftApp, TOOL_GROUPS, ToolGroup, ToolItem, catalog};
 
-const COLLAPSED_TOOLS: usize = 14;
+/// The tools listed before View more, the AI assistant last among them.
+const COLLAPSED_TOOLS: usize = 15;
 
 /// The pin part of a tool row.
 const PIN: TrailingPart = TrailingPart::new(0);
@@ -233,7 +234,7 @@ fn tool_detail(app: &mut PdfCraftApp, ui: &mut egui::Ui, g: &'static ToolGroup) 
         }
     }
     let mut list = List::<usize>::new(tl!(g.label).to_owned());
-    if g.id == "fill_sign" {
+    if matches!(g.id, "fill_sign" | "ai") {
         list = list.sizing(Sizing::Content).natural_height(true);
     }
     let out = list.select(SelectMode::Single).activate(ActivateOn::Click).selection(Bind::given(Selection::default())).show_items(
@@ -264,6 +265,10 @@ fn tool_detail(app: &mut PdfCraftApp, ui: &mut egui::Ui, g: &'static ToolGroup) 
         && let Some(cmd) = actions_menu(app, ui, &opener, item)
     {
         run = Some(cmd);
+    }
+    // The tools above need a model of one's own; connecting a desktop AI app works today.
+    if g.id == "ai" && Button::new(tl!("How to connect your AI app: click here").to_owned()).show(ui).clicked() {
+        run = Some("ai.guide");
     }
     if g.id == "fill_sign" {
         caption_row(ui, tl!("Sign yourself"), true);

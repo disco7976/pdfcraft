@@ -889,6 +889,7 @@ impl PdfCraftApp {
 
 /// A font file, read at most [`MAX_FONT_FILE`] and one byte: one that grew past the limit since it
 /// was listed is cut short, and refused as broken.
+#[cfg(not(target_arch = "wasm32"))]
 fn read_font_file(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut bytes = Vec::new();

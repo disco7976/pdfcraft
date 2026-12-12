@@ -36,6 +36,8 @@ pub struct OcrDraft {
     pub pages: OcrPages,
     pub from: usize,
     pub to: usize,
+    /// A [`LANGUAGES`] code; empty until one is chosen: the interface's language then
+    /// ([`OcrDraft::language_or_default`]).
     pub language: String,
     /// "Downsample to" resolution.
     pub dpi: u32,
@@ -69,7 +71,7 @@ impl Default for OcrDraft {
             pages: OcrPages::All,
             from: 1,
             to: 1,
-            language: "en".into(),
+            language: String::new(),
             dpi: 300,
             text_pages: false,
             engine: EngineChoice::default(),
@@ -88,11 +90,20 @@ impl Default for OcrDraft {
 }
 
 impl OcrDraft {
+    /// The document language: the chosen one, else Chinese while the interface is, else English.
+    pub fn language_or_default(&self) -> &str {
+        match self.language.as_str() {
+            "" if crate::i18n::current().code().starts_with("zh") => "zh-Hant",
+            "" => "en",
+            chosen => chosen,
+        }
+    }
+
     /// The recognition settings these choices make.
     pub fn settings(&self) -> OcrSettings {
         OcrSettings {
             dpi: self.dpi as f32,
-            language: self.language.clone(),
+            language: self.language_or_default().into(),
             engine: self.engine,
             strategy: self.strategy,
             auto_rotate: self.auto_rotate,
@@ -110,10 +121,14 @@ impl OcrDraft {
     /// Restore from the preferences JSON (`ocr` object); unknown or malformed values keep the
     /// defaults, like every other restored setting.
     pub fn apply_pref(&mut self, v: &serde_json::Value) {
-        if let Some(l) = v["language"].as_str().filter(|l| LANGUAGES.iter().any(|x| x.0 == *l)) {
+        // Settings from before PaddleOCR carry the old default engine and language whether or not
+        // anyone chose them: the new defaults replace those.
+        let older = v["paddle"].as_bool().is_none();
+        let chosen = |key: &str, default: &str| v[key].as_str().filter(|s| !(older && *s == default));
+        if let Some(l) = chosen("language", "en").filter(|l| LANGUAGES.iter().any(|x| x.0 == *l)) {
             self.language = l.to_string();
         }
-        if let Some(e) = v["engine"].as_str() {
+        if let Some(e) = chosen("engine", "ocrs") {
             self.engine = EngineChoice::parse(e);
         }
         if let Some(s) = v["strategy"].as_str() {
@@ -148,6 +163,7 @@ impl OcrDraft {
     /// The preferences JSON for `persist`.
     pub fn to_pref(&self) -> serde_json::Value {
         serde_json::json!({
+            "paddle": true,
             "language": self.language,
             "engine": self.engine.name(),
             "strategy": strategy_id(self.strategy),
@@ -237,7 +253,35 @@ pub(crate) fn keep_asking_while_probing(ctx: &egui::Context) {
 }
 
 /// Every engine the dialog offers, in its order.
-const ENGINES: [EngineChoice; 3] = [EngineChoice::Auto, EngineChoice::Ocrs, EngineChoice::Tesseract];
+const ENGINES: [EngineChoice; 5] = [EngineChoice::Paddle, EngineChoice::Windows, EngineChoice::Ocrs, EngineChoice::Tesseract, EngineChoice::Auto];
+
+/// The engines the menus list. The English-only one is an extra that the Windows packages leave out:
+/// it is listed only where its models are.
+pub(super) fn engines_offered() -> impl Iterator<Item = EngineChoice> {
+    ENGINES.into_iter().filter(|&e| e != EngineChoice::Ocrs || pdfcraft_engine::ocr::engine_unavailable_reason(e).is_none())
+}
+
+/// An engine's name in the Engine menus.
+pub(super) fn engine_label(engine: EngineChoice) -> &'static str {
+    match engine {
+        EngineChoice::Auto => tl!("Automatic"),
+        EngineChoice::Paddle => "PaddleOCR",
+        EngineChoice::Ocrs => tl!("Built-in"),
+        EngineChoice::Tesseract => "Tesseract",
+        EngineChoice::Windows => tl!("Windows text recognition"),
+    }
+}
+
+/// What an engine does, under its name in the Engine menus.
+pub(super) fn engine_about(engine: EngineChoice) -> &'static str {
+    match engine {
+        EngineChoice::Auto => tl!("Both engines, combined as the Strategy says"),
+        EngineChoice::Paddle => tl!("Reads Chinese and English"),
+        EngineChoice::Ocrs => tl!("Reads English only"),
+        EngineChoice::Tesseract => tl!("The tesseract program, run as an external process"),
+        EngineChoice::Windows => tl!("Reads the languages installed in Windows"),
+    }
+}
 
 /// The resolutions "Downsample to" offers.
 const DPI_CHOICES: [u32; 4] = [600, 300, 150, 72];
@@ -267,7 +311,7 @@ fn page_range_of(d: &OcrDraft, count: usize) -> PageRange {
 fn engine_unavailable_text(engine: EngineChoice) -> Option<String> {
     let why = pdfcraft_engine::ocr::engine_unavailable_reason(engine)?;
     Some(match engine {
-        EngineChoice::Tesseract => crate::i18n::t(&why).to_string(),
+        EngineChoice::Tesseract | EngineChoice::Windows => crate::i18n::t(&why).to_string(),
         _ => tl!(
             "Text recognition isn't installed: its model files are missing. Reinstall SXPDF, or set PDFCRAFT_MODELS to the folder that holds them."
         )
@@ -279,7 +323,7 @@ fn engine_unavailable_text(engine: EngineChoice) -> Option<String> {
 fn fields_from(d: &OcrDraft, count: usize) -> DialogFields {
     let mut f = DialogFields::new();
     f.set("pages", PageRangeOptions::field_value(&page_range_of(d, count)));
-    f.set("language", d.language.clone());
+    f.set("language", d.language_or_default().to_string());
     f.set("engine", d.engine.name().to_string());
     f.set("strategy", strategy_id(d.strategy).to_string());
     f.set("output_mode", d.output_mode.name().to_string());
@@ -354,21 +398,16 @@ fn recognize_dialog(fields: &mut DialogFields, count: usize, current: usize) -> 
     let reason = engine_unavailable_text(engine);
 
     let languages = LANGUAGES.iter().map(|(code, name)| ((*code).to_string(), tl!(*name).into())).collect();
-    let engine_names = |choice: EngineChoice| match choice {
-        EngineChoice::Auto => tl!("Automatic"),
-        EngineChoice::Ocrs => tl!("Built-in"),
-        EngineChoice::Tesseract => tl!("Tesseract"),
-    };
     let mut engine_row = Param::new(
         "engine",
         tl!("Engine"),
-        ParamKind::choice(ENGINES.iter().map(|&c| (c.name().to_string(), engine_names(c).into())).collect(), None),
-    )
-    .option_description(EngineChoice::Auto.name(), tl!("Both engines, combined as the Strategy says"));
-    for choice in ENGINES {
-        if let Some(why) = engine_unavailable_text(choice) {
-            engine_row = engine_row.disabled_option(choice.name(), why);
-        }
+        ParamKind::choice(engines_offered().map(|c| (c.name().to_string(), engine_label(c).into())).collect(), None),
+    );
+    for choice in engines_offered() {
+        engine_row = match engine_unavailable_text(choice) {
+            Some(why) => engine_row.disabled_option(choice.name(), why),
+            None => engine_row.option_description(choice.name(), engine_about(choice)),
+        };
     }
     let strategies = [
         (MergeStrategy::PrimaryOnly, tl!("Primary only")),
@@ -1513,6 +1552,21 @@ mod tests {
         e.output_folder = Some("kept".into());
         e.apply_pref(&serde_json::json!({ "output_folder": "" }));
         assert_eq!(e.output_folder.as_deref(), Some("kept"), "an empty value is not a folder");
+    }
+
+    /// The old default engine saved by an earlier version gives way to the new one; chosen since,
+    /// it stays.
+    #[test]
+    fn an_engine_saved_before_paddleocr_gives_way_to_it() {
+        let mut d = OcrDraft { engine: EngineChoice::Ocrs, ..Default::default() };
+        let mut saved = d.to_pref();
+        d = OcrDraft::default();
+        d.apply_pref(&saved);
+        assert_eq!(d.engine, EngineChoice::Ocrs);
+        saved.as_object_mut().unwrap().remove("paddle");
+        d = OcrDraft::default();
+        d.apply_pref(&saved);
+        assert_eq!(d.engine, EngineChoice::Paddle);
     }
 
     /// "Automatic" saved without a strategy reads the way Automatic reads by default (the

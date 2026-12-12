@@ -31,7 +31,7 @@ rm -rf "$WORK"
 mkdir -p "$WORK/$NAME"
 cp -R "$SITE/." "$WORK/$NAME/"
 # Scan & OCR downloads its models from models/ beside index.html the first time it's used.
-stage_models "$WORK/$NAME/models"
+stage_models "$WORK/$NAME/models" text- # the browser reads with ocrs
 # Sample server configs (MIME type, caching, compression); harmless where unused.
 cp "$HERE/_headers" "$HERE/.htaccess" "$WORK/$NAME/"
 cp "$HERE/README.md" "$WORK/$NAME/HOSTING.md"

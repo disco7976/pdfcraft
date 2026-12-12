@@ -595,3 +595,13 @@
 	{n} of {m} pages were scanned.	已掃描 {n}/{m} 頁。
 	{n} pages were scanned.	已掃描 {n} 頁。
 	{w} × {h} in, {pxw} × {pxh} pixels, {size}	{w} × {h} 英吋，{pxw} × {pxh} 像素，{size}
+
+# The AI assistant panel and the engines of Recognize Text.
+	How to connect your AI app: click here	使用教學點我
+	Couldn't open the guide: {e}	無法開啟教學：{e}
+	Connecting an AI app needs SXPDF installed on this computer	要連接 AI，請先在這台電腦安裝 SXPDF
+	Windows text recognition	Windows 文字辨識
+	Windows has no text recognition installed for this language (add the language under Windows Settings > Time & language)	Windows 沒有安裝這個語言的文字辨識（請到 Windows「設定」→「時間與語言」加入語言）
+	Reads Chinese and English	讀中文與英文
+	Reads English only	只讀英文
+	Reads the languages installed in Windows	讀 Windows 已安裝的語言

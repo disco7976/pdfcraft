@@ -32,16 +32,21 @@ pub fn validate_ocr_words<'a>(words: impl IntoIterator<Item = &'a PlacedWord>) -
     layer::validate_words(words).map_err(|e| e.to_string())
 }
 
-/// Which recognition engine to use. The default is ocrs, the pure-Rust engine; "Automatic" is
-/// an ensemble — ocrs reading first, Tesseract as a second opinion, merged per the strategy —
-/// when both are available.
+/// Which recognition engine to use. The default is PaddleOCR, which reads Chinese and English;
+/// where its models are missing, the recogniser built into Windows reads instead, then ocrs.
+/// "Automatic" is an ensemble: the default engine first, Tesseract as a second opinion when it is
+/// installed, merged per the strategy.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum EngineChoice {
-    /// The pure-Rust ocrs engine (the default).
+    /// The PaddleOCR models, with the system's and the ocrs engine standing in (the default).
     #[default]
+    Paddle,
+    /// The ocrs engine: English only.
     Ocrs,
     /// The installed `tesseract` binary, as an external process.
     Tesseract,
+    /// The text recognition built into Windows.
+    Windows,
     /// Ensemble: the default engine first, the other one as a secondary when available.
     Auto,
 }
@@ -52,8 +57,10 @@ impl EngineChoice {
     pub fn parse(s: &str) -> EngineChoice {
         match s.trim().to_ascii_lowercase().as_str() {
             "tesseract" => EngineChoice::Tesseract,
+            "windows" => EngineChoice::Windows,
+            "ocrs" => EngineChoice::Ocrs,
             "auto" | "automatic" | "ensemble" => EngineChoice::Auto,
-            _ => EngineChoice::Ocrs,
+            _ => EngineChoice::Paddle,
         }
     }
 
@@ -63,15 +70,17 @@ impl EngineChoice {
     pub fn default_strategy(self) -> MergeStrategy {
         match self {
             EngineChoice::Auto => MergeStrategy::ConfidenceWeighted,
-            EngineChoice::Ocrs | EngineChoice::Tesseract => MergeStrategy::PrimaryOnly,
+            EngineChoice::Paddle | EngineChoice::Ocrs | EngineChoice::Tesseract | EngineChoice::Windows => MergeStrategy::PrimaryOnly,
         }
     }
 
     /// The name settings and tools use for this choice.
     pub fn name(self) -> &'static str {
         match self {
+            EngineChoice::Paddle => "paddle",
             EngineChoice::Ocrs => "ocrs",
             EngineChoice::Tesseract => "tesseract",
+            EngineChoice::Windows => "windows",
             EngineChoice::Auto => "auto",
         }
     }
@@ -111,7 +120,8 @@ impl OutputMode {
 pub struct OcrSettings {
     /// Resolution pages are rendered at for recognition (Acrobat's "Downsample to" choices).
     pub dpi: f32,
-    /// Language code from [`LANGUAGES`] (the models read the Latin alphabet, whatever this says).
+    /// Language code from [`LANGUAGES`]. The ocrs models read only the Latin alphabet, so
+    /// [`recognizers`] refuses them for any other language.
     pub language: String,
     /// Leave pages that already have text alone (Acrobat reports "page contains renderable
     /// text" and skips them). When `false`, such pages are read too (a picture on a page that
@@ -257,8 +267,45 @@ pub struct Recognizers {
     pub secondary: Option<Arc<dyn Recognizer>>,
 }
 
+#[derive(Default)]
 struct EngineCache {
+    #[cfg(not(target_arch = "wasm32"))]
+    paddle: Option<Arc<dyn Recognizer>>,
     ocrs: Option<Arc<dyn Recognizer>>,
+}
+
+/// The PaddleOCR engine, loaded on first use and kept; `None` while its models are missing.
+fn paddle_engine() -> Option<Arc<dyn Recognizer>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut slot = ENGINES.lock().unwrap_or_else(|e| e.into_inner());
+        let cache = slot.get_or_insert_default();
+        if cache.paddle.is_none() {
+            cache.paddle = pdfcraft_ocr::paddle::PaddleOcr::find().ok().map(|r| Arc::new(r) as Arc<dyn Recognizer>);
+        }
+        cache.paddle.clone()
+    }
+    #[cfg(target_arch = "wasm32")]
+    None
+}
+
+/// The ocrs engine, like [`paddle_engine`].
+fn ocrs_engine() -> Option<Arc<dyn Recognizer>> {
+    let mut slot = ENGINES.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = slot.get_or_insert_default();
+    if cache.ocrs.is_none() {
+        // Cheap to re-attempt while the models are missing; expensive work is cached forever.
+        cache.ocrs = pdfcraft_ocr::OcrsRecognizer::find().ok().map(|r| Arc::new(r) as Arc<dyn Recognizer>);
+    }
+    cache.ocrs.clone()
+}
+
+/// Whether the PaddleOCR models are installed. `Models::find` and this one only look at files.
+fn paddle_installed() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    return pdfcraft_ocr::paddle::PaddleModels::find().is_some();
+    #[cfg(target_arch = "wasm32")]
+    false
 }
 
 /// The engines built so far (see [`recognizers`] and [`install`]).
@@ -269,7 +316,7 @@ static ENGINES: Mutex<Option<EngineCache>> = Mutex::new(None);
 /// then on [`recognizers`] hands it out and the engine counts as available.
 pub fn install(ocr: Ocr) -> Arc<dyn Recognizer> {
     let ocrs: Arc<dyn Recognizer> = Arc::new(pdfcraft_ocr::OcrsRecognizer::from_ocr(ocr));
-    ENGINES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(|| EngineCache { ocrs: None }).ocrs = Some(ocrs.clone());
+    ENGINES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().ocrs = Some(ocrs.clone());
     ocrs
 }
 
@@ -413,18 +460,18 @@ fn cache_lookup(slot: Option<&CachedTesseract>, configured: Option<&str>, now: I
     }
 }
 
-/// Whether the ocrs models are installed, remembered like the Tesseract probe (found: for the
+/// Whether the PaddleOCR and the ocrs models are installed, remembered like the Tesseract probe (found: for the
 /// session; missing: for [`NEGATIVE_TTL`]), so per-frame UI checks do not search the disk.
 #[cfg(not(target_arch = "wasm32"))]
-fn models_installed_cached() -> bool {
-    static MODELS: Mutex<Option<(bool, Instant)>> = Mutex::new(None);
+fn models_installed_cached() -> [bool; 2] {
+    static MODELS: Mutex<Option<([bool; 2], Instant)>> = Mutex::new(None);
     let mut slot = MODELS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((found, at)) = *slot
-        && probe_fresh(found, at, Instant::now())
+        && probe_fresh(found[0] && found[1], at, Instant::now())
     {
         return found;
     }
-    let found = Models::find().is_some();
+    let found = [paddle_installed(), Models::find().is_some()];
     *slot = Some((found, Instant::now()));
     found
 }
@@ -432,8 +479,8 @@ fn models_installed_cached() -> bool {
 /// The web build has no model files: the models count as installed once [`install`] has
 /// loaded the ones it downloaded.
 #[cfg(target_arch = "wasm32")]
-fn models_installed_cached() -> bool {
-    ocrs_loaded()
+fn models_installed_cached() -> [bool; 2] {
+    [false, ocrs_loaded()]
 }
 
 /// The program's `--version` line, remembered per program path for the session (`ocr_status`
@@ -453,6 +500,46 @@ fn tesseract_version(program: &str) -> Option<String> {
         cache.push((program.to_string(), version.clone()));
     }
     version
+}
+
+/// The recogniser built into Windows, when Windows has one for `language`.
+fn windows_engine(language: &str) -> Option<Arc<dyn Recognizer>> {
+    #[cfg(windows)]
+    {
+        use pdfcraft_ocr::windows_ocr::WindowsOcr;
+        WindowsOcr::reads(language).then(|| Arc::new(WindowsOcr) as Arc<dyn Recognizer>)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = language;
+        None
+    }
+}
+
+/// Whether Windows can read any of [`LANGUAGES`], remembered for [`NEGATIVE_TTL`]: the interface
+/// asks every frame, and a language pack may be added while the app runs.
+#[cfg(not(target_arch = "wasm32"))]
+fn windows_available() -> bool {
+    static FOUND: Mutex<Option<(bool, Instant)>> = Mutex::new(None);
+    let mut slot = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((found, at)) = *slot
+        && probe_fresh(found, at, Instant::now())
+    {
+        return found;
+    }
+    let found = LANGUAGES.iter().any(|(code, _)| windows_engine(code).is_some());
+    *slot = Some((found, Instant::now()));
+    found
+}
+
+#[cfg(target_arch = "wasm32")]
+fn windows_available() -> bool {
+    false
+}
+
+/// Why the recogniser built into Windows cannot run, named for the user.
+fn windows_unavailable() -> String {
+    "Windows has no text recognition installed for this language (add the language under Windows Settings > Time & language)".into()
 }
 
 /// The Tesseract program the engine would run, named for `ocr_status`: the user-configured
@@ -481,8 +568,8 @@ pub struct EngineStatus {
     pub version: Option<String>,
 }
 
-/// The engines' status, in the order the Engine dropdown lists them: ocrs (built in), then
-/// tesseract (the external program). Tesseract's availability is judged the same way
+/// The engines' status, the default one first. Each stands for itself: nothing here says which
+/// engine stands in for the default one. Tesseract's availability is judged the same way
 /// [`recognizers`] judges it under the default settings: the `PDFCRAFT_TESSERACT` environment
 /// variable when set, else the PATH. This waits for the (cached) Tesseract probe; the tools
 /// and tests call it, never the UI thread.
@@ -495,8 +582,10 @@ pub fn engines_status() -> Vec<EngineStatus> {
 /// takes a location, because an agent must not choose which program runs; the tools report the
 /// default settings.)
 pub fn engines_status_for(settings: &OcrSettings) -> Vec<EngineStatus> {
+    let paddle = paddle_installed();
     let ocrs = ocrs_loaded() || Models::find().is_some();
-    let mut out = vec![EngineStatus { id: "ocrs", available: ocrs, why_not: (!ocrs).then(models_missing), program: None, version: None }];
+    let status = |id, available: bool| EngineStatus { id, available, why_not: (!available).then(models_missing), program: None, version: None };
+    let mut out = vec![status("paddle", paddle), status("ocrs", ocrs)];
     #[cfg(not(target_arch = "wasm32"))]
     {
         let configured = configured_tesseract(settings);
@@ -518,6 +607,8 @@ pub fn engines_status_for(settings: &OcrSettings) -> Vec<EngineStatus> {
         let _ = settings;
         out.push(EngineStatus { id: "tesseract", available: false, why_not: Some(tesseract_unavailable()), program: None, version: None });
     }
+    let windows = windows_available();
+    out.push(EngineStatus { id: "windows", available: windows, why_not: (!windows).then(windows_unavailable), program: None, version: None });
     out
 }
 
@@ -546,22 +637,29 @@ pub fn recognizers(settings: &OcrSettings) -> Result<Recognizers, String> {
     let configured = configured_tesseract(settings);
     let tesseract =
         if matches!(settings.engine, EngineChoice::Tesseract | EngineChoice::Auto) { tesseract_engine(configured.as_deref()) } else { None };
-    let mut slot = ENGINES.lock().unwrap_or_else(|e| e.into_inner());
-    let cache = slot.get_or_insert_with(|| EngineCache { ocrs: None });
-    if cache.ocrs.is_none() {
-        // Cheap to re-attempt while the models are missing; expensive work is cached forever.
-        cache.ocrs = pdfcraft_ocr::OcrsRecognizer::find().ok().map(|r| Arc::new(r) as Arc<dyn Recognizer>);
-    }
-    let ocrs = cache.ocrs.clone();
+    // The ocrs models read the Latin alphabet only: on any other language they would return
+    // plausible nonsense, so they take no part in it.
+    let latin = settings.language.trim().eq_ignore_ascii_case("en");
+    let ocrs = || ocrs_engine().filter(|_| latin);
+    let windows = || windows_engine(&settings.language);
+    let default = || paddle_engine().or_else(windows).or_else(ocrs);
+    let alone = |primary| Recognizers { primary, secondary: None };
     match settings.engine {
-        EngineChoice::Ocrs => Ok(Recognizers { primary: ocrs.ok_or_else(models_missing)?, secondary: None }),
-        EngineChoice::Tesseract => Ok(Recognizers { primary: tesseract.ok_or_else(tesseract_unavailable)?, secondary: None }),
-        EngineChoice::Auto => match (ocrs, tesseract) {
-            (Some(p), s) => Ok(Recognizers { primary: p, secondary: s }),
-            (None, Some(p)) => Ok(Recognizers { primary: p, secondary: None }),
+        EngineChoice::Paddle => default().map(alone).ok_or_else(models_missing),
+        EngineChoice::Ocrs => ocrs().map(alone).ok_or_else(|| if latin { models_missing() } else { latin_only() }),
+        EngineChoice::Tesseract => tesseract.map(alone).ok_or_else(tesseract_unavailable),
+        EngineChoice::Windows => windows().map(alone).ok_or_else(windows_unavailable),
+        EngineChoice::Auto => match (default(), tesseract) {
+            (Some(primary), secondary) => Ok(Recognizers { primary, secondary }),
+            (None, Some(primary)) => Ok(alone(primary)),
             (None, None) => Err(models_missing()),
         },
     }
+}
+
+/// Why the ocrs engine will not read a language other than English.
+fn latin_only() -> String {
+    "this engine reads English only; choose another engine for this language".into()
 }
 
 /// Why Tesseract cannot run, named for the user.
@@ -588,7 +686,7 @@ fn models_missing() -> String {
 /// never waits.
 pub fn available() -> bool {
     let configured = std::env::var_os("PDFCRAFT_TESSERACT").map(|v| v.to_string_lossy().into_owned());
-    ocrs_loaded() || Models::find().is_some() || tesseract_engine(configured.as_deref()).is_some()
+    paddle_installed() || ocrs_loaded() || Models::find().is_some() || windows_available() || tesseract_engine(configured.as_deref()).is_some()
 }
 
 /// Why `engine` cannot run right now, named for the UI's tooltips (the Engine dropdown
@@ -602,7 +700,8 @@ pub fn available() -> bool {
 /// first Tesseract probe lands the choice reads as "still checking" (see
 /// [`engine_probe_running`], to ask for another frame meanwhile).
 pub fn engine_unavailable_reason(engine: EngineChoice) -> Option<String> {
-    let ocrs = models_installed_cached();
+    let [paddle, ocrs] = models_installed_cached();
+    let default = paddle || ocrs || windows_available();
     #[cfg(not(target_arch = "wasm32"))]
     let tesseract = {
         let configured = std::env::var_os("PDFCRAFT_TESSERACT").map(|v| v.to_string_lossy().into_owned());
@@ -615,9 +714,11 @@ pub fn engine_unavailable_reason(engine: EngineChoice) -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     let tesseract: Result<(), String> = Err(tesseract_unavailable());
     match engine {
+        EngineChoice::Paddle => (!default).then(models_missing),
         EngineChoice::Ocrs => (!ocrs).then(models_missing),
         EngineChoice::Tesseract => tesseract.err(),
-        EngineChoice::Auto => match (ocrs, tesseract) {
+        EngineChoice::Windows => (!windows_available()).then(windows_unavailable),
+        EngineChoice::Auto => match (default, tesseract) {
             (true, _) | (false, Ok(())) => None,
             (false, Err(why)) => Some(format!("{}; {why}", models_missing())),
         },
@@ -1407,8 +1508,8 @@ mod tests {
         assert_eq!(EngineChoice::parse("tesseract"), EngineChoice::Tesseract);
         assert_eq!(EngineChoice::parse(" AUTO "), EngineChoice::Auto);
         assert_eq!(EngineChoice::parse("ocrs"), EngineChoice::Ocrs);
-        assert_eq!(EngineChoice::parse("wat"), EngineChoice::Ocrs, "unknown names fall back to the default");
-        assert_eq!(EngineChoice::default().name(), "ocrs");
+        assert_eq!(EngineChoice::parse("wat"), EngineChoice::Paddle, "unknown names fall back to the default");
+        assert_eq!(EngineChoice::default().name(), "paddle");
     }
 
     /// Automatic reads with the second engine when the first is unsure unless a strategy was
@@ -1420,11 +1521,11 @@ mod tests {
         assert_eq!(EngineChoice::Tesseract.default_strategy(), MergeStrategy::PrimaryOnly);
     }
 
-    /// Settings default to today's behavior: ocrs, PrimaryOnly, no preprocessing, searchable.
+    /// Settings default to PaddleOCR, PrimaryOnly, no preprocessing, searchable.
     #[test]
-    fn settings_default_to_the_ocrs_status_quo() {
+    fn settings_default_to_paddleocr_alone() {
         let s = OcrSettings::default();
-        assert_eq!(s.engine, EngineChoice::Ocrs);
+        assert_eq!(s.engine, EngineChoice::Paddle);
         assert_eq!(s.strategy, MergeStrategy::PrimaryOnly);
         assert_eq!(s.output_mode, OutputMode::Searchable);
         assert!(!s.auto_rotate && !s.deskew && !s.denoise && !s.binarize);
@@ -1688,6 +1789,11 @@ mod tests {
             Ok(r) => assert_eq!(r.primary.id(), "tesseract"),
             Err(e) => assert!(e.contains("tesseract"), "{e}"),
         }
+        // The default engine reads Chinese, or says so: ocrs, which cannot, never stands in for it.
+        match recognizers(&OcrSettings { language: "zh-Hant".into(), ..Default::default() }) {
+            Ok(r) => assert!(["paddle", "windows"].contains(&r.primary.id()), "{}", r.primary.id()),
+            Err(e) => assert!(e.contains("models"), "{e}"),
+        }
         let ocrs = OcrSettings { engine: EngineChoice::Ocrs, ..Default::default() };
         match recognizers(&ocrs) {
             Ok(r) => assert_eq!(r.primary.id(), "ocrs"),
@@ -1880,7 +1986,7 @@ mod tests {
         let installed = install(ocr);
         assert!(installed.available());
         assert!(available());
-        let r = recognizers(&OcrSettings::default()).unwrap();
+        let r = recognizers(&OcrSettings { engine: EngineChoice::Ocrs, ..Default::default() }).unwrap();
         assert!(Arc::ptr_eq(&r.primary, &installed), "the installed recogniser is the one handed out");
         assert!(engines_status().iter().any(|e| e.id == "ocrs" && e.available));
     }

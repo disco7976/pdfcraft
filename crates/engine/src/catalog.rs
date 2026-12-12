@@ -399,6 +399,22 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
         }],
     },
     ToolGroup {
+        id: "ai",
+        label: "AI assistant",
+        icon: "sparkles",
+        hue: PINK,
+        badge: Some("Optional"),
+        availability: Provider,
+        sections: &[ToolSection {
+            title: "Bring your own model (off by default)",
+            items: &[
+                item("Summarize", "sparkles", "ai.summary", Provider),
+                item("Ask about this document", "message-circle-reply", "ai.ask", Provider),
+                item("Translate", "languages", "ai.translate", Provider),
+            ],
+        }],
+    },
+    ToolGroup {
         id: "print_production",
         label: "Use print production",
         icon: "printer",
@@ -526,22 +542,6 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
                 item("Console", "braces", "js.console", Planned("M6")),
                 item("Document JavaScripts", "file-text", "js.document", Planned("M6")),
                 item("Document actions", "list-checks", "js.actions", Planned("M6")),
-            ],
-        }],
-    },
-    ToolGroup {
-        id: "ai",
-        label: "AI assistant",
-        icon: "sparkles",
-        hue: PINK,
-        badge: Some("Optional"),
-        availability: Provider,
-        sections: &[ToolSection {
-            title: "Bring your own model (off by default)",
-            items: &[
-                item("Summarize", "sparkles", "ai.summary", Provider),
-                item("Ask about this document", "message-circle-reply", "ai.ask", Provider),
-                item("Translate", "languages", "ai.translate", Provider),
             ],
         }],
     },

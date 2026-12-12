@@ -22,10 +22,12 @@ impl Automation {
         }
         if let Some(e) = a.opt_str("engine")? {
             settings.engine = match e.trim().to_ascii_lowercase().as_str() {
+                "paddle" | "paddleocr" => EngineChoice::Paddle,
                 "ocrs" => EngineChoice::Ocrs,
                 "tesseract" => EngineChoice::Tesseract,
+                "windows" => EngineChoice::Windows,
                 "auto" | "automatic" | "ensemble" => EngineChoice::Auto,
-                other => return Err(ToolError::InvalidArgs(format!("unsupported engine {other:?} (ocrs, tesseract or auto)"))),
+                other => return Err(ToolError::InvalidArgs(format!("unsupported engine {other:?} (paddle, ocrs, tesseract, windows or auto)"))),
             };
         }
         settings.strategy = match a.opt_str("strategy")? {

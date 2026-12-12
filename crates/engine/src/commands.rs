@@ -470,6 +470,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("help.shortcuts", "Keyboard shortcuts", HELP, None, Nothing, "circle-help"),
     c("help.github", "Source code on GitHub", HELP, None, Nothing, "code-xml"),
     c("help.check_updates", "Check for updates…", HELP, None, Nothing, "cloud"),
+    c("ai.guide", "How to connect your AI app: click here", HELP, None, Nothing, "circle-help"),
     c("help.about", "About SXPDF", HELP, None, Nothing, "info"),
 ];
 
