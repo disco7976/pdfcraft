@@ -442,10 +442,10 @@ Windows doesn't offer the portable copy as a default PDF app on its own, since i
 `portable.txt` has the PowerShell lines that register it for your user only, and how to undo them.
 
 The MSI installs for your account only by default, without administrator privileges. Choose
-"Everyone on this computer" on its first page, or pass `ALLUSERS=1` from an elevated terminal, to install
-for all users. It adds "Edit with SXPDF"
-and "Combine files in SXPDF" (select several PDFs: they land in the Combine files tab of the
-running SXPDF) to the right-click menu of PDF files and "Create PDF with SXPDF…" to the right-click menu of
+"這台電腦的所有使用者" (Everyone on this computer) on its first page, or pass `ALLUSERS=1` from an elevated terminal, to install
+for all users. It adds "用 SXPDF 編輯" (Edit with SXPDF)
+and "用 SXPDF 合併檔案" (Combine files in SXPDF) (select several PDFs: they land in the Combine files tab of the
+running SXPDF) to the right-click menu of PDF files and "用 SXPDF 建立 PDF…" (Create PDF with SXPDF) to the right-click menu of
 images (.png .jpg .jpeg .tif .tiff .gif .bmp .jp2 .j2k .jpx) in File Explorer (on Windows 11, under
 "Show more options"), without changing which app opens them by default. For unattended deployment
 without a desktop shortcut (add `ALLUSERS=1`, from an elevated terminal, for an all-users install):
@@ -457,8 +457,8 @@ msiexec /i "pdfcraft-<ver>-windows-x64.msi" /qn /norestart INSTALLDESKTOPSHORTCU
 | Property | `=0` leaves out |
 |---|---|
 | `INSTALLDESKTOPSHORTCUT` | the desktop shortcut |
-| `INSTALLPDFCONTEXTMENU` | "Edit with SXPDF" and "Combine files in SXPDF" on PDF files |
-| `INSTALLIMAGECONTEXTMENU` | "Create PDF with SXPDF…" on images |
+| `INSTALLPDFCONTEXTMENU` | "用 SXPDF 編輯" (Edit with SXPDF) and "用 SXPDF 合併檔案" (Combine files in SXPDF) on PDF files |
+| `INSTALLIMAGECONTEXTMENU` | "用 SXPDF 建立 PDF…" (Create PDF with SXPDF) on images |
 
 All three are on for a first install. An upgrade keeps what the installed version has: a shortcut
 or menu entry that is there stays, and one that is missing (left out at install, or a desktop

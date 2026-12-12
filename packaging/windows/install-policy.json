@@ -28,7 +28,7 @@
       "-1",
       "Software\\Classes\\SXPDF.Document",
       "",
-      "PDF Document"
+      "PDF \u6587\u4ef6"
     ],
     [
       "-1",
@@ -88,7 +88,7 @@
       "-1",
       "Software\\SXPDF\\Capabilities",
       "ApplicationDescription",
-      "Open-source PDF workbench"
+      "\u958b\u653e\u539f\u59cb\u78bc\u7684 PDF \u5de5\u4f5c\u53f0"
     ],
     [
       "-1",
@@ -124,7 +124,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.pdf\\shell\\SXPDF.Edit",
       "",
-      "Edit with SXPDF"
+      "\u7528 SXPDF \u7de8\u8f2f"
     ],
     [
       "-1",
@@ -148,7 +148,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.png\\shell\\SXPDF.CreatePdf",
       "",
-      "Create PDF with SXPDF\u2026"
+      "\u7528 SXPDF \u5efa\u7acb PDF\u2026"
     ],
     [
       "-1",
@@ -166,7 +166,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.jpg\\shell\\SXPDF.CreatePdf",
       "",
-      "Create PDF with SXPDF\u2026"
+      "\u7528 SXPDF \u5efa\u7acb PDF\u2026"
     ],
     [
       "-1",
@@ -184,7 +184,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.jpeg\\shell\\SXPDF.CreatePdf",
       "",
-      "Create PDF with SXPDF\u2026"
+      "\u7528 SXPDF \u5efa\u7acb PDF\u2026"
     ],
     [
       "-1",
@@ -202,7 +202,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.tif\\shell\\SXPDF.CreatePdf",
       "",
-      "Create PDF with SXPDF\u2026"
+      "\u7528 SXPDF \u5efa\u7acb PDF\u2026"
     ],
     [
       "-1",
@@ -220,7 +220,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.tiff\\shell\\SXPDF.CreatePdf",
       "",
-      "Create PDF with SXPDF\u2026"
+      "\u7528 SXPDF \u5efa\u7acb PDF\u2026"
     ],
     [
       "-1",
@@ -238,7 +238,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.gif\\shell\\SXPDF.CreatePdf",
       "",
-      "Create PDF with SXPDF\u2026"
+      "\u7528 SXPDF \u5efa\u7acb PDF\u2026"
     ],
     [
       "-1",
@@ -256,7 +256,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.bmp\\shell\\SXPDF.CreatePdf",
       "",
-      "Create PDF with SXPDF\u2026"
+      "\u7528 SXPDF \u5efa\u7acb PDF\u2026"
     ],
     [
       "-1",
@@ -274,7 +274,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.jp2\\shell\\SXPDF.CreatePdf",
       "",
-      "Create PDF with SXPDF\u2026"
+      "\u7528 SXPDF \u5efa\u7acb PDF\u2026"
     ],
     [
       "-1",
@@ -292,7 +292,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.j2k\\shell\\SXPDF.CreatePdf",
       "",
-      "Create PDF with SXPDF\u2026"
+      "\u7528 SXPDF \u5efa\u7acb PDF\u2026"
     ],
     [
       "-1",
@@ -310,7 +310,7 @@
       "-1",
       "Software\\Classes\\SystemFileAssociations\\.jpx\\shell\\SXPDF.CreatePdf",
       "",
-      "Create PDF with SXPDF\u2026"
+      "\u7528 SXPDF \u5efa\u7acb PDF\u2026"
     ],
     [
       "-1",

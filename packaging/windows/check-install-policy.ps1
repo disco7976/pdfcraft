@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Check the compiled installation policy without installing any product.
 .DESCRIPTION
@@ -261,9 +261,11 @@ try {
     $plainEvents = @(Read-Rows $database "SELECT ``Event``, ``Argument``, ``Condition``, ``Ordering`` FROM ``ControlEvent`` WHERE ``Dialog_`` = '$dialog' AND ``Control_`` = '$plainId' ORDER BY ``Ordering``" 4 | ForEach-Object { $_ -join '|' })
     if (($shieldEvents -join "`n") -ne ($plainEvents -join "`n")) { throw 'Per-user and machine buttons must perform the same operation.' }
   }
+  $scopeTexts = @($controls | Where-Object { $_[4] -like '*所有使用者*' })
+  if (-not $scopeTexts.Count) { throw 'No welcome-page text names the all-users scope.' }
   foreach ($scope in @('', '2', '1')) {
     Set-SessionProperty $session 'ALLUSERS' $scope
-    foreach ($text in @($controls | Where-Object { $_[4] -like '*for all users*' })) {
+    foreach ($text in $scopeTexts) {
       if ((Test-ControlVisible $text) -ne ($scope -eq '1')) { throw 'The welcome-page scope text must follow the selected scope.' }
     }
   }
