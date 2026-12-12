@@ -14,13 +14,25 @@ fn page(code: &str, cli: &str) -> String {
     text.replace("@CLI_JSON@", &escape(&cli.replace('\\', "\\\\"))).replace("@CLI@", &escape(cli))
 }
 
-/// The command line program installed beside this app, under its packaged name or the build's.
+/// The command line program the guide names: the one installed beside this app. A build run from its
+/// own folder has none under the packaged name; it names where the installer puts it, so a guide
+/// copied from such a build still suits a customer's computer.
 #[cfg(not(target_arch = "wasm32"))]
 fn cli_path() -> String {
-    let dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf)).unwrap_or_default();
-    let named = |name: &str| dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-    let build = named("pdfcraft-cli");
-    if build.is_file() { build } else { named("sxpdf-cli") }.to_string_lossy().into_owned()
+    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
+    let folder = |var: &str, below: &str| std::env::var_os(var).map(|root| std::path::PathBuf::from(root).join(below));
+    named_cli(beside, folder("ProgramFiles", "SXPDF"), folder("LOCALAPPDATA", "Programs/SXPDF"))
+        .to_string_lossy()
+        .replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
+/// `sxpdf-cli` in the first of these folders that has it, else in the folder of an "only for me" install.
+#[cfg(not(target_arch = "wasm32"))]
+fn named_cli(beside: Option<std::path::PathBuf>, everyone: Option<std::path::PathBuf>, only_me: Option<std::path::PathBuf>) -> std::path::PathBuf {
+    let cli = |dir: std::path::PathBuf| dir.join(format!("sxpdf-cli{}", std::env::consts::EXE_SUFFIX));
+    let only_me = only_me.map(cli);
+    let installed = [beside.map(cli), only_me.clone(), everyone.map(cli)].into_iter().flatten().find(|p| p.is_file());
+    installed.or(only_me).unwrap_or_else(|| cli(std::path::PathBuf::new()))
 }
 
 impl PdfCraftApp {
@@ -71,10 +83,32 @@ mod tests {
         for code in ["zh-hant", "en"] {
             let page = super::page(code, cli);
             assert!(!page.contains("@CLI"), "{code}: a placeholder is left");
+            let prompt = page.split("<pre>").nth(1).and_then(|b| b.split("</pre>").next()).unwrap();
+            assert!(!prompt.contains("測試"), "{code}: the prompt suits any computer, so it names no folder of this one");
             let block = page.split("<pre>").find(|b| b.starts_with('{')).and_then(|b| b.split("</pre>").next()).unwrap().replace("&amp;", "&");
             let json: serde_json::Value = serde_json::from_str(&block).unwrap();
             assert_eq!(json["mcpServers"]["sxpdf"]["command"], cli, "{code}");
         }
+    }
+
+    /// Either kind of install names its own program; a build's folder is never named.
+    #[test]
+    fn the_guide_names_the_installed_program_and_never_a_build_folder() {
+        let root = std::env::temp_dir().join(format!("sxpdf-guide-{}", std::process::id()));
+        let [build, everyone, only_me] = ["build", "everyone", "only-me"].map(|d| root.join(d));
+        for dir in [&build, &everyone, &only_me] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let cli = format!("sxpdf-cli{}", std::env::consts::EXE_SUFFIX);
+        std::fs::write(build.join(format!("pdfcraft-cli{}", std::env::consts::EXE_SUFFIX)), "").unwrap();
+        let named = |beside: &std::path::Path| super::named_cli(Some(beside.to_path_buf()), Some(everyone.clone()), Some(only_me.clone()));
+        assert_eq!(named(&build), only_me.join(&cli), "nothing is installed");
+        std::fs::write(everyone.join(&cli), "").unwrap();
+        assert_eq!(named(&build), everyone.join(&cli));
+        std::fs::write(only_me.join(&cli), "").unwrap();
+        assert_eq!(named(&everyone), everyone.join(&cli), "the running copy comes first");
+        assert_eq!(named(&only_me), only_me.join(&cli));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[cfg(windows)]

@@ -32,15 +32,19 @@ table { width: 100%; border-collapse: collapse; } th, td { padding: .5rem; borde
 <p>For an AI that can change files on your computer, such as Claude Code or Codex. Give it this:</p>
 <pre>Connect SXPDF's MCP server to the desktop AI app I am using.
 
-1. Check that this program exists: @CLI@
-   If it doesn't, stop and ask me. Don't download it.
+1. Find the full path of sxpdf-cli.exe. Look in these places, in order:
+   %LOCALAPPDATA%\Programs\SXPDF\sxpdf-cli.exe (installed only for me)
+   %ProgramFiles%\SXPDF\sxpdf-cli.exe (installed for everyone)
+   the folder named by InstallDir in the registry, under HKCU\Software\SXPDF or HKLM\Software\SXPDF
+   If it is in none of them, stop and ask me which folder SXPDF is in. Don't download it.
 2. Check that C:\SXPDF-AI and C:\SXPDF-AI\out exist, and make them if they don't.
 3. Back up the MCP settings file before changing it, keep my other settings, and add one server named sxpdf:
-   Command: @CLI@
+   Command: the full path of sxpdf-cli.exe you found
    Arguments: mcp --headless --compact --automation-read-root C:\SXPDF-AI --automation-write-root C:\SXPDF-AI\out
 4. Check that the settings file is valid, tell me which file you changed, and remind me to quit and reopen the AI app.</pre>
 
 <h2>Option 2: set it up yourself</h2>
+<p>The program path below is the one on this computer. On another computer, open this guide from the SXPDF there.</p>
 <h3>Claude Desktop</h3>
 <ol>
 <li>Open Settings, then Developer, then Edit Config.</li>
