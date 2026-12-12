@@ -10,7 +10,7 @@ pub use craft_fonts_build::EmbeddedFace;
 
 include!(concat!(env!("OUT_DIR"), "/craft_fonts.rs"));
 
-// `HANT_FONTS`: the native-only Traditional Chinese face (LXGW WenKai TC Regular) from
+// `HANT_FONTS`: the native-only Traditional Chinese face (Source Han Sans TC Regular) from
 // `SXPDF_HANT_FONT` or craft-fonts' `fonts/traditional-chinese-manifest.txt`; empty without either
 // and on wasm. Kept apart from `CRAFT_FONTS` so the interface stack adds it only where it is
 // wanted (`crates/ui-egui/src/fonts.rs`) instead of parsing it in every build's first frame.
@@ -359,7 +359,7 @@ mod tests {
     }
 
     /// `build.rs` embeds the Japanese CJK faces whole and any other CJK face only up to
-    /// `MAX_OTHER_CJK_BYTES` (the explicitly pinned native-only LXGW UI fallback has a separate
+    /// `MAX_OTHER_CJK_BYTES` (the explicitly pinned native-only Chinese UI fallbacks have a separate
     /// 16 MiB cap), so a checkout with a large Chinese or Korean face (craft-fonts has the
     /// 16.4 MB Noto Sans CJK SC) leaves it out. The four Japanese faces of the pinned craft-fonts
     /// are 24.1 MB.

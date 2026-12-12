@@ -134,7 +134,7 @@ impl TextFaces {
 impl FaceResolver for TextFaces {
     /// The fallback resolver's faces, then the bundled ones it lacks (spec §2.3: installed faces,
     /// then the bundled Traditional Chinese face), so added text keeps the bundled faces once the
-    /// installed ones are offered. For Traditional Chinese Kai the bundled face (a Kai face) comes
+    /// installed ones are offered. For Traditional Chinese Kai a bundled face that is itself Kai comes
     /// right after the installed Kai faces (DFKai-SB), ahead of the sans faces that follow them.
     fn candidates(&self, want: &ChainRequest) -> Vec<Arc<FaceData>> {
         let mut out = self.fallback().candidates(want);
@@ -142,6 +142,7 @@ impl FaceResolver for TextFaces {
         if want.region == HanRegion::Hant
             && want.class == CjkClass::Kai
             && let Some(hant) = pdfcraft_fonts::document_hant_font().map(pdfcraft_fonts::bundled_face)
+            && hant.class == CjkClass::Kai
             && !out.iter().any(|f| same(f, &hant))
         {
             let at = out.iter().take_while(|f| f.class == CjkClass::Kai).count();

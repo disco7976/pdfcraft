@@ -58,7 +58,7 @@ function Copy-NightlyNotices([string] $RepositoryRoot, [string] $FontRepository,
   }
   # A build given the Traditional Chinese font (SXPDF_HANT_FONT) carries the OFL.txt beside it.
   if ($env:SXPDF_HANT_FONT) {
-    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $env:SXPDF_HANT_FONT) 'OFL.txt') -Destination (Join-Path $Destination 'OFL-lxgw-wenkai-tc.txt')
+    Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $env:SXPDF_HANT_FONT) 'OFL.txt') -Destination (Join-Path $Destination 'OFL-source-han-sans-tc.txt')
   }
   if ($FontRepository) {
     $fonts = Join-Path $FontRepository 'fonts'

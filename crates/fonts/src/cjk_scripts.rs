@@ -9,10 +9,10 @@ pub const WHOLE_CJK_FAMILIES: [&str; 3] = ["Shippori Mincho", "BIZ UDPGothic", "
 pub const MAX_OTHER_CJK_BYTES: u64 = 4 << 20;
 
 /// Reviewed native-only UI fallbacks from the separate Chinese inputs: the Simplified Chinese
-/// manifest's LXGW WenKai Lite and the Traditional Chinese LXGW WenKai TC (`SXPDF_HANT_FONT` or
+/// manifest's LXGW WenKai Lite and the Traditional Chinese Source Han Sans TC (`SXPDF_HANT_FONT` or
 /// craft-fonts' `fonts/traditional-chinese-manifest.txt`). They are never included in the browser
 /// payload. Other CJK families keep the 4 MiB cap.
-pub const NATIVE_UI_CJK_FAMILIES: [&str; 2] = ["LXGW WenKai Lite", "LXGW WenKai TC"];
+pub const NATIVE_UI_CJK_FAMILIES: [&str; 2] = ["LXGW WenKai Lite", "Source Han Sans TC"];
 pub const MAX_NATIVE_UI_CJK_BYTES: u64 = 16 << 20;
 
 /// ISO 15924 codes of the Han, Japanese and Korean scripts, Hangul on its own included.

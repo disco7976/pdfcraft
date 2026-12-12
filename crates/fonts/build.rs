@@ -6,9 +6,9 @@
 //! `fonts/simplified-chinese-manifest.txt` (LXGW WenKai Lite); it is never embedded on wasm.
 //! `CRAFT_FONTS_REQUIRED` makes both the checkout and that native manifest required.
 //!
-//! Native builds also take one Traditional Chinese face (LXGW WenKai TC Regular), written as
+//! Native builds also take one Traditional Chinese face (Source Han Sans TC Regular), written as
 //! `HANT_FONTS` beside `CRAFT_FONTS`, from the first of:
-//! 1. `SXPDF_HANT_FONT`: the path of the `.ttf`, with its licence as `OFL.txt` in the same folder
+//! 1. `SXPDF_HANT_FONT`: the path of the `.otf`, with its licence as `OFL.txt` in the same folder
 //!    (this fork's CI downloads both from the pinned upstream release);
 //! 2. `fonts/traditional-chinese-manifest.txt` in the craft-fonts checkout, when it has one (the
 //!    same 8-field format as the Simplified Chinese manifest, with a `Hant` face).
@@ -67,7 +67,7 @@ const HANT_FONT_VAR: &str = "SXPDF_HANT_FONT";
 
 /// The family the font named by [`HANT_FONT_VAR`] is embedded as: the reviewed native UI face
 /// (`cjk_scripts::NATIVE_UI_CJK_FAMILIES`). A test checks its name table says the same.
-const HANT_FAMILY: &str = "LXGW WenKai TC";
+const HANT_FAMILY: &str = "Source Han Sans TC";
 
 fn target_is_wasm() -> bool {
     std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|a| a == "wasm32")
@@ -237,18 +237,19 @@ mod manifest_tests {
     fn the_hant_font_needs_its_licence_and_fits_the_native_cap() {
         let root = std::env::temp_dir().join(format!("pdfcraft-hant-input-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
-        let font = root.join("LXGWWenKaiTC-Regular.ttf");
+        let font = root.join("SourceHanSansTC-Regular.otf");
         std::fs::write(&font, b"synthetic face fixture").unwrap();
         assert!(hant_file(&font).unwrap_err().contains("OFL.txt"), "no licence beside it");
         std::fs::write(root.join("OFL.txt"), b"synthetic licence fixture").unwrap();
         let entry = hant_file(&font).unwrap();
-        assert!(entry.contains("\"LXGW WenKai TC\"") && entry.contains("\"Hant\""), "{entry}");
+        assert!(entry.contains("\"Source Han Sans TC\"") && entry.contains("\"Hant\""), "{entry}");
         assert_eq!(hant_faces(Some(&font), None, false).unwrap(), entry, "the variable wins");
         assert_eq!(hant_faces(Some(&font), None, true).unwrap(), "", "never on wasm");
         assert_eq!(hant_faces(None, Some(&root), false).unwrap(), "", "a checkout without the manifest gives none");
         // A craft-fonts checkout with the Traditional Chinese manifest: it must give a Hant face.
         std::fs::create_dir_all(root.join("fonts")).unwrap();
-        let line = |scripts: &str| format!("LXGW WenKai TC | Regular | LXGWWenKaiTC-Regular.ttf | {scripts} | OFL-1.1 | OFL.txt | 00 | fixture\n");
+        let line =
+            |scripts: &str| format!("Source Han Sans TC | Regular | SourceHanSansTC-Regular.otf | {scripts} | OFL-1.1 | OFL.txt | 00 | fixture\n");
         std::fs::write(root.join("fonts/traditional-chinese-manifest.txt"), line("Hani,Hant")).unwrap();
         assert!(hant_faces(None, Some(&root), false).unwrap().contains("EmbeddedFace {"));
         std::fs::write(root.join("fonts/traditional-chinese-manifest.txt"), line("Hani,Hans")).unwrap();

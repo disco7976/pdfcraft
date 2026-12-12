@@ -2051,15 +2051,15 @@ kind = "translation"
 usage = "Interface text in PdfCraft's registered languages other than English, including Hebrew (עברית), embedded by crates/ui-egui/build.rs and looked up through craft-libs' craft-i18n crate; the Hebrew catalog is present in the revision pinned by craft-i18n.rev. A build without CRAFT_I18N_DIR is English only. Clean-room translations from PdfCraft's English interface labels"
 
 [[build_input]]
-name = "lxgw-wenkai-tc"
+name = "source-han-sans-tc"
 option = "SXPDF_HANT_FONT"
-title = "Native Traditional Chinese font: LXGW WenKai TC Regular (v1.530)"
-author = "LXGW and the original Klee Project Authors / Fontworks Inc. (name table: Copyright 2022-2026 LXGW; Copyright 2020 The Klee Project Authors)"
-source = "https://github.com/lxgw/LxgwWenkaiTC/releases/tag/v1.530 (release asset LXGWWenKaiTC-Regular.ttf, font SHA-256 6662480a3f95b4a90c80b189c679617a48adce3a505118a6af63ce5a482b83fa, 15,341,148 bytes; licence OFL.txt at commit c52809f35e5f3a03e90d1c7bac9011adac48e7cf, SHA-256 1a13783bf4337242834b60309cdcdbeb566ae3f923576fdbba8b78db9d174def). Not committed here: the fork's CI downloads both by URL and checks the SHA-256 sums (.github/workflows/sxpdf-windows.yml); craft-fonts may supply it later through fonts/traditional-chinese-manifest.txt"
+title = "Native Traditional Chinese font: Source Han Sans TC Regular (2.005)"
+author = "Adobe (Copyright 2014-2025 Adobe, with Reserved Font Name 'Source')"
+source = "https://github.com/adobe-fonts/source-han-sans/tree/a4f7cf94edfb9d7ffbdfc4841de276358bd7e0f2 (OTF/TraditionalChinese/SourceHanSansTC-Regular.otf, font SHA-256 10e6d832bc73650840aa7fbfec4e10c527f8136ae2aec71c3e1c13a67475c24a, 16,528,276 bytes; licence LICENSE.txt at the same commit, SHA-256 fcac737e761ec63dbfbdce11030a1780161920d80315edba9c8beff1c2bac5a2). Not committed here: the fork's CI downloads both by URL and checks the SHA-256 sums (.github/workflows/sxpdf-windows.yml); craft-fonts may supply it later through fonts/traditional-chinese-manifest.txt"
 licence = "OFL-1.1"
-attribution = "https://github.com/lxgw/LxgwWenkaiTC/blob/v1.530/OFL.txt"
+attribution = "https://github.com/adobe-fonts/source-han-sans/blob/a4f7cf94edfb9d7ffbdfc4841de276358bd7e0f2/LICENSE.txt"
 kind = "font"
-usage = "Traditional Chinese (Hant) interface fallback and the last bundled face of the fallback chain for added text, Edit text (Type 3 glyphs) and non-embedded Adobe-CNS1 fonts, on native builds only (crates/fonts/build.rs embeds it as pdfcraft_fonts::HANT_FONTS from SXPDF_HANT_FONT, with the OFL.txt beside it; never on wasm). Name table licence record: SIL Open Font License, Version 1.1; OS/2 fsType 0 (installable); static (no fvar); passes validate_bundled_input. Packages carry the licence as OFL-lxgw-wenkai-tc.txt"
+usage = "Traditional Chinese (Hant) interface fallback and the last bundled face of the fallback chain for added text, Edit text (Type 3 glyphs) and non-embedded Adobe-CNS1 fonts, on native builds only (crates/fonts/build.rs embeds it as pdfcraft_fonts::HANT_FONTS from SXPDF_HANT_FONT, with the OFL.txt beside it; never on wasm). Name table licence record: SIL Open Font License, Version 1.1; OS/2 fsType 0 (installable); static (no fvar); passes validate_bundled_input. Packages carry the licence as OFL-source-han-sans-tc.txt"
 
 [[build_input]]
 name = "craft-fonts"

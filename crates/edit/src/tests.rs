@@ -18334,7 +18334,7 @@ fn the_edit_text_preview_takes_each_missing_character_from_the_face_the_rewrite_
     let bundled = text::editor_fallback_runs(&doc, 0, "F2", "Arial", false, "ab嘅", hant(&TestFaces(vec![])));
     let faces_of: Vec<Option<&str>> = bundled.iter().map(|r| r.face.as_ref().map(|f| &*f.postscript)).collect();
     if bundled_hant_draws("嘅") {
-        assert_eq!(faces_of, [Some("LXGWWenKaiTC-Regular")], "{bundled:?}");
+        assert_eq!(faces_of, [Some("SourceHanSansTC-Regular")], "{bundled:?}");
     } else if bundled_draws("嘅") {
         // Without it, another bundled face that has it (craft-fonts' Japanese ones) draws it.
         assert!(
@@ -18482,7 +18482,7 @@ fn a_face_whose_licence_forbids_embedding_never_gives_edit_text_its_outlines() {
     let before = write_incremental(&doc, &SaveOptions::default()).unwrap();
     if bundled_hant_draws("說") {
         let (_, subs) = text::replace_line_with(&mut doc, 0, 0, "說", hant(&only)).unwrap();
-        assert_eq!(subs.iter().map(|s| s.used.as_str()).collect::<Vec<_>>(), ["LXGW WenKai TC"], "{subs:?}");
+        assert_eq!(subs.iter().map(|s| s.used.as_str()).collect::<Vec<_>>(), ["Source Han Sans TC"], "{subs:?}");
     } else if bundled_draws("說") {
         let (_, subs) = text::replace_line_with(&mut doc, 0, 0, "說", hant(&only)).unwrap();
         let bundled: Vec<&str> =

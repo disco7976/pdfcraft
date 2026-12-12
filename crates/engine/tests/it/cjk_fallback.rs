@@ -268,7 +268,17 @@ fn the_bundled_traditional_chinese_face_draws_what_no_installed_font_does() {
     assert!(saved.len() * 20 < hant.bytes.len(), "the face is subset, not embedded whole: {} bytes", saved.len());
     let (doc, fonts) = page_fonts(saved.clone());
     let fallback = fonts.iter().find(|(k, _)| k.starts_with("PCFb")).map(|(_, f)| f).expect("a fallback font");
-    assert!(pdfcraft_fonts::pdf::embedded_sfnt(&doc, fallback).is_some(), "the fallback's glyphs are embedded");
+    // Source Han Sans has CFF outlines, whose subset is a bare CFF program (no sfnt around it).
+    let cff = || {
+        let descendant = doc.dict(doc.resolve(fallback.get(b"DescendantFonts")?).as_array()?.first()?)?;
+        let descriptor = doc.dict(descendant.get(b"FontDescriptor")?)?;
+        let program = doc.resolve(descriptor.get(b"FontFile3")?);
+        let pdfcraft_cos::Object::Stream(program) = program.as_ref() else { return None };
+        (program.dict.name(b"Subtype") == Some(b"CIDFontType0C"))
+            .then(|| pdfcraft_cos::DecodeBudget::new(usize::MAX, 0).decode_stages_within(&doc, program, 16 << 20).ok())?
+    };
+    let embedded = pdfcraft_fonts::pdf::embedded_sfnt(&doc, fallback).or_else(cff);
+    assert!(embedded.is_some_and(|program| program.len() > 100), "the fallback's glyphs are embedded");
 
     let re = s.open("saved.pdf", None, saved, None).unwrap();
     assert_ne!(pixels(s.get(re).unwrap().display.clone()), empty, "the reopened text is drawn");
