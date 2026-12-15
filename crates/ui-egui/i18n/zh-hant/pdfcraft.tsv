@@ -595,3 +595,5 @@
 	{n} of {m} pages were scanned.	已掃描 {n}/{m} 頁。
 	{n} pages were scanned.	已掃描 {n} 頁。
 	{w} × {h} in, {pxw} × {pxh} pixels, {size}	{w} × {h} 英吋，{pxw} × {pxh} 像素，{size}
+	Tutorial	使用教學
+	The tutorial isn't installed with this copy of SXPDF.	這份 SXPDF 沒有附帶使用教學。

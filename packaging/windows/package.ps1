@@ -5,7 +5,7 @@
 .DESCRIPTION
   Produces, in $env:DIST (default: dist/release):
     sxpdf-<version>-windows-<arch>.msi            installer (WiX v5)
-    sxpdf-<version>-windows-<arch>-portable.zip   sxpdf.exe + sxpdf-cli.exe + models\ + portable.txt
+    sxpdf-<version>-windows-<arch>-portable.zip   sxpdf.exe + sxpdf-cli.exe + models\ + tutorial\ + portable.txt
 
   Cargo builds pdfcraft.exe and pdfcraft-cli.exe (the crates keep their upstream names); they are
   staged, installed and zipped as sxpdf.exe and sxpdf-cli.exe.
@@ -136,6 +136,13 @@ if (-not (Test-Path (Join-Path $Models 'ATTRIBUTION.txt')) -or -not (Get-ChildIt
   throw "no OCR models in $Models after cargo xtask models"
 }
 
+# The offline tutorial (assets\tutorial): opened from Help > Tutorial and the foot of All tools, which look for
+# tutorial\index.html beside sxpdf.exe. Both the MSI and the portable zip take the whole folder.
+$Tutorial = Join-Path $Stage 'tutorial'
+New-Item -ItemType Directory -Force -Path $Tutorial | Out-Null
+Copy-Item (Join-Path $Root 'assets\tutorial\*') $Tutorial
+if (-not (Test-Path (Join-Path $Tutorial 'index.html'))) { throw "no tutorial\index.html in $Tutorial" }
+
 # ---- font notices for the MSI ------------------------------------------------------------------
 # The portable ZIP already carries these notices; stage the complete files before MSI creation too.
 $Docs = Join-Path $Stage 'font-licences'
@@ -158,7 +165,7 @@ $Msi = Join-Path $Dist "sxpdf-$Version-windows-$Arch.msi"
 Invoke-Native 'wix build' {
   wix build (Join-Path $PSScriptRoot 'pdfcraft.wxs') -arch $Arch `
     (Join-Path $PSScriptRoot 'installer-ui.wxs') `
-    -d "Version=$MsiVersion" -d "BinDir=$Stage" -d "ModelsDir=$Models" -d "IconPath=$(Join-Path $Root 'assets\app-icon\sxpdf.ico')" `
+    -d "Version=$MsiVersion" -d "BinDir=$Stage" -d "ModelsDir=$Models" -d "TutorialDir=$Tutorial" -d "IconPath=$(Join-Path $Root 'assets\app-icon\sxpdf.ico')" `
     -d "DocsDir=$Docs" -d "HasCraftFontLicences=$HasCraftFontLicences" `
     -o $Msi
 }
@@ -183,6 +190,7 @@ foreach ($f in 'NOTICE', 'LICENSE-document.txt') {
   Copy-Item (Join-Path $Stage $f) $Portable
 }
 Copy-Item -Recurse $Models (Join-Path $Portable 'models')
+Copy-Item -Recurse $Tutorial (Join-Path $Portable 'tutorial')
 foreach ($f in 'README.md', 'LICENSE', 'LICENSE-MIT', 'LICENSE-APACHE') {
   $p = Join-Path $Root $f
   if (Test-Path $p) { Copy-Item $p $Portable }

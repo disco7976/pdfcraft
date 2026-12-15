@@ -196,6 +196,18 @@ impl PdfCraftApp {
         self.pending_urls.push(url.to_string());
     }
 
+    /// Open the illustrated tutorial (`tutorial\\index.html` beside the executable) in the system browser, or
+    /// say that this copy has none: a build run from the source tree, or the web, which can't open local files.
+    pub fn open_tutorial(&mut self) {
+        match tutorial_page() {
+            Some(page) => {
+                let url = file_url(&page);
+                self.open_url(&url);
+            }
+            None => self.notify_tr("The tutorial isn't installed with this copy of SXPDF."),
+        }
+    }
+
     /// A document asks to open `url` (a link, a button's URI action or `app.launchURL`). Web and
     /// email addresses wait for the user to allow them; anything else is refused with a notice
     /// (#90, #91). While one request is waiting, further ones are dropped, so a script can't
@@ -235,5 +247,44 @@ fn found_destination(found: Option<(usize, pdfcraft_render::DestView)>, name: St
     match found {
         Some((page, view)) => pdfcraft_render::RemoteDestination::Page { page, view },
         None => pdfcraft_render::RemoteDestination::Named(name),
+    }
+}
+
+/// The tutorial's first page: `tutorial/index.html` beside the executable (the MSI and the portable zip put it
+/// there), else the source tree's `assets/tutorial/`. `None` on the web.
+fn tutorial_page() -> Option<std::path::PathBuf> {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    let beside_exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("tutorial").join("index.html")));
+    let source_tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/tutorial/index.html");
+    beside_exe.into_iter().chain([source_tree]).find(|p| p.is_file())
+}
+
+/// A `file:` URL for an absolute local path: `\\` as `/`, and every byte outside the unreserved set, `/` and
+/// `:` percent-encoded, so spaces and Chinese folder names survive the trip to the browser.
+fn file_url(path: &std::path::Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    let mut url = String::from(if text.starts_with('/') { "file://" } else { "file:///" });
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/:".contains(&b) {
+            url.push(char::from(b));
+        } else {
+            url.push_str(&format!("%{b:02X}"));
+        }
+    }
+    url
+}
+
+#[cfg(test)]
+mod tutorial_tests {
+    use super::file_url;
+
+    #[test]
+    fn file_url_keeps_spaces_and_chinese_folders_openable() {
+        let url = file_url(std::path::Path::new("E:\\WINDOWS PE\\翔笙\\tutorial\\index.html"));
+        assert!(url.starts_with("file:///E:/"), "{url}");
+        assert!(!url.contains(' ') && !url.contains('\\') && url.is_ascii(), "{url}");
+        assert!(url.ends_with("/tutorial/index.html"), "{url}");
     }
 }

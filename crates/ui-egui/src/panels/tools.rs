@@ -157,6 +157,10 @@ fn all_tools_body(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     if clicked(craft::ui::buttons::Link::new(tl!(more).to_owned()).show(ui).response()) {
         app.all_tools_expanded = !app.all_tools_expanded;
     }
+    // The tutorial, last in the list, through its command so the menu, palette and automation reach it too.
+    if clicked(craft::ui::buttons::Link::new(tl!("Tutorial").to_owned()).show(ui).response()) {
+        app.run_command(ui.ctx(), "help.tutorial");
+    }
 }
 
 /// A line of a tool's detail list.

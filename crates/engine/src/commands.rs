@@ -467,6 +467,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("prepress.convert_colors", "Convert colours…", None, None, Modification, "palette"),
     c("prepress.hairlines", "Fix hairlines…", None, None, Modification, "minus"),
     c("page.properties", "Page properties…", PAGES, None, Modification, "info"),
+    // The illustrated tutorial shipped beside the app (tutorial\index.html), opened in the browser.
+    c("help.tutorial", "Tutorial", HELP, None, Nothing, "book-open"),
     c("help.shortcuts", "Keyboard shortcuts", HELP, None, Nothing, "circle-help"),
     c("help.github", "Source code on GitHub", HELP, None, Nothing, "code-xml"),
     c("help.check_updates", "Check for updates…", HELP, None, Nothing, "cloud"),

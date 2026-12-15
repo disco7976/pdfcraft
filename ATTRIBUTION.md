@@ -4,7 +4,7 @@
 
 Every asset PdfCraft includes, bundles or uses to build its published material, with its author, source and licence. The policy is in [AGENTS.md](AGENTS.md) §1. The machine-readable list, with the SHA-256 of every asset, is [ATTRIBUTION.toml](ATTRIBUTION.toml). Licence texts are kept beside the assets and summarised in [NOTICE](NOTICE).
 
-## In this repository (138)
+## In this repository (139)
 
 | Asset | Title | Author | Licence | Source | Used for |
 |---|---|---|---|---|---|
@@ -95,6 +95,7 @@ Every asset PdfCraft includes, bundles or uses to build its published material, 
 | `assets/fonts/Inter-Medium.ttf` | Inter Medium | The Inter Project Authors (Rasmus Andersson) | OFL-1.1 | https://github.com/rsms/inter | UI font, embedded in the app; demo PDF labels |
 | `assets/fonts/Inter-SemiBold.ttf` | Inter SemiBold | The Inter Project Authors (Rasmus Andersson) | OFL-1.1 | https://github.com/rsms/inter | UI font, embedded in the app; demo PDF labels |
 | `assets/fonts/JetBrainsMono-Regular.ttf` | JetBrains Mono Regular | The JetBrains Mono Project Authors | OFL-1.1 | https://github.com/JetBrains/JetBrainsMono | UI monospace font; demo PDF code |
+| `assets/tutorial/sxpdf.svg` | SXPDF app icon (copy of assets/app-icon/sxpdf.svg for the offline tutorial) | SXPDF contributors | MIT OR Apache-2.0 | Original work for SXPDF, hand-written SVG (see assets/app-icon/README.md); not derived from any existing logo or icon | Cover picture of the offline tutorial (assets/tutorial/, shipped as tutorial\ beside sxpdf.exe and opened by Help > Tutorial) |
 | `assets/app-icon/sxpdf.svg` | SXPDF app icon (master vector, 32 px and up) | SXPDF contributors | MIT OR Apache-2.0 | Original work for SXPDF, hand-written SVG (see assets/app-icon/README.md); not derived from any existing logo or icon | Master artwork for 32 px and up; the PNG, .ico and .icns files are rendered from it (packaging/icons.sh) |
 | `assets/app-icon/sxpdf-small.svg` | SXPDF app icon (small-size master, 16-24 px) | SXPDF contributors | MIT OR Apache-2.0 | Original work for SXPDF, hand-written SVG (see assets/app-icon/README.md); not derived from any existing logo or icon | Master for 16, 20 and 24 px renders: sheet and quill only, heavier outlines (packaging/icons.sh) |
 | `assets/app-icon/sxpdf-1024.png` | SXPDF app icon, 1024 px on Apple's icon grid | SXPDF contributors | MIT OR Apache-2.0 | Original work for SXPDF, hand-written SVG (see assets/app-icon/README.md); not derived from any existing logo or icon | Runtime window/Dock icon on macOS (apps/pdfcraft/src/main.rs) |
