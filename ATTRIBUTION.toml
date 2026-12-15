@@ -30,7 +30,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "translation"
 usage = "Interface text in Traditional Chinese, merged into the embedded zh-hant PdfCraft catalog by crates/ui-egui/build.rs: rows the craft-i18n commit in craft-i18n.rev lacks or keeps in English. Clean-room translations written from the meaning of PdfCraft's English labels"
-sha256 = "d2d26d507ee7eeb059d316eec9e1ee7474bb53d2e6e58f7f55d460693bf60b59"
+sha256 = "e673d31f07141c8c59264a71ae6841cdf1dcdaef419cbcde5d4d47c1847ac754"
 
 [[asset]]
 path = "assets/icons/accessibility.svg"
@@ -1516,6 +1516,17 @@ licence_sha256 = "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
 sha256 = "acd98e64795781b2058f07b18475e0ecee2a0fe2b42a49e2f9e37d0d6bf66ce6"
+
+[[asset]]
+path = "assets/tutorial/sxpdf.svg"
+title = "SXPDF app icon (copy of assets/app-icon/sxpdf.svg for the offline tutorial)"
+author = "SXPDF contributors"
+source = "Original work for SXPDF, hand-written SVG (see assets/app-icon/README.md); not derived from any existing logo or icon"
+licence = "MIT OR Apache-2.0"
+licence_file = "assets/app-icon/LICENSE.txt"
+kind = "icon"
+usage = "Cover picture of the offline tutorial (assets/tutorial/, shipped as tutorial\\ beside sxpdf.exe and opened by Help > Tutorial)"
+sha256 = "43c0a590326e21b7853671f7b428528f6f639a6dd0f34df99848f11a44e3b3dc"
 
 [[asset]]
 path = "assets/app-icon/sxpdf.svg"

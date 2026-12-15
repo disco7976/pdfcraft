@@ -511,6 +511,7 @@ impl PdfCraftApp {
             "create.images" => self.create_from_images_dialog(),
             "create.clipboard" => self.create_from_clipboard(),
             "optimize.reduce" => self.reduce_file_size(ctx),
+            "help.tutorial" => self.open_tutorial(),
             "help.shortcuts" => self.open_shortcuts(ctx),
             "ai.guide" => self.open_ai_guide(),
             "help.about" => self.open_about(craft::ui::patterns::form_dialogs::AboutTab::default()),

@@ -330,8 +330,21 @@ try {
 foreach ($model in @('ppocr-v6-small-det.onnx', 'ppocr-v6-small-rec.onnx', 'ppocr-v6-small-rec.yml')) {
   Assert-Equal (@($modelFiles | Where-Object { $_ -ceq $model }).Count) 1 "OCR model $model in models\"
 }
+# The offline tutorial: tutorial\index.html beside sxpdf.exe, where Help > Tutorial looks for it.
+$tutorialDir = Read-Row 'SELECT `Directory_Parent`, `DefaultDir` FROM `Directory` WHERE `Directory` = ''TutorialFolder''' 2
+Assert-Equal $tutorialDir[0] 'INSTALLFOLDER' 'Tutorial folder parent'
+if ($tutorialDir[1] -notmatch '(^|\|)tutorial$') { throw "Tutorial folder name: '$($tutorialDir[1])'" }
+$tutorialFiles = @()
+$view = $Database.OpenView('SELECT `File`.`FileName` FROM `File`, `Component` WHERE `File`.`Component_` = `Component`.`Component` AND `Component`.`Directory_` = ''TutorialFolder''')
+try {
+  [void] $view.Execute()
+  while ($record = $view.Fetch()) { $tutorialFiles += ($record.StringData(1) -split '\|')[-1] }
+} finally { [void] $view.Close() }
+foreach ($page in @('index.html', 'tutorial.css', 'deck.css')) {
+  Assert-Equal (@($tutorialFiles | Where-Object { $_ -ceq $page }).Count) 1 "tutorial $page in tutorial\"
+}
 $rm = Read-Row 'SELECT `Dialog` FROM `Dialog` WHERE `Dialog` = ''MsiRMFilesInUse''' 1
 Assert-Equal $rm[0] 'MsiRMFilesInUse' 'Files-in-use dialog'
 [void] [Runtime.InteropServices.Marshal]::FinalReleaseComObject($Database)
 [void] [Runtime.InteropServices.Marshal]::FinalReleaseComObject($Installer)
-Write-Output 'ok MSI: dual-scope guards, publisher, persistent progress text, Start Menu shortcut, optional desktop shortcut and PDF (Edit, Combine files) and image context menus (on for a first install, kept on update only while present; checkboxes for the first two), install folder (welcome row and browse dialog), icon/key path, full-UI success/cancel/error and Finish controls, files-in-use dialog, OCR models'
+Write-Output 'ok MSI: dual-scope guards, publisher, persistent progress text, Start Menu shortcut, optional desktop shortcut and PDF (Edit, Combine files) and image context menus (on for a first install, kept on update only while present; checkboxes for the first two), install folder (welcome row and browse dialog), icon/key path, full-UI success/cancel/error and Finish controls, files-in-use dialog, OCR models, tutorial'

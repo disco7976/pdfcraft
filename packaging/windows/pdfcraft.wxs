@@ -68,6 +68,7 @@
     <StandardDirectory Id="ProgramFiles6432Folder">
       <Directory Id="INSTALLFOLDER" Name="SXPDF">
         <Directory Id="ModelsFolder" Name="models" />
+        <Directory Id="TutorialFolder" Name="tutorial" />
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
@@ -79,6 +80,9 @@
       <?endif?>
       <ComponentGroupRef Id="PdfcraftFiles" />
       <ComponentGroupRef Id="PdfcraftModels" />
+      <?ifdef TutorialDir ?>
+      <ComponentGroupRef Id="PdfcraftTutorial" />
+      <?endif?>
     </Feature>
 
   <Property Id="CRAFT_OPTION_1_M" Secure="yes"><RegistrySearch Id="CRAFT_OPTION_1_MSearch" Root="HKLM" Key="Software\Classes\SystemFileAssociations\.pdf\shell\SXPDF.Edit" Type="raw" />
@@ -229,5 +233,13 @@
     <ComponentGroup Id="PdfcraftModels" Directory="ModelsFolder">
       <Files Include="$(var.ModelsDir)\*" />
     </ComponentGroup>
+
+    <!-- The offline tutorial (Help > Tutorial, and the link at the foot of All tools): static pages
+         in tutorial\ beside sxpdf.exe, where the app looks for index.html. One component per file. -->
+    <?ifdef TutorialDir ?>
+    <ComponentGroup Id="PdfcraftTutorial" Directory="TutorialFolder">
+      <Files Include="$(var.TutorialDir)\*" />
+    </ComponentGroup>
+    <?endif?>
   </Fragment>
 </Wix>
