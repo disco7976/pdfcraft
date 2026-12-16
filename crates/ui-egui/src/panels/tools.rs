@@ -93,12 +93,30 @@ fn tool_row(g: &'static ToolGroup, pinned: bool) -> ListRow<'static> {
     let pin_name = if pinned { tl!("Unpin from Home") } else { tl!("Pin to Home") }.to_owned();
     let face = TrailingFace::Icon(IconSpec::svg(IconId::new("pin")));
     row = if pinned { row.trailing_part(PIN, face, pin_name) } else { row.trailing_part_revealed(PIN, face, pin_name) };
-    let tip = match g.availability {
-        Availability::Ready => tl!("Available").to_string(),
-        Availability::Planned(m) => format!("{} {m} — {}", tl!("Planned for milestone"), tl!("open to see what it will include")),
-        Availability::Provider => tl!("Optional: needs an AI provider you configure").into(),
-    };
-    row.tooltip(tip)
+    row.tooltip(group_tip(g))
+}
+
+/// What a tool row says when hovered: what the tool does, then, when not all of it works today, a plain note why.
+fn group_tip(g: &ToolGroup) -> String {
+    let summary = tl!(g.summary);
+    match status_note(g) {
+        Some(note) => format!("{summary}\n{note}"),
+        None => summary.to_owned(),
+    }
+}
+
+/// A customer-facing note on what of tool `g` does not work yet, or `None` when all of it does.
+fn status_note(g: &ToolGroup) -> Option<&'static str> {
+    match g.availability {
+        Availability::Provider => Some(tl!("Optional: needs an AI provider you configure")),
+        Availability::Planned(_) => Some(tl!("Not available yet; coming in a future update.")),
+        Availability::Ready => g
+            .sections
+            .iter()
+            .flat_map(|s| s.items.iter())
+            .any(|i| matches!(i.availability, Availability::Planned(_)))
+            .then(|| tl!("Some options are still in development.")),
+    }
 }
 
 fn visible_tools(expanded: bool) -> &'static [ToolGroup] {
@@ -176,15 +194,15 @@ fn item_row(g: &'static ToolGroup, item: &'static ToolItem) -> ListRow<'static> 
     let ready = item.availability == Availability::Ready;
     let chip = match item.availability {
         Availability::Ready => tl!("Ready"),
-        Availability::Planned(m) => m,
+        Availability::Planned(_) => tl!("Coming soon"),
         Availability::Provider => "AI",
     };
     let badge = Badge::new(tl!(chip).to_owned()).variant(Variant::look(Emphasis::Soft, if ready { Tone::Good } else { Tone::Neutral }));
     let row = ListRow::new(tl!(item.label).to_owned()).icon(IconSpec::svg(IconId::new(item.icon))).trailing_field(badge, |_| {});
     if ready {
-        row.hue(data_hue(g), HueTarget::Icon).tooltip(format!("{} — {}", tl!(item.label), item.command))
+        row.hue(data_hue(g), HueTarget::Icon)
     } else {
-        row.ink(RowInk::Dimmed).tooltip(tl!("Planned").to_owned())
+        row.ink(RowInk::Dimmed).tooltip(tl!("Not available yet; coming in a future update.").to_owned())
     }
 }
 
@@ -195,8 +213,8 @@ fn tool_detail(app: &mut PdfCraftApp, ui: &mut egui::Ui, g: &'static ToolGroup) 
         edit_panel(app, ui, g);
         return;
     }
-    if let Availability::Planned(m) = g.availability {
-        caption_row(ui, &format!("{} {m}. {}", tl!("Coming in milestone"), tl!("Items marked Ready work today.")), false);
+    if let Some(note) = status_note(g).filter(|_| g.availability != Availability::Provider) {
+        caption_row(ui, &format!("{note} {}", tl!("Items marked Ready work today.")), false);
     }
     if g.id == "measure" {
         crate::measure_ui::panel(app, ui);

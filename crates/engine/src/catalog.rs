@@ -41,6 +41,8 @@ pub struct ToolSection {
 pub struct ToolGroup {
     pub id: &'static str,
     pub label: &'static str,
+    /// One sentence on what the tool does, in a customer's words (English is the translation key).
+    pub summary: &'static str,
     pub icon: &'static str,
     /// Icon tint, as Acrobat colour-codes its tool families.
     pub hue: [u8; 3],
@@ -76,6 +78,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "export",
         label: "Export a PDF",
+        summary: "Save a PDF as a Word, PowerPoint, image, web page or text file.",
         icon: "file-output",
         hue: BLUE,
         badge: None,
@@ -98,6 +101,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "fill_sign",
         label: "Fill & Sign",
+        summary: "Type on a PDF, add checkmarks and dates, and sign it.",
         icon: "pen-line",
         hue: PURPLE,
         badge: None,
@@ -121,10 +125,11 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "edit",
         label: "Edit a PDF",
+        summary: "Change text and images on the page, and add headers, footers, watermarks, links or attachments.",
         icon: "file-pen-line",
         hue: PINK,
         badge: None,
-        availability: Planned("M7"),
+        availability: Ready,
         sections: &[
             ToolSection {
                 title: "Modify page",
@@ -155,6 +160,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "create",
         label: "Create a PDF",
+        summary: "Turn documents, images or the clipboard into a PDF, or start from a blank page.",
         icon: "file-plus-2",
         hue: RED,
         badge: None,
@@ -174,6 +180,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "combine",
         label: "Combine files",
+        summary: "Merge several files into one PDF.",
         icon: "files",
         hue: BLUE,
         badge: None,
@@ -183,6 +190,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "organize",
         label: "Organize pages",
+        summary: "Rotate, delete, insert, extract, split or reorder pages.",
         icon: "layout_grid",
         hue: GREEN,
         badge: None,
@@ -216,6 +224,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "comment",
         label: "Add comments",
+        summary: "Highlight text, add notes and draw shapes for review.",
         icon: "message-square-text",
         hue: ORANGE,
         badge: None,
@@ -257,6 +266,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "scan",
         label: "Scan & OCR",
+        summary: "Recognize the text in scanned pages so it can be searched and copied.",
         icon: "scan-text",
         hue: GREEN,
         badge: None,
@@ -275,10 +285,11 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "protect",
         label: "Protect a PDF",
+        summary: "Set a password and permissions, or remove hidden information, to protect a file.",
         icon: "shield-check",
         hue: BLUE,
         badge: None,
-        availability: Planned("M8"),
+        availability: Ready,
         sections: &[
             ToolSection {
                 title: "Protect",
@@ -300,6 +311,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "redact",
         label: "Redact a PDF",
+        summary: "Permanently black out sensitive text, images or whole pages.",
         icon: "rectangle",
         hue: RED,
         badge: None,
@@ -318,6 +330,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "compress",
         label: "Compress a PDF",
+        summary: "Make a PDF smaller so it is easier to email or upload.",
         icon: "file-down",
         hue: RED,
         badge: None,
@@ -334,6 +347,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "form",
         label: "Prepare a form",
+        summary: "Turn a document into a fillable form, with automatic field detection.",
         icon: "text-cursor-input",
         hue: PURPLE,
         badge: None,
@@ -374,6 +388,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "stamp",
         label: "Add a stamp",
+        summary: "Put stamps such as Approved or Confidential on pages.",
         icon: "stamp",
         hue: PURPLE,
         badge: None,
@@ -383,6 +398,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "certificate",
         label: "Use a certificate",
+        summary: "Sign with a digital certificate and check the signatures in a file.",
         icon: "badge-check",
         hue: TEAL,
         badge: None,
@@ -401,6 +417,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "ai",
         label: "AI assistant",
+        summary: "Summarize, ask about or translate a document with an AI service you set up.",
         icon: "sparkles",
         hue: PINK,
         badge: Some("Optional"),
@@ -417,10 +434,11 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "print_production",
         label: "Use print production",
+        summary: "Prepare a file for professional printing: colours, page boxes and printer marks.",
         icon: "printer",
         hue: PURPLE,
         badge: None,
-        availability: Planned("M11"),
+        availability: Ready,
         sections: &[ToolSection {
             title: "Print production",
             items: &[
@@ -436,6 +454,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "measure",
         label: "Measure objects",
+        summary: "Measure distances, perimeters and areas on drawings to scale.",
         icon: "ruler",
         hue: PINK,
         badge: None,
@@ -457,6 +476,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "compare",
         label: "Compare files",
+        summary: "Find the differences between two versions of a PDF.",
         icon: "git-compare",
         hue: PINK,
         badge: None,
@@ -466,6 +486,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "actions",
         label: "Use guided actions",
+        summary: "Run the same series of steps on many files at once.",
         icon: "list-checks",
         hue: PURPLE,
         badge: None,
@@ -484,6 +505,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "accessibility",
         label: "Prepare for accessibility",
+        summary: "Check and fix a PDF so people using screen readers can read it.",
         icon: "accessibility",
         hue: PURPLE,
         badge: None,
@@ -506,6 +528,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "standards",
         label: "Apply PDF standards",
+        summary: "Save as PDF/A for long-term archiving.",
         icon: "file-check",
         hue: RED,
         badge: None,
@@ -523,6 +546,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "search_index",
         label: "Add search index",
+        summary: "Add a search index so large documents search faster.",
         icon: "file-search",
         hue: GREEN,
         badge: None,
@@ -532,6 +556,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "javascript",
         label: "Use JavaScript",
+        summary: "View and edit the scripts inside a PDF.",
         icon: "braces",
         hue: BLUE,
         badge: None,

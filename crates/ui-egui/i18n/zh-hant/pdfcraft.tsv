@@ -607,3 +607,32 @@
 	Reads the languages installed in Windows	讀 Windows 已安裝的語言
 	Tutorial	使用教學
 	The tutorial isn't installed with this copy of SXPDF.	這份 SXPDF 沒有附帶使用教學。
+# All tools: what each tool does, and plain notes on what is not ready yet (no milestone codes).
+	Save a PDF as a Word, PowerPoint, image, web page or text file.	把 PDF 轉存成 Word、PowerPoint、圖片、網頁或純文字檔。
+	Type on a PDF, add checkmarks and dates, and sign it.	直接在 PDF 上打字、打勾、填日期，並簽上您的簽名。
+	Change text and images on the page, and add headers, footers, watermarks, links or attachments.	直接修改頁面上的文字與圖片，也能加上頁首頁尾、浮水印、連結或附件。
+	Turn documents, images or the clipboard into a PDF, or start from a blank page.	把文件、圖片或剪貼簿內容轉成 PDF，或從空白頁開始建立。
+	Merge several files into one PDF.	把多個檔案合併成一份 PDF。
+	Rotate, delete, insert, extract, split or reorder pages.	旋轉、刪除、插入、擷取、分割頁面，或調整頁面順序。
+	Highlight text, add notes and draw shapes for review.	畫重點、加上便利貼註解、畫線框，方便校閱與討論。
+	Recognize the text in scanned pages so it can be searched and copied.	辨識掃描檔裡的文字，讓文字可以搜尋、選取與複製。
+	Set a password and permissions, or remove hidden information, to protect a file.	設定開啟密碼與使用權限，或清除隱藏資訊，保護檔案內容。
+	Permanently black out sensitive text, images or whole pages.	把個資等敏感的文字、圖片或整頁永久塗黑，無法再還原。
+	Make a PDF smaller so it is easier to email or upload.	縮小 PDF 檔案大小，方便寄送或上傳。
+	Turn a document into a fillable form, with automatic field detection.	把文件做成可以填寫的表單，還能自動找出要填的欄位。
+	Put stamps such as Approved or Confidential on pages.	在頁面蓋上「核准」「機密」等印章。
+	Sign with a digital certificate and check the signatures in a file.	用數位憑證簽署文件，並檢查檔案裡的簽章是否有效。
+	Summarize, ask about or translate a document with an AI service you set up.	用您自行設定的 AI 服務摘要、詢問或翻譯文件內容。
+	Prepare a file for professional printing: colours, page boxes and printer marks.	送印刷廠前的處理：轉換色彩、設定頁面框、加上裁切標記。
+	Measure distances, perimeters and areas on drawings to scale.	在圖面上依比例量測距離、周長與面積。
+	Find the differences between two versions of a PDF.	比對兩份 PDF，找出前後版本的差異。
+	Run the same series of steps on many files at once.	一次對多個檔案套用同一串處理步驟，省下重複操作。
+	Check and fix a PDF so people using screen readers can read it.	檢查並修正 PDF，讓使用螢幕閱讀器的視障朋友也能閱讀。
+	Save as PDF/A for long-term archiving.	另存成 PDF/A 格式，適合長期保存歸檔。
+	Add a search index so large documents search faster.	為大型文件加入搜尋索引，讓搜尋更快。
+	View and edit the scripts inside a PDF.	檢視與編輯 PDF 內含的程式指令（進階功能）。
+	Not available yet; coming in a future update.	目前尚未開放，將在之後的版本推出。
+	Some options are still in development.	部分項目仍在開發中。
+	Coming soon	即將推出
+	is not available yet; it is coming in a future update.	目前尚未開放，將在之後的版本推出。
+	{command} {when}	{command}{when}

@@ -130,12 +130,12 @@ pub(super) fn actions_menu(app: &PdfCraftApp, ui: &mut egui::Ui, opener: &egui::
 }
 
 /// One row of the Edit panel: a monochrome icon and the label, as Acrobat draws them. A planned
-/// item is dimmed and says when it ships when hovered; `menu` adds the row's More button.
+/// item is dimmed and says it is coming when hovered; `menu` adds the row's More button.
 fn tool_row(ui: &mut egui::Ui, icon: &'static str, label: &str, availability: Availability, menu: bool) -> egui::Response {
     let mut row = ListRow::new(label.to_string()).icon(IconSpec::svg(IconId::new(icon)));
     row = match availability {
         Availability::Ready => row,
-        Availability::Planned(m) => row.ink(RowInk::Dimmed).tooltip(format!("{} {m}", tl!("Planned for milestone"))),
+        Availability::Planned(_) => row.ink(RowInk::Dimmed).tooltip(tl!("Not available yet; coming in a future update.").to_string()),
         Availability::Provider => row.ink(RowInk::Dimmed).tooltip(tl!("Optional: needs an AI provider you configure").to_string()),
     };
     if menu {
