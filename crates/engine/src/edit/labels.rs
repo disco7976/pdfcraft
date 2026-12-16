@@ -237,6 +237,7 @@ impl Edit {
                 pdfcraft_measure::Kind::Diameter => "Measure diameter",
             }),
             Edit::SetMeasurementScale { .. } => Label::of("Set measurement scale"),
+            Edit::Georeference { .. } => Label::of("Set map coordinates"),
             Edit::AddAnnotation(a) => Label::of(add_annotation(&a.shape)),
             Edit::AddCustomStamp { .. } => Label::of("Add stamp"),
             Edit::AddModel3d { .. } => Label::of("Add 3D model"),

@@ -146,7 +146,7 @@ impl StackDialog for OutputPreviewDialog {
                     let kind = if ink.spot { tl!("spot") } else { tl!("process") };
                     let label = crate::i18n::fmt(
                         tl!("{ink} ({kind}): covers {area}% of the page, up to {max}%"),
-                        &[("ink", &ink.name), ("kind", &kind), ("area", &format!("{:.1}", ink.area)), ("max", &format!("{:.0}", ink.max))],
+                        &[("ink", &ink.name), ("kind", kind), ("area", &format!("{:.1}", ink.area)), ("max", &format!("{:.0}", ink.max))],
                     );
                     Checkbox::new(Bind::bound(on)).label(label).show(ui);
                 }

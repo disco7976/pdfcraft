@@ -32,14 +32,16 @@ const DES_EDE3_CBC: &str = "1.2.840.113549.3.7";
 /// The most recipients one document is encrypted for.
 pub const MAX_RECIPIENTS: usize = 64;
 
+#[cfg(not(target_arch = "wasm32"))]
 fn random(n: usize) -> Result<Vec<u8>, SignError> {
     let mut v = vec![0u8; n];
-    #[cfg(not(target_arch = "wasm32"))]
     getrandom::fill(&mut v).map_err(|e| SignError::Crypto(format!("no randomness: {e}")))?;
-    #[cfg(target_arch = "wasm32")]
-    return Err(SignError::Unsupported("certificate security in the browser".into()));
-    #[allow(unreachable_code)]
     Ok(v)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn random(_: usize) -> Result<Vec<u8>, SignError> {
+    Err(SignError::Unsupported("certificate security in the browser".into()))
 }
 
 fn sha256(parts: &[&[u8]]) -> Vec<u8> {
@@ -100,7 +102,8 @@ fn rsa_encrypt(cert: &Certificate, plain: &[u8]) -> Result<Vec<u8>, SignError> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn rsa_encrypt(_: &Certificate, _: &[u8]) -> Result<Vec<u8>, SignError> {
+fn rsa_encrypt(cert: &Certificate, _: &[u8]) -> Result<Vec<u8>, SignError> {
+    rsa_spki(cert)?;
     Err(SignError::Unsupported("certificate security in the browser".into()))
 }
 
@@ -373,26 +376,26 @@ pub fn decrypt(bytes: &[u8], id: &DigitalId) -> Result<Option<Vec<u8>>, SignErro
 mod tests {
     use super::*;
 
-    fn id(name: &str) -> DigitalId {
-        let key = crate::PrivateKey::generate_rsa(2048).unwrap();
+    fn id(name: &str) -> Option<DigitalId> {
+        let key = crate::PrivateKey::generate_rsa(2048).ok()?;
         let now = crate::Time::from_unix(1_700_000_000);
-        let certificate = Certificate::self_signed(&crate::Name::build(name, "", "", "", "TW"), &key, now, 1, &[7]).unwrap();
-        DigitalId { key, certificate, chain: Vec::new(), friendly_name: None }
+        let certificate = Certificate::self_signed(&crate::Name::build(name, "", "", "", "TW"), &key, now, 1, &[7]).ok()?;
+        Some(DigitalId { key, certificate, chain: Vec::new(), friendly_name: None })
     }
 
-    fn one_page() -> Document {
+    fn one_page() -> Option<Document> {
         let content = "BT /F1 12 Tf 10 10 Td (Secret plan) Tj ET";
         let pdf = format!(
             "%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >> endobj\n4 0 obj << /Length {} >> stream\n{content}\nendstream endobj\n5 0 obj << /Title (Quarterly) >> endobj\ntrailer << /Root 1 0 R /Info 5 0 R >>\n%%EOF",
             content.len()
         );
-        Document::open(std::sync::Arc::new(pdf.into_bytes())).unwrap()
+        Document::open(std::sync::Arc::new(pdf.into_bytes())).ok()
     }
 
     #[test]
     fn only_a_recipient_opens_the_document_and_gets_its_content_back() {
-        let (alice, mallory) = (id("Alice"), id("Mallory"));
-        let sealed = encrypt(&one_page(), std::slice::from_ref(&alice.certificate)).unwrap();
+        let (alice, mallory) = (id("Alice").unwrap(), id("Mallory").unwrap());
+        let sealed = encrypt(&one_page().unwrap(), std::slice::from_ref(&alice.certificate)).unwrap();
         assert!(is_certificate_encrypted(&sealed));
         assert!(!sealed.windows(11).any(|w| w == b"Secret plan"), "the content is encrypted");
         assert!(decrypt(&sealed, &mallory).unwrap().is_none());
@@ -410,6 +413,6 @@ mod tests {
         let key = crate::PrivateKey::generate_p256().unwrap();
         let cert =
             Certificate::self_signed(&crate::Name::build("Bob", "", "", "", ""), &key, crate::Time::from_unix(1_700_000_000), 1, &[9]).unwrap();
-        assert!(encrypt(&one_page(), &[cert]).is_err());
+        assert!(encrypt(&one_page().unwrap(), &[cert]).is_err());
     }
 }

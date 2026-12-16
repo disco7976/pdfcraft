@@ -698,3 +698,125 @@
 	{name} (hidden)	{name}（已隱藏）
 	Exported to {path}, but the pages have no text. Run Scan & OCR ▸ Recognize text first, then export again.	已匯出到 {path}，但頁面上沒有文字。請先執行「掃描與 OCR ▸ 辨識文字」，再重新匯出。
 	Exported to {path}: {sheets} sheets, {tables} tables found. Check the columns; tables without lines may be split differently.	已匯出到 {path}：共 {sheets} 個工作表，找到 {tables} 個表格。請檢查欄位；沒有框線的表格可能會切分得不一樣。
+	(no text)	（無文字）
+	A print shop usually wants about 3 mm	印刷廠通常需要約 3 公釐
+	A timestamp is already being asked for.	已在向伺服器要求時間戳記。
+	Add a timestamp	加上時間戳記
+	Add a timestamp…	加上時間戳記…
+	Add recipients…	加入收件者…
+	Add timestamp	加上時間戳記
+	Ask the print shop for its printing condition	請向印刷廠確認印刷條件
+	Asking the timestamp server…	正在向時間戳記伺服器要求…
+	Below {ppi} ppi	低於 {ppi} ppi
+	Build index	建立索引
+	Check against:	檢查標準：
+	Checking…	檢查中…
+	Choose the recipients' certificates	選擇收件者的憑證
+	Choose your digital ID	選擇您的數位 ID
+	Click a second place to measure the distance between them.	再點一個地點，即可量出兩點間的距離。
+	Click two places on the map to measure the distance between them.	在地圖上點兩個地點，即可量出兩點間的距離。
+	Couldn't add a timestamp: {e}	無法加上時間戳記：{e}
+	Couldn't build the search index: {e}	無法建立搜尋索引：{e}
+	Digital ID file	數位 ID 檔案
+	Digital ID files	數位 ID 檔案
+	Distance from the click before: {d} (great circle)	與上一個點的距離：{d}（大圓距離）
+	Drawing the pages for PostScript…	正在繪製 PostScript 頁面…
+	E	東經
+	EPS (.eps), the current page	EPS（.eps），目前頁面
+	Each page becomes a picture at this resolution: it prints and places as it looks here, but its text can't be edited or searched in the PostScript file.	每頁會以這個解析度轉成圖片：印出與置入的樣子和這裡看到的一樣，但在 PostScript 檔中文字無法編輯或搜尋。
+	Encrypt and save a copy…	加密並另存副本…
+	Export to PostScript	匯出為 PostScript
+	Exported to {path}. Pages are pictures in it: its text can't be edited.	已匯出到 {path}。頁面在檔中是圖片，文字無法編輯。
+	Find a location (latitude, longitude)	尋找地點（緯度, 經度）
+	Fix reading order…	修正閱讀順序…
+	Fixable here	可在這裡修正
+	Fixes: printing condition (coated offset FOGRA39 when none is named), PDF/X-4 identification, Trapped, trim boxes and encryption. Fonts that aren't embedded and untagged RGB colour stay for you to fix.	會修正：印刷條件（未指定時採用銅版紙平版印刷 FOGRA39）、PDF/X-4 識別、補漏白標記、裁切方塊與加密。未內嵌的字型與未標記的 RGB 色彩需由您自行修正。
+	From {sw} to {ne}	範圍：{sw} 至 {ne}
+	Geospatial location…	地理位置…
+	Highest total ink coverage: {total}%	最高總油墨覆蓋率：{total}%
+	Identified the document as PDF/UA-1. Save to keep the change.	已將文件標示為 PDF/UA-1。請儲存以保留變更。
+	Image {name} on page {p} prints at {ppi} ppi	第 {p} 頁的圖片 {name} 印出解析度為 {ppi} ppi
+	Last click: {at}	上一個點：{at}
+	Lower left corner (latitude, longitude)	左下角（緯度, 經度）
+	Map area	地圖區域
+	N	北緯
+	No map in this document shows that location.	這份文件中沒有地圖涵蓋該地點。
+	No tagged content on this page.	這一頁沒有已加標籤的內容。
+	Not fixable here	無法在這裡修正
+	Only the people you choose can open the copy, each with the digital ID that goes with their certificate. Include your own certificate to open it yourself.	只有您選擇的人能開啟這份副本，各自使用與其憑證配對的數位 ID。若您自己也要開啟，請一併加入您的憑證。
+	Open the accessibility check	開啟無障礙檢查
+	Open with a digital ID	用數位 ID 開啟
+	Opened a decrypted copy. Saving it writes a file without certificate security.	已開啟解密後的副本。儲存時會寫出沒有憑證保護的檔案。
+	Output preview…	輸出預覽…
+	PDF/UA (accessibility)	PDF/UA（無障礙）
+	PDF/UA needs a tagged document that passes the accessibility check. Fix what fails there first; Save as PDF/UA then writes the identification.	PDF/UA 需要已加標籤且通過無障礙檢查的文件。請先修正檢查中未通過的項目，再用「存成 PDF/UA」寫入識別資訊。
+	PDF/UA…	PDF/UA…
+	Page {p} as the checked inks print it	第 {p} 頁以勾選的油墨印出的樣子
+	Page {p} has no map coordinates.	第 {p} 頁沒有地圖座標。
+	Page {p} has {mm} mm of bleed on its tightest side	第 {p} 頁出血最少的一邊只有 {mm} 公釐
+	Page {p}: the blocks in the order assistive technology reads them. Go to another page to see its blocks.	第 {p} 頁：以下是輔助科技朗讀各區塊的順序。切換到其他頁面即可查看該頁的區塊。
+	Point at the map to see its location.	把指標移到地圖上即可看到該處位置。
+	PostScript (.ps), all chosen pages	PostScript（.ps），所有選取的頁面
+	Preflight…	預檢…
+	Printing condition: {name}	印刷條件：{name}
+	Problems found	發現問題
+	Reading order	閱讀順序
+	Reading the pages' text…	正在讀取頁面文字…
+	Ready for print	可以付印
+	Remove index	移除索引
+	Remove search index	移除搜尋索引
+	S	南緯
+	SXPDF's checks found no problems for {level}. This is not a validator result.	SXPDF 的檢查未發現 {level} 的問題。這不是正式驗證工具的結果。
+	SXPDF's checks now find no PDF/X-4 problems. This is not a validator result. Save to keep the changes.	SXPDF 的檢查已找不到 PDF/X-4 問題。這不是正式驗證工具的結果。請儲存以保留變更。
+	Save as PDF/X adds coated offset (FOGRA39)	存成 PDF/X 會加上銅版紙平版印刷（FOGRA39）
+	Save as PDF/X sets the trim box to the visible page area	存成 PDF/X 會把裁切方塊設為頁面可見範圍
+	Save as PDF/X-4	存成 PDF/X-4
+	Save the encrypted copy	儲存加密副本
+	Saved {path}, encrypted for {n} recipients. Each opens it with their own digital ID.	已儲存 {path}，加密給 {n} 位收件者，各自用自己的數位 ID 開啟。
+	Search index	搜尋索引
+	Search index added. Save the document to keep it.	已加入搜尋索引。請儲存文件以保留。
+	Search index removed. Save the document to keep the change.	已移除搜尋索引。請儲存文件以保留變更。
+	Search index…	搜尋索引…
+	Separating…	分色中…
+	Set map coordinates	設定地圖座標
+	Set map coordinates for this page: the location of its lower left and upper right corners, north up (WGS 84).	為這一頁設定地圖座標：輸入左下角與右上角的位置，上方為北（WGS 84）。
+	Shown on page {p}.	已顯示在第 {p} 頁。
+	The document changed while its text was read; build the index again.	讀取文字時文件有變動，請重新建立索引。
+	The document names no printing condition (output intent)	文件沒有指定印刷條件（輸出意圖）
+	The font {font} isn't embedded	字型 {font} 沒有內嵌
+	The index keeps each page's text in the file, so Find reads the pages that hold your words first and shows their matches sooner in long documents. It adds a little to the file's size; other PDF readers ignore it.	索引會把每頁文字存在檔案裡，搜尋時先讀含有關鍵字的頁面，長文件能更快顯示結果。檔案會稍微變大；其他 PDF 閱讀器會忽略它。
+	The output intent ({list}) is a screen profile	輸出意圖（{list}）是螢幕用的色彩描述檔
+	The page could not be separated	無法對這一頁分色
+	The page could not be separated: {e}	無法對這一頁分色：{e}
+	The page now has map coordinates.	這一頁已設定地圖座標。
+	The resolution of {n} image placements couldn't be measured	有 {n} 處圖片無法量測解析度
+	The search index covers all {n} pages.	搜尋索引涵蓋全部 {n} 頁。
+	The search index is out of date on {n} pages; Update brings it up to date.	搜尋索引有 {n} 頁已過時，按「更新索引」即可更新。
+	This digital ID isn't one the file was encrypted for.	這個數位 ID 不在此檔案的加密對象中。
+	This document has no search index.	這份文件沒有搜尋索引。
+	This document has no tags, so it has no reading order to fix. Use Automatically tag PDF first.	這份文件沒有標籤，因此沒有可修正的閱讀順序。請先使用「自動加上 PDF 標籤」。
+	Timestamped and saved to {path}	已加上時間戳記並儲存到 {path}
+	Timestamps need the desktop app: the browser can't reach a timestamp server.	時間戳記需要使用桌面版：瀏覽器無法連到時間戳記伺服器。
+	Total ink limit (%)	總油墨上限（%）
+	Under the pointer: {at}	指標位置：{at}
+	Update index	更新索引
+	Upper right corner (latitude, longitude)	右上角（緯度, 經度）
+	W	西經
+	Your certificate authority or IT department gives this address. Only a fingerprint of the document is sent, never its content. The stamped copy is saved as a new file.	這個網址由您的憑證機構或資訊部門提供。只會送出文件的指紋，絕不傳送內容。加上戳記的副本會另存為新檔案。
+	e.g. http://timestamp.example.com	例如 http://timestamp.example.com
+	process	印刷四色
+	spot	特別色
+	unnamed coordinate system	未命名的座標系統
+	{dpi} dpi	{dpi} dpi
+	{ink} ({kind}): covers {area}% of the page, up to {max}%	{ink}（{kind}）：覆蓋頁面 {area}%，最高 {max}%
+	{name} (issued by {issuer}, valid until {date})	{name}（簽發者 {issuer}，有效至 {date}）
+	{name} is encrypted for certain certificates. Open it with your digital ID.	{name} 已針對特定憑證加密，請用您的數位 ID 開啟。
+	{n} of {total} pages have no trim box, so their bleed can't be measured	{total} 頁中有 {n} 頁沒有裁切方塊，無法量測出血
+	{share}% of the page is over the {limit}% limit	頁面有 {share}% 超過 {limit}% 上限
+	Save a PDF as a Word, Excel, PowerPoint, image, web page, PostScript or text file.	將 PDF 另存為 Word、Excel、PowerPoint、圖片、網頁、PostScript 或文字檔。
+	Set a password, certificate security and permissions, or remove hidden information, to protect a file.	設定密碼、憑證加密與權限，或移除隱藏資訊，保護檔案安全。
+	Sign with a digital certificate, add a trusted timestamp and check the signatures in a file.	用數位憑證簽署、加上可信任的時間戳記，並檢查檔案中的簽名。
+	Prepare a file for professional printing: output preview, preflight, colours, page boxes and printer marks.	準備專業印刷用檔案：輸出預覽、預檢、色彩、頁面方塊與印刷標記。
+	Measure distances, perimeters and areas on drawings to scale, and read locations on maps.	在依比例繪製的圖面上量測距離、周長與面積，並讀取地圖上的位置。
+	Save as PDF/A for long-term archiving, PDF/X for printing or PDF/UA for accessibility.	存成 PDF/A 長期封存、PDF/X 供印刷，或 PDF/UA 以符合無障礙。
+	Keep each page's text in the file so searches of long documents show matches sooner.	把每頁文字存進檔案，長文件搜尋時能更快找到結果。

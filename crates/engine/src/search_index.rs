@@ -182,40 +182,6 @@ pub fn remove(doc: &mut Document) -> Result<bool, pdfcraft_cos::CosError> {
     Ok(true)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn two_pages() -> Document {
-        let pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 5 0 R >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 6 0 R >> endobj\n5 0 obj << /Length 1 >> stream\na\nendstream endobj\n6 0 obj << /Length 1 >> stream\nb\nendstream endobj\ntrailer << /Root 1 0 R >>\n%%EOF".to_vec();
-        Document::open(std::sync::Arc::new(pdf)).unwrap()
-    }
-
-    #[test]
-    fn a_query_finds_its_page_across_line_breaks_case_and_ligatures() {
-        let mut doc = two_pages();
-        write(&mut doc, &["Annual re-\nport of the O\u{FB03}ce".into(), "Budget 2026".into()], None).unwrap();
-        assert_eq!(candidates(&doc, "annual report").unwrap(), vec![0]);
-        assert_eq!(candidates(&doc, "OFFICE").unwrap(), vec![0]);
-        assert_eq!(candidates(&doc, "budget").unwrap(), vec![1]);
-        assert!(candidates(&doc, "missing").unwrap().is_empty());
-    }
-
-    #[test]
-    fn a_changed_page_is_always_a_candidate_and_removal_leaves_no_index() {
-        let mut doc = two_pages();
-        write(&mut doc, &["alpha".into(), "beta".into()], None).unwrap();
-        assert!(status(&doc).unwrap().stale.is_empty());
-        let second = pdfcraft_model::pages(&doc)[1].clone();
-        let changed = doc.add(Object::Stream(Stream::from_raw(Dict::new(), b"c".to_vec())));
-        doc.update_dict(second.obj, |p| p.set(b"Contents".to_vec(), Object::Ref(changed))).unwrap();
-        assert_eq!(status(&doc).unwrap().stale, vec![1]);
-        assert_eq!(candidates(&doc, "alpha").unwrap(), vec![0, 1]);
-        assert!(remove(&mut doc).unwrap());
-        assert!(status(&doc).is_none() && candidates(&doc, "alpha").is_none());
-    }
-}
-
 impl crate::Document {
     /// What the document's search index covers, when it has one.
     pub fn search_index_status(&self) -> Option<Status> {
@@ -260,5 +226,39 @@ impl crate::Session {
     /// The edit that writes an index of `texts`, dated now.
     pub fn search_index_edit(&self, texts: Vec<String>) -> crate::Edit {
         crate::Edit::EmbedSearchIndex { texts, date: self.now().map(pdfcraft_cos::pdf_date) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn two_pages() -> Document {
+        let pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 5 0 R >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 6 0 R >> endobj\n5 0 obj << /Length 1 >> stream\na\nendstream endobj\n6 0 obj << /Length 1 >> stream\nb\nendstream endobj\ntrailer << /Root 1 0 R >>\n%%EOF".to_vec();
+        Document::open(std::sync::Arc::new(pdf)).unwrap()
+    }
+
+    #[test]
+    fn a_query_finds_its_page_across_line_breaks_case_and_ligatures() {
+        let mut doc = two_pages();
+        write(&mut doc, &["Annual re-\nport of the O\u{FB03}ce".into(), "Budget 2026".into()], None).unwrap();
+        assert_eq!(candidates(&doc, "annual report").unwrap(), vec![0]);
+        assert_eq!(candidates(&doc, "OFFICE").unwrap(), vec![0]);
+        assert_eq!(candidates(&doc, "budget").unwrap(), vec![1]);
+        assert!(candidates(&doc, "missing").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_changed_page_is_always_a_candidate_and_removal_leaves_no_index() {
+        let mut doc = two_pages();
+        write(&mut doc, &["alpha".into(), "beta".into()], None).unwrap();
+        assert!(status(&doc).unwrap().stale.is_empty());
+        let second = pdfcraft_model::pages(&doc)[1].clone();
+        let changed = doc.add(Object::Stream(Stream::from_raw(Dict::new(), b"c".to_vec())));
+        doc.update_dict(second.obj, |p| p.set(b"Contents".to_vec(), Object::Ref(changed))).unwrap();
+        assert_eq!(status(&doc).unwrap().stale, vec![1]);
+        assert_eq!(candidates(&doc, "alpha").unwrap(), vec![0, 1]);
+        assert!(remove(&mut doc).unwrap());
+        assert!(status(&doc).is_none() && candidates(&doc, "alpha").is_none());
     }
 }

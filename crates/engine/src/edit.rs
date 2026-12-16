@@ -177,6 +177,14 @@ pub enum Edit {
         name: String,
         scale: measure::Scale,
     },
+    /// Mark a rectangle of a page (PDF user space) as a north-up map between two corners.
+    Georeference {
+        page: usize,
+        bbox: [f64; 4],
+        name: String,
+        lower_left: measure::geo::LatLon,
+        upper_right: measure::geo::LatLon,
+    },
     /// Add a comment (sticky note, highlight, shape, drawing, text box…).
     AddAnnotation(NewAnnotation),
     /// A custom stamp from a picture file (a PDF page or an image) on `page`. A zero-size

@@ -73,7 +73,7 @@ impl Automation {
         if !(18.0..=1200.0).contains(&dpi) {
             return Err(ToolError::InvalidArgs("dpi must be between 18 and 1200".into()));
         }
-        let bytes = pdfcraft_engine::export::Exporter::new(&doc).postscript(&pages, dpi, eps, &doc.name).map_err(failed)?;
+        let bytes = pdfcraft_engine::export::Exporter::new(doc).postscript(&pages, dpi, eps, &doc.name).map_err(failed)?;
         write_atomic(&path, &bytes)?;
         Ok(json!({ "path": path.to_string_lossy(), "bytes": bytes.len(), "pages": pages.len(), "format": ext, "dpi": dpi,
             "warnings": ["each page is a picture in the file: its text can't be edited or searched there"] }))

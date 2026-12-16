@@ -64,7 +64,7 @@ const fn menu_item(label: &'static str, icon: &'static str, actions: &'static [&
     ToolItem { label, icon, command, availability: Ready, actions }
 }
 
-use Availability::{Planned, Provider, Ready};
+use Availability::{Provider, Ready};
 
 const RED: [u8; 3] = [0xE0, 0x3E, 0x3E];
 const PURPLE: [u8; 3] = [0x8E, 0x4E, 0xE6];
@@ -78,7 +78,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "export",
         label: "Export a PDF",
-        summary: "Save a PDF as a Word, PowerPoint, image, web page or text file.",
+        summary: "Save a PDF as a Word, Excel, PowerPoint, image, web page, PostScript or text file.",
         icon: "file-output",
         hue: BLUE,
         badge: None,
@@ -286,7 +286,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "protect",
         label: "Protect a PDF",
-        summary: "Set a password and permissions, or remove hidden information, to protect a file.",
+        summary: "Set a password, certificate security and permissions, or remove hidden information, to protect a file.",
         icon: "shield-check",
         hue: BLUE,
         badge: None,
@@ -399,7 +399,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "certificate",
         label: "Use a certificate",
-        summary: "Sign with a digital certificate and check the signatures in a file.",
+        summary: "Sign with a digital certificate, add a trusted timestamp and check the signatures in a file.",
         icon: "badge-check",
         hue: TEAL,
         badge: None,
@@ -435,7 +435,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "print_production",
         label: "Use print production",
-        summary: "Prepare a file for professional printing: colours, page boxes and printer marks.",
+        summary: "Prepare a file for professional printing: output preview, preflight, colours, page boxes and printer marks.",
         icon: "printer",
         hue: PURPLE,
         badge: None,
@@ -455,7 +455,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "measure",
         label: "Measure objects",
-        summary: "Measure distances, perimeters and areas on drawings to scale.",
+        summary: "Measure distances, perimeters and areas on drawings to scale, and read locations on maps.",
         icon: "ruler",
         hue: PINK,
         badge: None,
@@ -470,7 +470,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
                 item("Measurement information", "ruler", "measure.info", Ready),
                 item("Snapping", "ruler", "measure.snap", Ready),
                 item("Export measurements", "file-output", "measure.export", Ready),
-                item("Geospatial location", "compass", "measure.geo", Planned("M12")),
+                item("Geospatial location", "compass", "measure.geo", Ready),
             ],
         }],
     },
@@ -529,7 +529,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "standards",
         label: "Apply PDF standards",
-        summary: "Save as PDF/A for long-term archiving.",
+        summary: "Save as PDF/A for long-term archiving, PDF/X for printing or PDF/UA for accessibility.",
         icon: "file-check",
         hue: RED,
         badge: None,

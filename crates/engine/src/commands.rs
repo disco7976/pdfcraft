@@ -189,6 +189,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("measure.info", "Measurement information", None, None, Document, "ruler"),
     c("measure.snap", "Measurement snapping", None, None, Document, "ruler"),
     c("measure.export", "Export measurements as CSV", None, None, Document, "file-output"),
+    c("measure.geo", "Geospatial location…", None, None, Document, "compass"),
     c("page.copy", "Copy pages", None, None, Document, "copy"),
     c("page.cut", "Cut pages", None, None, Assembly, "scissors"),
     c("page.paste", "Paste pages", None, None, Assembly, "clipboard-paste"),

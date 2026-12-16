@@ -282,11 +282,11 @@ title = "Open certificate-encrypted (public-key handler) documents"
 area = "A"
 tier = "P1"
 milestone = "M8"
-status = "planned"
+status = "partial"
 commands = []
-tools = []
-evidence = []
-notes = ""
+tools = ["doc_open"]
+evidence = ["crates/sign/src/pubsec.rs::only_a_recipient_opens_the_document_and_gets_its_content_back"]
+notes = "A certificate-encrypted file (AES-128 or AES-256) opens as a decrypted copy with a digital ID file (PKCS#12) and its password, in the app and with doc_open digital_id. Missing: objects inside object streams, RC4, keys on smart cards or in the system store; saving keeps no certificate security."
 
 [[feature]]
 id = "core.incremental-save"
@@ -1534,11 +1534,11 @@ title = "Embedded search index"
 area = "B"
 tier = "P2"
 milestone = "M12"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["search.index"]
+tools = ["search_index"]
+evidence = ["crates/engine/src/search_index.rs::a_query_finds_its_page_across_line_breaks_case_and_ligatures", "crates/engine/src/search_index.rs::a_changed_page_is_always_a_candidate_and_removal_leaves_no_index"]
+notes = "Search index… builds, updates or removes an index of each page's folded text, kept in the file under the catalog's /PieceInfo (other readers ignore it) with a fingerprint per page; Find reads the pages it names first, and a page whose fingerprint no longer matches is always read. Not Acrobat's catalog index format (.pdx), which other readers and Acrobat's Search use; Acrobat does not read this index."
 
 [[feature]]
 id = "view.text-select"
@@ -3290,10 +3290,10 @@ area = "D"
 tier = "P2"
 milestone = "M4"
 status = "partial"
-commands = []
+commands = ["page.transitions"]
 tools = ["doc_info", "page_transition_set"]
-evidence = ["crates/render/src/inspect/tests.rs::page_transitions_and_display_times_are_read", "crates/automation/tests/it/automation.rs::doc_info_lists_page_transitions_and_display_times", "crates/organize/src/tests.rs::page_transitions_are_set_removed_and_checked", "crates/automation/tests/it/automation.rs::page_transitions_are_set_and_removed_through_the_tools"]
-notes = "Read, set and played: each page's /Trans (style, duration, dimension, motion, direction, Fly scale and backdrop) and /Dur display time are read with the spec's defaults and listed by doc_info (DocInfo::transitions); page_transition_set (Edit::SetTransition, one undo step) writes or removes them on chosen pages with the values checked first. Full screen plays them and advances on /Dur (view.full-screen-presentation). Not yet: the Page Transitions dialog"
+evidence = ["crates/render/src/inspect/tests.rs::page_transitions_and_display_times_are_read", "crates/automation/tests/it/automation.rs::doc_info_lists_page_transitions_and_display_times", "crates/organize/src/tests.rs::page_transitions_are_set_removed_and_checked", "crates/automation/tests/it/automation.rs::page_transitions_are_set_and_removed_through_the_tools", "crates/ui-egui/src/dialogs/transitions_ui.rs::no_transition_removes_the_effect_and_auto_turn_keeps_its_time", "crates/ui-egui/src/dialogs/transitions_ui.rs::a_chosen_style_carries_its_direction_and_a_zero_speed_is_refused"]
+notes = "Read, set and played: each page's /Trans (style, duration, dimension, motion, direction, Fly scale and backdrop) and /Dur display time are read with the spec's defaults and listed by doc_info (DocInfo::transitions); page_transition_set (Edit::SetTransition, one undo step) writes or removes them on chosen pages with the values checked first. Full screen plays them and advances on /Dur (view.full-screen-presentation). The Page transitions dialog (Organize pages) sets the effect, direction, speed and automatic page turn on all pages, the current page or a range, or removes them."
 
 [[feature]]
 id = "organize.page-tab-order"
@@ -3326,10 +3326,10 @@ area = "D"
 tier = "P3"
 milestone = "M12"
 status = "partial"
-commands = []
-tools = ["page_templates", "page_template_spawn", "page_template_set_hidden", "js_run"]
-evidence = ["crates/organize/src/templates/tests.rs::a_spawned_page_with_renaming_has_fields_of_its_own", "crates/organize/src/templates/tests.rs::every_unrenamed_copy_is_one_more_widget_of_the_one_field", "crates/organize/src/templates/tests.rs::showing_and_hiding_a_template_moves_its_own_page", "crates/js/src/tests.rs::spawn_asks_for_a_page_from_the_template", "crates/engine/tests/it/page_templates.rs::a_script_adds_pages_from_a_template_renamed_or_shared", "crates/engine/tests/it/page_templates.rs::a_spawning_loop_stops_at_its_page_budget", "crates/automation/tests/it/page_templates.rs::templates_are_listed_spawned_shown_and_hidden_through_tools"]
-notes = "Forms' JavaScript reads this.templates and getTemplate(name), adds a page from a template with Template.spawn or spawnPageFromTemplate (nPage, bRename, bOverlay, positional or named; renamed fields go under P<page>.<template>, unrenamed copies are more widgets of the template's fields and share their values) and shows or hides one with Template.hidden (the template's own page moves into or out of the document; /Templates and /Pages name trees, ISO 32000-2 §7.7.4). Only a button's or the console's script may change the pages, as one undo step with its field changes, at most 100 pages per run. Still missing: bOverlay true (laying a template over an existing page; the script is told on the console), creating or removing templates (Doc.createTemplate, removeTemplate) and an Organize Pages ▸ Page templates panel; numPages doesn't change within the script that spawned, and the new page's fields can't be read or set (getField returns null) until that script has finished."
+commands = ["page.templates"]
+tools = ["page_templates", "page_template_spawn", "page_template_set_hidden", "js_run", "page_template_add", "page_template_delete"]
+evidence = ["crates/organize/src/templates/tests.rs::a_spawned_page_with_renaming_has_fields_of_its_own", "crates/organize/src/templates/tests.rs::every_unrenamed_copy_is_one_more_widget_of_the_one_field", "crates/organize/src/templates/tests.rs::showing_and_hiding_a_template_moves_its_own_page", "crates/js/src/tests.rs::spawn_asks_for_a_page_from_the_template", "crates/engine/tests/it/page_templates.rs::a_script_adds_pages_from_a_template_renamed_or_shared", "crates/engine/tests/it/page_templates.rs::a_spawning_loop_stops_at_its_page_budget", "crates/automation/tests/it/page_templates.rs::templates_are_listed_spawned_shown_and_hidden_through_tools", "crates/organize/src/templates/tests.rs::an_added_template_can_be_hidden_and_a_deleted_one_leaves_its_visible_page", "crates/ui-egui/src/dialogs/templates_ui.rs::a_new_template_needs_a_free_name"]
+notes = "Forms' JavaScript reads this.templates and getTemplate(name), adds a page from a template with Template.spawn or spawnPageFromTemplate (nPage, bRename, bOverlay, positional or named; renamed fields go under P<page>.<template>, unrenamed copies are more widgets of the template's fields and share their values) and shows or hides one with Template.hidden (the template's own page moves into or out of the document; /Templates and /Pages name trees, ISO 32000-2 §7.7.4). Only a button's or the console's script may change the pages, as one undo step with its field changes, at most 100 pages per run. Still missing: bOverlay true (laying a template over an existing page; the script is told on the console), Doc.createTemplate and removeTemplate from scripts (the Page templates dialog, page_template_add and page_template_delete add, show, hide, spawn and delete templates); numPages doesn't change within the script that spawned, and the new page's fields can't be read or set (getField returns null) until that script has finished."
 
 [[feature]]
 id = "organize.bookmark-add"
@@ -4589,11 +4589,11 @@ title = "Geospatial location and measuring"
 area = "E"
 tier = "P2"
 milestone = "M12"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["measure.geo"]
+tools = ["measure_geo"]
+evidence = ["crates/measure/src/geo.rs::a_marked_map_area_maps_points_both_ways", "crates/measure/src/geo.rs::distances_grow_with_separation"]
+notes = "Reads geospatial viewports (/VP with /Measure /Subtype /GEO, ISO 32000-2 §12.10): the coordinate system's name or EPSG code, the area's corners, the latitude and longitude under the pointer, the great-circle distance between two clicked places, and a search that shows the page holding a location. Set map coordinates marks a page as a north-up WGS 84 map from its corners. The map is an affine fit of the registration points, exact at them and approximate over large areas (no map projection math); geospatial images (/Measure on an image XObject), geospatial measuring annotations and exporting markup locations are not done."
 
 [[feature]]
 id = "comment.shared-review"
@@ -5424,10 +5424,10 @@ area = "F"
 tier = "P1"
 milestone = "M6"
 status = "partial"
-commands = ["file.save", "print.dialog"]
-tools = ["doc_open", "doc_save", "doc_print"]
-evidence = ["crates/engine/src/document_actions_tests.rs::the_open_action_runs_once_on_opening_in_the_document_realm", "crates/engine/src/document_actions_tests.rs::an_open_action_chain_runs_in_order_and_a_cycle_runs_each_action_once", "crates/engine/src/document_actions_tests.rs::an_open_action_may_not_open_a_url_or_print", "crates/engine/src/document_actions_tests.rs::the_open_action_does_not_run_with_javascript_off", "crates/engine/src/document_actions_tests.rs::revert_runs_the_open_action_again_in_a_fresh_realm", "crates/engine/src/document_actions_tests.rs::will_save_changes_what_is_saved_and_a_failing_one_does_not_stop_the_save", "crates/engine/src/document_actions_tests.rs::will_print_runs_in_the_document_realm", "crates/automation/tests/it/document_actions.rs::open_will_save_will_print_and_field_events_share_the_document_realm"]
-notes = "The catalog /OpenAction's JavaScript (with its /Next chain, bounded and cycle-safe) runs once on opening after the document scripts, and again on Revert in a fresh realm; /AA /WS runs before a save (the app's Save and Save As, doc_save) and /AA /WP before printing (the app's Print, doc_print), in the document's realm, so what they change is saved or printed. A failing action is reported and never stops the save or print. These scripts run unasked, so they may only ask for highlighting, zoom, focus or a page. Missing: Will Close (/WC), Did Save (/DS), Did Print (/DP) and page open/close actions (#269, ported from #344)."
+commands = ["file.save", "print.dialog", "tools.document_actions"]
+tools = ["doc_open", "doc_save", "doc_print", "js_document_actions", "js_set_document_action"]
+evidence = ["crates/engine/src/document_actions_tests.rs::the_open_action_runs_once_on_opening_in_the_document_realm", "crates/engine/src/document_actions_tests.rs::an_open_action_chain_runs_in_order_and_a_cycle_runs_each_action_once", "crates/engine/src/document_actions_tests.rs::an_open_action_may_not_open_a_url_or_print", "crates/engine/src/document_actions_tests.rs::the_open_action_does_not_run_with_javascript_off", "crates/engine/src/document_actions_tests.rs::revert_runs_the_open_action_again_in_a_fresh_realm", "crates/engine/src/document_actions_tests.rs::will_save_changes_what_is_saved_and_a_failing_one_does_not_stop_the_save", "crates/engine/src/document_actions_tests.rs::will_print_runs_in_the_document_realm", "crates/automation/tests/it/document_actions.rs::open_will_save_will_print_and_field_events_share_the_document_realm", "crates/engine/src/document_actions_tests.rs::a_document_action_set_by_edit_runs_for_its_trigger_and_can_be_removed"]
+notes = "The catalog /OpenAction's JavaScript (with its /Next chain, bounded and cycle-safe) runs once on opening after the document scripts, and again on Revert in a fresh realm; /AA /WS runs before a save (the app's Save and Save As, doc_save) and /AA /WP before printing (the app's Print, doc_print), in the document's realm, so what they change is saved or printed. A failing action is reported and never stops the save or print. These scripts run unasked, so they may only ask for highlighting, zoom, focus or a page. Missing: Will Close (/WC), Did Save (/DS), Did Print (/DP) and page open/close actions (#269, ported from #344). Document actions… (and js_set_document_action) sets or removes the open, will save and will print scripts."
 
 [[feature]]
 id = "form.js-host"
@@ -5775,11 +5775,11 @@ title = "Encrypt with certificates for recipients"
 area = "G"
 tier = "P1"
 milestone = "M8"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["protect.certificate"]
+tools = ["doc_encrypt_certificate"]
+evidence = ["crates/sign/src/pubsec.rs::only_a_recipient_opens_the_document_and_gets_its_content_back", "crates/sign/src/pubsec.rs::a_certificate_without_an_rsa_key_is_refused"]
+notes = "Encrypt with certificate… writes an encrypted copy for chosen recipients (adbe.pkcs7.s5, AES-256, RSA key transport in CMS EnvelopedData), all with full permissions. Missing: recipients with elliptic-curve keys, per-recipient permissions, certificates from a directory (LDAP) or the trust store."
 
 [[feature]]
 id = "protect.recipient-permissions"
@@ -6428,10 +6428,10 @@ area = "H"
 tier = "P1"
 milestone = "M9"
 status = "partial"
-commands = []
-tools = []
+commands = ["sign.timestamp"]
+tools = ["sign_timestamp"]
 evidence = ["crates/sign/tests/it/pdf.rs::a_document_timestamp_covers_the_file_and_validates"]
-notes = "timestamp_document appends a standalone /ETSI.RFC3161 signature dictionary over the whole file; validation discovers and verifies these (imprint, token signature, TSA cert validity) and reports the trusted time. Missing: automation tool and timestamp-server configuration (transport is caller-injected)."
+notes = "timestamp_document appends a standalone /ETSI.RFC3161 signature dictionary over the whole file; validation discovers and verifies these (imprint, token signature, TSA cert validity) and reports the trusted time. The app's Add a timestamp… and sign_timestamp ask a server the person names (sign.timestamp-servers)."
 
 [[feature]]
 id = "sign.timestamp-servers"
@@ -6439,11 +6439,11 @@ title = "Configure timestamp servers"
 area = "H"
 tier = "P1"
 milestone = "M9"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["sign.timestamp"]
+tools = ["sign_timestamp"]
+evidence = ["crates/platform/src/tsa.rs::only_web_addresses_with_a_host_are_queried"]
+notes = "Add a timestamp… asks the RFC 3161 server whose address the person types (none is built in) and saves a timestamped copy; only the document's digest is sent. Missing: a list of saved servers and servers that need a login."
 
 [[feature]]
 id = "sign.pades-bt"
@@ -7336,11 +7336,11 @@ title = "Export to Excel (.xlsx) with table detection"
 area = "J"
 tier = "P1"
 milestone = "M10"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["export.xlsx"]
+tools = ["doc_export_office"]
+evidence = ["crates/export/src/as_xlsx.rs::amounts_are_numbers_and_codes_stay_text", "crates/export/src/tests.rs::xlsx_puts_a_tables_amounts_in_numeric_cells"]
+notes = "Export to Excel writes an .xlsx with one sheet per page and the tables found on it (ruled or aligned text), amounts as numbers and codes as text. Tables without lines may be split differently from the original; scanned pages need text recognition first."
 
 [[feature]]
 id = "create.export-pptx"
@@ -7486,11 +7486,11 @@ title = "Export to PostScript"
 area = "J"
 tier = "P2"
 milestone = "M10"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["export.ps"]
+tools = ["doc_export_postscript"]
+evidence = ["crates/export/src/as_postscript.rs::postscript_holds_every_page_and_its_picture_decodes_back", "crates/export/src/as_postscript.rs::eps_reads_back_as_eps_with_the_page_as_its_bounding_box"]
+notes = "Export to PostScript writes Level 3 PostScript (chosen pages) or EPS (one page) with each page as a picture at the chosen resolution. Missing: vector output with fonts, so the text can't be edited or searched in the file."
 
 [[feature]]
 id = "create.export-eps"
@@ -7498,11 +7498,11 @@ title = "Export to EPS"
 area = "J"
 tier = "P2"
 milestone = "M10"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["export.ps"]
+tools = ["doc_export_postscript"]
+evidence = ["crates/export/src/as_postscript.rs::postscript_holds_every_page_and_its_picture_decodes_back", "crates/export/src/as_postscript.rs::eps_reads_back_as_eps_with_the_page_as_its_bounding_box"]
+notes = "Export to PostScript writes Level 3 PostScript (chosen pages) or EPS (one page) with each page as a picture at the chosen resolution. Missing: vector output with fonts, so the text can't be edited or searched in the file."
 
 [[feature]]
 id = "create.export-ocr"
@@ -7970,11 +7970,11 @@ title = "Preflight analysis"
 area = "K"
 tier = "P1"
 milestone = "M11"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["preflight.run"]
+tools = ["print_readiness", "pdfx_verify"]
+evidence = ["crates/ui-egui/src/dialogs/checks_ui.rs::a_page_with_too_little_bleed_and_a_coarse_image_are_both_reported", "crates/ui-egui/src/dialogs/checks_ui.rs::no_check_wording_claims_conformance"]
+notes = "Preflight… checks for print, PDF/X-4, PDF/A-2b or PDF/UA and lists each problem as fixable here or not (image resolution, bleed, fonts, output intent, ink limit). It says it is not a validator. Missing: custom profiles, fixups chosen one by one and reports."
 
 [[feature]]
 id = "optimize.preflight-fix"
@@ -8150,11 +8150,11 @@ title = "Verify PDF/X compliance"
 area = "K"
 tier = "P1"
 milestone = "M11"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["standards.pdfx"]
+tools = ["pdfx_verify"]
+evidence = ["crates/preflight/src/pdfx.rs::a_font_that_is_not_embedded_is_left_for_the_user"]
+notes = "Checks the PDF/X-4 requirements SXPDF can test (identification, output intent, Trapped, trim or art boxes, embedded fonts, encryption, untagged RGB); not a certified validator."
 
 [[feature]]
 id = "optimize.pdfx-convert"
@@ -8162,11 +8162,11 @@ title = "Save as PDF/X (1a, 3, 4)"
 area = "K"
 tier = "P1"
 milestone = "M11"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["standards.pdfx"]
+tools = ["pdfx_convert"]
+evidence = ["crates/preflight/src/pdfx.rs::converting_fixes_every_fixable_problem_and_keeps_an_existing_pdfa_intent"]
+notes = "Save as PDF/X-4 adds the printing condition (coated offset FOGRA39 when none is named), identification, Trapped and trim boxes and removes encryption. Fonts that aren't embedded and untagged RGB colour are reported for the person to fix."
 
 [[feature]]
 id = "optimize.output-intents"
@@ -8210,11 +8210,11 @@ title = "Verify PDF/UA-1 and PDF/UA-2"
 area = "K"
 tier = "P1"
 milestone = "M11"
-status = "planned"
-commands = []
-tools = []
+status = "partial"
+commands = ["standards.pdfua"]
+tools = ["pdfua_identify"]
 evidence = []
-notes = ""
+notes = "Save as PDF/UA runs the accessibility check and writes the PDF/UA-1 identification only when it passes. The check is SXPDF's own, not a full Matterhorn Protocol validation."
 
 [[feature]]
 id = "optimize.standards-panel"
@@ -8553,11 +8553,11 @@ title = "Output preview"
 area = "L"
 tier = "P1"
 milestone = "M11"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["prepress.output_preview"]
+tools = ["output_preview"]
+evidence = ["crates/engine/src/separations.rs::only_the_ink_the_page_paints_has_coverage_and_turning_it_off_prints_white"]
+notes = "Output preview… separates the current page into process and spot plates, shows the page with chosen inks turned off, each ink's coverage, and the highest total ink against a limit, marking where it is exceeded. Missing: overprint simulation controls, paper and black ink simulation, an object inspector and colour warnings for rich black."
 
 [[feature]]
 id = "print.separations"
@@ -8565,11 +8565,11 @@ title = "Separations preview with area coverage"
 area = "L"
 tier = "P1"
 milestone = "M11"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["prepress.output_preview"]
+tools = ["output_preview"]
+evidence = ["crates/engine/src/separations.rs::only_the_ink_the_page_paints_has_coverage_and_turning_it_off_prints_white"]
+notes = "Output preview… separates the current page into process and spot plates, shows the page with chosen inks turned off, each ink's coverage, and the highest total ink against a limit, marking where it is exceeded. Missing: overprint simulation controls, paper and black ink simulation, an object inspector and colour warnings for rich black."
 
 [[feature]]
 id = "print.total-area-coverage"
@@ -8577,11 +8577,11 @@ title = "Total area coverage warning"
 area = "L"
 tier = "P1"
 milestone = "M11"
-status = "planned"
-commands = []
-tools = []
-evidence = []
-notes = ""
+status = "partial"
+commands = ["prepress.output_preview"]
+tools = ["output_preview"]
+evidence = ["crates/engine/src/separations.rs::only_the_ink_the_page_paints_has_coverage_and_turning_it_off_prints_white"]
+notes = "Output preview… separates the current page into process and spot plates, shows the page with chosen inks turned off, each ink's coverage, and the highest total ink against a limit, marking where it is exceeded. Missing: overprint simulation controls, paper and black ink simulation, an object inspector and colour warnings for rich black."
 
 [[feature]]
 id = "print.color-warnings"
@@ -9254,10 +9254,10 @@ area = "M"
 tier = "P1"
 milestone = "M12"
 status = "partial"
-commands = []
+commands = ["a11y.reading_order"]
 tools = ["accessibility_move_tag"]
 evidence = ["crates/a11y/src/tests.rs::sibling_tags_move_in_reading_order_without_changing_content", "crates/automation/tests/it/automation.rs::accessibility_check_report_and_fixes_through_tools"]
-notes = "The headless tool can move a reachable indirect tag before or after a direct sibling in their parent's /K array as one undoable edit. It preserves page content and rejects ambiguous children. The visual Reading Order tool, inline tags, arbitrary retagging, and moving across parents remain planned."
+notes = "The headless tool can move a reachable indirect tag before or after a direct sibling in their parent's /K array as one undoable edit. It preserves page content and rejects ambiguous children. Fix reading order… lists the current page's tagged blocks in reading order, numbered with the start of their text, and moves one earlier or later. Drawing the order on the page, inline tags, arbitrary retagging, and moving across parents remain planned."
 
 [[feature]]
 id = "a11y.tags-panel"
@@ -9433,11 +9433,11 @@ title = "Make Accessible guided action"
 area = "M"
 tier = "P1"
 milestone = "M13"
-status = "planned"
-commands = []
+status = "partial"
+commands = ["actions.make_accessible"]
 tools = []
 evidence = []
-notes = "Headless review sidecar tools save and reopen human decisions against the exact working PDF SHA-256. The guided GUI action and step-by-step remediation are still missing."
+notes = "Headless review sidecar tools save and reopen human decisions against the exact working PDF SHA-256. Make accessible… guides through the steps in order (tag, document title, language, alternate text, reading order, accessibility check), each opening its own tool. Missing: running the steps unattended over many files."
 
 [[feature]]
 id = "a11y.setup-assistant"
@@ -9665,11 +9665,11 @@ title = "Built-in action: archive documents"
 area = "N"
 tier = "P1"
 milestone = "M13"
-status = "planned"
-commands = []
+status = "partial"
+commands = ["actions.archive"]
 tools = []
 evidence = []
-notes = ""
+notes = "Archive documents… guides through optimizing, removing hidden information and saving as PDF/A, each step opening its own tool. Missing: running it unattended over many files."
 
 [[feature]]
 id = "misc.action-publish-web"

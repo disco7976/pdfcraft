@@ -473,31 +473,32 @@ impl PdfCraftApp {
     }
 
     /// View ▸ Tools: the All tools groups, each a submenu of its ready tools that no other menu
-    /// lists, sections apart.
+    /// lists, sections apart. A tool in several groups is listed in the first.
     fn tools_menu(&self, used: &[&str], mac: bool) -> Vec<Node> {
-        TOOL_GROUPS
-            .iter()
-            .filter(|g| g.availability == Availability::Ready)
-            .map(|group| {
-                let mut nodes = Vec::new();
-                let mut seen: Vec<&str> = Vec::new();
-                for section in group.sections {
-                    nodes.push(Node::Separator);
-                    for tool in section.items.iter().filter(|t| t.availability == Availability::Ready) {
-                        let actions: &[&'static str] = if tool.actions.is_empty() { std::slice::from_ref(&tool.command) } else { tool.actions };
-                        for &id in actions {
-                            if commands::command(id).is_none() || used.contains(&id) || seen.contains(&id) {
-                                continue;
-                            }
-                            seen.push(id);
-                            let label = if tool.actions.is_empty() { Some(tl!(tool.label)) } else { None };
-                            nodes.push(self.menu_item(id, label, mac));
+        let mut seen: Vec<&str> = Vec::new();
+        let mut menus = Vec::new();
+        for group in TOOL_GROUPS.iter().filter(|g| g.availability == Availability::Ready) {
+            let (mut nodes, mut listed) = (Vec::new(), 0);
+            for section in group.sections {
+                nodes.push(Node::Separator);
+                for tool in section.items.iter().filter(|t| t.availability == Availability::Ready) {
+                    let actions: &[&'static str] = if tool.actions.is_empty() { std::slice::from_ref(&tool.command) } else { tool.actions };
+                    for &id in actions {
+                        if commands::command(id).is_none() || used.contains(&id) || seen.contains(&id) {
+                            continue;
                         }
+                        seen.push(id);
+                        let label = if tool.actions.is_empty() { Some(tl!(tool.label)) } else { None };
+                        nodes.push(self.menu_item(id, label, mac));
+                        listed += 1;
                     }
                 }
-                Node::submenu(tl!(group.label), nodes)
-            })
-            .collect()
+            }
+            if listed > 0 {
+                menus.push(Node::submenu(tl!(group.label), nodes));
+            }
+        }
+        menus
     }
 
     /// The open documents, in tab order, for the Window menu.

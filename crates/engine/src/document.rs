@@ -417,6 +417,16 @@ impl Document {
         let e = self.editor.as_ref().ok_or("the document can't be read")?;
         measure::scale_at_or(&e.cos, page, at, per_point, unit).map_err(|e| e.to_string())
     }
+    /// The geospatial (map) areas of a page, last drawn first.
+    pub fn geo_areas(&self, page: usize) -> Result<Vec<measure::geo::GeoArea>, String> {
+        let e = self.editor.as_ref().ok_or("the document can't be read")?;
+        measure::geo::areas(&e.cos, page).map_err(|e| e.to_string())
+    }
+    /// The first page and user-space point that shows a location, when a map area covers it.
+    pub fn geo_find(&self, at: measure::geo::LatLon) -> Result<Option<(usize, measure::Point)>, String> {
+        let e = self.editor.as_ref().ok_or("the document can't be read")?;
+        measure::geo::find(&e.cos, at).map_err(|e| e.to_string())
+    }
     pub fn measurement_to_user(&self, page: usize, point: measure::Point) -> Result<measure::Point, String> {
         let e = self.editor.as_ref().ok_or("the document can't be read")?;
         measure::view_to_user(&e.cos, page, point).map_err(|e| e.to_string())

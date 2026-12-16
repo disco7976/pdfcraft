@@ -14,6 +14,7 @@ pub(super) mod comment_props;
 pub(super) mod convert_colours_ui;
 pub(crate) mod duplicate_field;
 pub(super) mod font_substitutions_ui;
+pub(crate) mod geo_ui;
 pub(super) mod hairlines_ui;
 pub(crate) mod host;
 pub(super) mod marks_picture;
@@ -62,6 +63,26 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Default);
     }
     host::run(app, ui);
+}
+
+/// Runs `job` off the UI thread and asks for a repaint when it is done; the receiver gets its
+/// result. In the browser, which has no threads here, it runs at once.
+pub(crate) fn off_thread<T: Send + 'static>(ctx: &egui::Context, job: impl FnOnce() -> T + Send + 'static) -> std::sync::mpsc::Receiver<T> {
+    let (send, answer) = std::sync::mpsc::channel();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let wake = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(job());
+            wake.request_repaint();
+        });
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = send.send(job());
+        ctx.request_repaint();
+    }
+    answer
 }
 
 #[cfg(test)]
@@ -119,24 +140,4 @@ mod password_draft_tests {
             assert_eq!(sign.new_id, crate::sign_ui::NewIdDraft::default());
         }
     }
-}
-
-/// Runs `job` off the UI thread and asks for a repaint when it is done; the receiver gets its
-/// result. In the browser, which has no threads here, it runs at once.
-pub(crate) fn off_thread<T: Send + 'static>(ctx: &egui::Context, job: impl FnOnce() -> T + Send + 'static) -> std::sync::mpsc::Receiver<T> {
-    let (send, answer) = std::sync::mpsc::channel();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let wake = ctx.clone();
-        std::thread::spawn(move || {
-            let _ = send.send(job());
-            wake.request_repaint();
-        });
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = send.send(job());
-        ctx.request_repaint();
-    }
-    answer
 }

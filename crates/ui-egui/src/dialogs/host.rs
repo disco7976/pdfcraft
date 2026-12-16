@@ -77,6 +77,7 @@ fn results(app: &mut PdfCraftApp, ctx: &egui::Context) {
     app.search_index_pass(ctx);
     app.certificate_encryption_pass(ctx);
     app.reading_order_pass(ctx);
+    app.geo_pass(ctx);
     app.word_count_pass(ctx);
     app.font_substitutions_pass();
     app.prompts_pass(ctx);
