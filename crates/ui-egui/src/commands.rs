@@ -482,6 +482,7 @@ impl PdfCraftApp {
             }
             "protect.unlock" => self.request_unlock(None),
             "protect.password" => self.open_protect(),
+            "protect.certificate" => self.open_certificate_encryption(ctx),
             "prepress.convert_colors" => self.open_convert_colours(ctx),
             "prepress.hairlines" => self.open_fix_hairlines(ctx),
             "protect.remove" => {

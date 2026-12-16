@@ -320,6 +320,7 @@ impl PdfCraftApp {
                             self.execute(ctx, command);
                         }
                     }
+                    Err(_) if self.offer_certificate_open(&pending.name, bytes.clone()) => {}
                     Err(error) => self.notify_fmt("Couldn't open {name}: {e}", &[("name", &pending.name), ("e", &error)]),
                 },
                 Err(error @ (pdfcraft_render::OpenError::NeedsPassword | pdfcraft_render::OpenError::WrongPassword)) => {
@@ -339,6 +340,7 @@ impl PdfCraftApp {
                         target_group: pending.target_group,
                     });
                 }
+                Err(_) if self.offer_certificate_open(&pending.name, bytes.clone()) => {}
                 Err(error) => self.notify_fmt("Couldn't open {name}: {e}", &[("name", &pending.name), ("e", &error.to_string())]),
             },
         }
@@ -381,6 +383,7 @@ impl PdfCraftApp {
                 });
                 return Ok(());
             }
+            Err(_) if self.offer_certificate_open(name, bytes.clone()) => return Ok(()),
             Err(e) => return Err(e.to_string()),
         };
         self.finish_open(ctx, name, path, bytes.len(), prepared, activate).map(|_| ())

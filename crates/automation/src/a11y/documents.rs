@@ -102,6 +102,25 @@ impl Automation {
         Ok(with_warnings(out, warnings))
     }
 
+    pub(crate) fn doc_encrypt_certificate(&self, a: &Args) -> Result<Value> {
+        let path = self.resolve(a.str("path")?, true)?;
+        let doc = self.doc(a)?;
+        let files =
+            a.get("certificates").and_then(Value::as_array).ok_or_else(|| ToolError::InvalidArgs("certificates must be a list of paths".into()))?;
+        let mut recipients = Vec::new();
+        for f in files {
+            let p = f.as_str().ok_or_else(|| ToolError::InvalidArgs("certificates must be a list of paths".into()))?;
+            let bytes = std::fs::read(self.resolve(p, false)?).map_err(|e| failed(format!("{p}: {e}")))?;
+            recipients.extend(pdfcraft_engine::sign::x509::load_certificates(&bytes).map_err(|e| failed(format!("{p}: {e}")))?);
+        }
+        let bytes = self.session.certificate_encrypted_bytes(doc.id, &recipients).map_err(failed)?;
+        write_atomic(&path, &bytes)?;
+        let names: Vec<String> = recipients.iter().map(|c| c.display_name()).collect();
+        Ok(
+            json!({ "path": path.to_string_lossy(), "bytes": bytes.len(), "recipients": names, "encryption": "AES-256, certificate security (adbe.pkcs7.s5)" }),
+        )
+    }
+
     pub(crate) fn pdfx_verify(&self, a: &Args) -> Result<Value> {
         let doc = self.doc(a)?;
         let issues: Vec<Value> =
