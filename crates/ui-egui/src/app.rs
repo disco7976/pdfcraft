@@ -528,6 +528,7 @@ impl PdfCraftApp {
             convert_colours_draft: Default::default(),
             hairlines_draft: Default::default(),
             timestamp_task: None,
+            postscript_task: None,
             font_notices: Default::default(),
             text_style_draft: Default::default(),
             boxes_draft: Default::default(),

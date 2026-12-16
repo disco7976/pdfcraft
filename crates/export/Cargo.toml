@@ -11,7 +11,9 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+craft-eps.workspace = true
 craft-markdown.workspace = true
+flate2.workspace = true
 craft-mime.workspace = true
 craft-rtf = { workspace = true, features = ["doc"] }
 craft-wordmodel.workspace = true
@@ -24,4 +26,3 @@ craft-zip.workspace = true
 
 [dev-dependencies]
 craft-xlsx.workspace = true
-flate2.workspace = true

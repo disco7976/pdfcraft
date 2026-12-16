@@ -1548,6 +1548,13 @@ pub fn tools() -> Vec<ToolDef> {
         t("pdfa_convert", "Save as PDF/A", "Standards ▸ Save as PDF/A: fix what can be fixed for PDF/A-2b or 3b (XMP identification and metadata, an sRGB output intent, forbidden actions and JavaScript, annotation print flags, image interpolation, encryption, the file header, the file identifier). Returns what was fixed and what remains (e.g. fonts that aren't embedded). Undoable; save the document to keep it.")
             .cmd("standards.pdfa")
             .with(schema(json!({ "doc": doc(), "level": { "type": "string", "enum": ["2b", "3b"] } }), &["doc"])),
+        t("doc_export_postscript", "Export to PostScript or EPS", "Export a PDF ▸ PostScript (.ps: the chosen pages, default all) or EPS (.eps: exactly one page, given in pages), chosen by path's extension. Each page is drawn as a picture at dpi (default 300, 18–1200; lower for a page too large for the renderer), so it prints and places as SXPDF shows it, but its text can't be edited or searched in the file. PostScript Level 3. Includes unsaved edits.")
+            .cmd("export.ps")
+            .with(schema(json!({ "doc": doc(), "path": { "type": "string" }, "pages": { "type": "array", "items": { "type": "integer", "minimum": 1 } }, "dpi": { "type": "number", "minimum": 18, "maximum": 1200 } }), &["doc", "path"])),
+        t("output_preview", "Output preview", "Print Production ▸ Output preview: separate one page (as the document would be saved) into its printing plates, the four process inks and the spot inks it paints, through the document's printing condition or coated offset (FOGRA39) when it names none. Returns each ink's share of the page and highest tint, the highest total ink coverage, and the share of the page whose total is over limit (default 300%). Spot inks past the separator's limit are listed in unseparated_spots. Reads only.")
+            .ro()
+            .cmd("prepress.output_preview")
+            .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "limit": { "type": "number", "minimum": 0, "maximum": 400 } }), &["doc", "page"])),
         t("pdfx_verify", "Verify PDF/X-4", "Standards ▸ PDF/X: the PDF/X-4 rules SXPDF checks that the document breaks (encryption, a PDF/X output intent with its ICC profile, GTS_PDFXVersion in the document information and XMP, Trapped, a trim or art box on every page, fonts that aren't embedded, untagged DeviceRGB), with page and whether Save as PDF/X can fix it. Not every rule of ISO 15930-7, so not a validator result.")
             .ro()
             .cmd("standards.pdfx")

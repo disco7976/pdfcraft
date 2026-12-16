@@ -55,6 +55,30 @@ impl Automation {
         }))
     }
 
+    pub(crate) fn doc_export_postscript(&self, a: &Args) -> Result<Value> {
+        let path = self.resolve(a.str("path")?, true)?;
+        let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        let eps = match ext.as_str() {
+            "ps" => false,
+            "eps" => true,
+            _ => return Err(ToolError::InvalidArgs(format!("unsupported extension {ext:?} (ps or eps)"))),
+        };
+        let doc = self.doc_to_copy(a)?;
+        let pages = match a.opt_ints("pages")? {
+            Some(_) => self.pages(a, "pages")?,
+            None if eps => return Err(ToolError::InvalidArgs("EPS holds one page: pass pages with one page".into())),
+            None => (0..doc.info.pages.len()).collect(),
+        };
+        let dpi = a.opt_num("dpi")?.unwrap_or(300.0);
+        if !(18.0..=1200.0).contains(&dpi) {
+            return Err(ToolError::InvalidArgs("dpi must be between 18 and 1200".into()));
+        }
+        let bytes = pdfcraft_engine::export::Exporter::new(&doc).postscript(&pages, dpi, eps, &doc.name).map_err(failed)?;
+        write_atomic(&path, &bytes)?;
+        Ok(json!({ "path": path.to_string_lossy(), "bytes": bytes.len(), "pages": pages.len(), "format": ext, "dpi": dpi,
+            "warnings": ["each page is a picture in the file: its text can't be edited or searched there"] }))
+    }
+
     pub(crate) fn pdfx_verify(&self, a: &Args) -> Result<Value> {
         let doc = self.doc(a)?;
         let issues: Vec<Value> =
@@ -78,6 +102,29 @@ impl Automation {
         let id = self.doc(a)?.id;
         let warnings = self.apply_with_warnings(id, pdfcraft_engine::Edit::IdentifyPdfUa)?;
         Ok(with_warnings(json!({ "identified": "PDF/UA-1" }), warnings))
+    }
+
+    pub(crate) fn output_preview(&self, a: &Args) -> Result<Value> {
+        let page = self.page(a)?;
+        let id = self.doc(a)?.id;
+        let limit = a.opt_num("limit")?.unwrap_or(300.0);
+        if !(0.0..=400.0).contains(&limit) {
+            return Err(ToolError::InvalidArgs("limit must be between 0 and 400 percent".into()));
+        }
+        let bytes = self.session.separation_source(id).map_err(failed)?;
+        let s = pdfcraft_engine::separations::separate(&bytes, page, pdfcraft_engine::separations::PREVIEW_DPI).map_err(failed)?;
+        let inks: Vec<Value> =
+            s.inks().iter().map(|i| json!({ "ink": i.name, "spot": i.spot, "area_percent": i.area, "max_percent": i.max })).collect();
+        Ok(json!({
+            "page": page + 1,
+            "printing_condition": s.condition(),
+            "inks": inks,
+            "unseparated_spots": s.plates.unseparated,
+            "max_total_percent": s.max_total(&[]),
+            "limit_percent": limit,
+            "share_over_limit_percent": s.share_above(limit as f32, &[]),
+            "dpi": s.plates.dpi,
+        }))
     }
 
     pub(crate) fn print_readiness(&self, a: &Args) -> Result<Value> {

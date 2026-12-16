@@ -17,10 +17,12 @@ pub(super) mod hairlines_ui;
 pub(crate) mod host;
 pub(super) mod marks_picture;
 pub(super) mod marks_ui;
+pub(crate) mod output_preview_ui;
 pub(crate) mod page_dialogs;
 pub(crate) mod page_props;
 pub(super) mod pageboxes;
 mod pin_tools;
+pub(crate) mod postscript_ui;
 pub(super) mod preferences;
 pub(super) mod printer_marks_ui;
 pub(crate) mod prompts;
@@ -114,4 +116,24 @@ mod password_draft_tests {
             assert_eq!(sign.new_id, crate::sign_ui::NewIdDraft::default());
         }
     }
+}
+
+/// Runs `job` off the UI thread and asks for a repaint when it is done; the receiver gets its
+/// result. In the browser, which has no threads here, it runs at once.
+pub(crate) fn off_thread<T: Send + 'static>(ctx: &egui::Context, job: impl FnOnce() -> T + Send + 'static) -> std::sync::mpsc::Receiver<T> {
+    let (send, answer) = std::sync::mpsc::channel();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let wake = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(job());
+            wake.request_repaint();
+        });
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = send.send(job());
+        ctx.request_repaint();
+    }
+    answer
 }

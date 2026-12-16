@@ -773,6 +773,7 @@ pub struct PdfCraftApp {
     pub hairlines_draft: hairlines_ui::HairlinesDraft,
     /// A document timestamp being asked for (Use a certificate ▸ Timestamp).
     pub(crate) timestamp_task: Option<dialogs::timestamp_ui::TimestampTask>,
+    pub(crate) postscript_task: Option<dialogs::postscript_ui::PostscriptTask>,
     /// When to say a font substitution, and what the badge last announced (spec §2.9).
     pub(crate) font_notices: font_notices::FontNotices,
     /// New bookmarks from text styles dialog state (#1693).

@@ -512,9 +512,9 @@ fn stream_draws_text(cos: &pdfcraft_cos::Document, s: &pdfcraft_cos::Stream, bud
 /// A timestamp authority reached through `0`, a function that sends a DER request and returns
 /// the DER response (the app's network layer); its error is the person-facing reason.
 /// Sends a timestamp request to the authority and returns its reply, or why it failed.
-pub type SendTimestampRequest = dyn Fn(&[u8]) -> Result<Vec<u8>, String>;
+pub type SendTimestampRequest<'a> = dyn Fn(&[u8]) -> Result<Vec<u8>, String> + 'a;
 
-pub struct TimestampTransport<'a>(pub &'a SendTimestampRequest);
+pub struct TimestampTransport<'a>(pub &'a SendTimestampRequest<'a>);
 
 impl pdfcraft_sign::TimestampAuthority for TimestampTransport<'_> {
     fn timestamp(&self, request: &[u8]) -> Result<Vec<u8>, pdfcraft_sign::SignError> {

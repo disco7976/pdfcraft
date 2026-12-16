@@ -146,6 +146,32 @@ impl Exporter {
         encode_png(r.width, r.height, &r.rgba)
     }
 
+    /// Pages `pages` as PostScript, or the one page in `pages` as EPS when `eps`, each page
+    /// drawn as a picture at `dpi` (lower for a page too large for the renderer at it).
+    pub fn postscript(&mut self, pages: &[usize], dpi: f64, eps: bool, title: &str) -> Result<Vec<u8>, String> {
+        if eps && pages.len() != 1 {
+            return Err("EPS holds one page; choose one page".into());
+        }
+        let mut out = Vec::with_capacity(pages.len());
+        for &page in pages {
+            self.check(page)?;
+            let (w, h) = self.sizes.get(page).copied().unwrap_or((612.0, 792.0));
+            let used = self.dpi_used(page, dpi);
+            let r = self.renderer.render(RenderRequest { page, scale: (used / 72.0) as f32, ..Default::default() });
+            if let Some(e) = r.error {
+                return Err(format!("page {}: {e}", page + 1));
+            }
+            // Drawn on white paper: premultiplied colour over white is the colour plus what alpha leaves.
+            let rgb: Vec<u8> = r.rgba.as_chunks::<4>().0.iter().flat_map(|px| [0, 1, 2].map(|c| px[c].saturating_add(255 - px[3]))).collect();
+            out.push(pdfcraft_export::PsPage { width_pt: f64::from(w), height_pt: f64::from(h), pixels_wide: r.width, pixels_high: r.height, rgb });
+        }
+        let creator = concat!("SXPDF ", env!("CARGO_PKG_VERSION"));
+        match out.first() {
+            Some(p) if eps => pdfcraft_export::eps(p, title, creator),
+            _ => pdfcraft_export::postscript(&out, title, creator),
+        }
+    }
+
     /// Page `page` as an image file of `format`, which says the resolution it was drawn at.
     pub fn image(&mut self, page: usize, dpi: f64, format: ImageFormat) -> Result<Vec<u8>, String> {
         self.check(page)?;

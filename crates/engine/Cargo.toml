@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 craft-docpath = { workspace = true }
+craft-prepress = { workspace = true }
 craft-font-catalog = { workspace = true }
 craft-image-codecs = { workspace = true }
 pdfcraft-measure = { workspace = true }
