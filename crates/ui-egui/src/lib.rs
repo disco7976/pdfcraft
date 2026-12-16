@@ -10,14 +10,17 @@
 #![recursion_limit = "256"]
 
 /// The app as craft-update knows it, with its 128 px icon and accent colour: the update prompt
-/// shows both, and an AppImage's menu entry gets the icon. It keeps the upstream id (`pdfcraft`, the
-/// release assets' stem) but has its own name and developer, and looks for releases in SXPDF's own
-/// repository, never upstream's, so an update can't replace SXPDF with PdfCraft.
+/// shows both, and an AppImage's menu entry gets the icon. It keeps the upstream id (`pdfcraft`,
+/// which names its settings folder) but has its own name and developer, and looks for releases in
+/// SXPDF's own repository, never upstream's, so an update can't replace SXPDF with PdfCraft.
+/// `sxpdf` is listed as a former id because SXPDF's packages and programs carry that stem
+/// (`sxpdf-<version>-windows-x64.msi`, `sxpdf.exe`): craft-update finds a release's files and the
+/// installed program by these stems.
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
     name: pdfcraft_engine::PRODUCT_NAME,
     repo: "disco7976/pdfcraft",
-    former_ids: &[],
+    former_ids: &["sxpdf"],
     former_names: &[],
     developer: "SXPDF contributors",
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.pdfcraft.png")),

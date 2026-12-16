@@ -636,3 +636,33 @@
 	Coming soon	即將推出
 	is not available yet; it is coming in a future update.	目前尚未開放，將在之後的版本推出。
 	{command} {when}	{command}{when}
+
+# Update check and update prompt (craft-update's words, by id), so customers see them in Chinese.
+@id	updateDialog.availableTitle	有新版本
+@id	updateDialog.availableMessage	{app} {version} 已推出，您目前使用的是 {running}。
+@id	updateDialog.updateAndRestart	更新並重新啟動
+@id	updateDialog.restartToUpdate	重新啟動以完成更新
+@id	updateDialog.saveAndUpdate	儲存並更新
+@id	updateDialog.saving	正在儲存您的工作…
+@id	updateDialog.download	下載新版
+@id	updateDialog.later	稍後再說
+@id	updateDialog.whatsNew	新功能
+@id	updateDialog.releasesListed	所有版本都列在
+@id	updateDialog.versionLine	v{running} → {version}
+@id	updateDialog.byDeveloper	開發者：{developer}
+@id	updateDialog.installing	正在安裝…
+@id	updateDialog.checkTitle	檢查更新
+@id	updateDialog.checking	正在檢查更新…
+@id	updateDialog.upToDate	{app} {running} 已是最新版本。
+@id	updateDialog.failed	無法檢查更新，請確認網路連線後再試一次。
+@id	updateDialog.rateLimited	檢查次數太多，請過一段時間再試。
+@id	updateDialog.checkAgain	再檢查一次
+@id	updateDialog.checkNow	立即檢查
+@id	updateDialog.notChecked	尚未檢查過更新。
+@id	updateDialog.cannotAutoUpdate	這台電腦上的 SXPDF 不會自動安裝更新，請按「下載新版」，下載安裝檔後執行即可完成更新。
+@id	updateDialog.releaseNotes	查看這一版的更新內容
+@id	updateDialog.readyAfterExit	更新已準備好，關閉 {app} 後就會安裝。
+@id	updateDialog.readyInstalled	更新已安裝，關閉 {app} 即可完成，它會自動重新開啟。
+@id	updateDialog.managed	{app} {running} 的版本由安裝工具管理，因此不會自行更新。
+@id	updateDialog.updated	{app} 已更新到 {version}。
+@id	updateDialog.installFailed	無法安裝更新：{reason}

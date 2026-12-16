@@ -12,8 +12,9 @@ use craft::update::updater::{Action, Status};
 
 use crate::PdfCraftApp;
 
-/// Where every PdfCraft release is listed.
-pub const RELEASES_PAGE: &str = "https://github.com/storytold/pdfcraft/releases";
+/// Where every SXPDF release is listed: the releases of the repository [`crate::UPDATE_APP`]
+/// checks, never upstream's, so Download can't hand a customer a PdfCraft installer.
+pub const RELEASES_PAGE: &str = "https://github.com/disco7976/pdfcraft/releases";
 
 impl PdfCraftApp {
     /// Whether the app asks for a newer release on its first frame (off until the desktop app turns it on).
@@ -81,6 +82,18 @@ impl PdfCraftApp {
         path.is_some_and(|p| !craft::dialogs::save::is_mail_temp_copy(std::path::Path::new(p))) && !self.recovered_paths.contains(&view.id)
     }
 
+    /// The page Download opens: the offered release's own page, where its installer and portable
+    /// ZIP are listed with its notes, or the list of releases when that page's link is not one of
+    /// this repository's release pages.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn download_page(&self) -> String {
+        let repo = crate::UPDATE_APP.repo;
+        self.updater
+            .available()
+            .and_then(|release| craft::update::release::safe_release_html_url(repo, &release.html_url))
+            .unwrap_or_else(|| RELEASES_PAGE.to_string())
+    }
+
     /// Keeps the check-result dialog on the host while the updater has something to report, and
     /// feeds it.
     #[cfg(not(target_arch = "wasm32"))]
@@ -121,7 +134,10 @@ impl PdfCraftApp {
             CheckChoice::Update => {
                 self.updater.request_install(clean);
             }
-            CheckChoice::Download => self.open_url(RELEASES_PAGE),
+            CheckChoice::Download => {
+                let url = self.download_page();
+                self.open_url(&url);
+            }
             CheckChoice::RestartToUpdate if clean => self.updater.restart_to_update(),
             CheckChoice::RestartToUpdate => {
                 self.updater.dismiss_status();
