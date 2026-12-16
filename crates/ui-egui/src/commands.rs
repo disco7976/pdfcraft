@@ -504,6 +504,8 @@ impl PdfCraftApp {
             "actions.wizard" => crate::actions_ui::open_wizard(self, ctx, None),
             "actions.distribution" => crate::actions_ui::open_wizard(self, ctx, Some("Prepare for Distribution")),
             "actions.optimize_scans" => crate::actions_ui::open_wizard(self, ctx, Some("Optimize Scanned Documents")),
+            "actions.make_accessible" => crate::actions_ui::open_wizard(self, ctx, Some("Make Accessible")),
+            "actions.archive" => crate::actions_ui::open_wizard(self, ctx, Some("Archive Documents")),
             "create.blank" => self.create_blank(),
             "create.file" => self.open_dialog(),
             "create.multiple" => self.create_multiple_dialog(),
@@ -732,6 +734,8 @@ impl PdfCraftApp {
                 self.notify_tr("Drag a rectangle on a page to crop it; double-click a page for Set Page Boxes");
             }
             "page.boxes" => self.open_page_boxes(ctx, false),
+            "page.transitions" => self.open_page_transitions(ctx),
+            "page.templates" => self.open_page_templates(ctx),
             "page.extract" => self.open_extract(ctx),
             "page.rotate_dialog" => self.open_rotate(ctx),
             "page.split" => self.open_split(ctx, false),
@@ -894,6 +898,7 @@ impl PdfCraftApp {
             "export.pptx" => self.export_office_dialog(ctx, pdfcraft_engine::compare::OfficeFormat::Pptx),
             "export.html" => self.export_office_dialog(ctx, pdfcraft_engine::compare::OfficeFormat::Html),
             "export.rtf" => self.export_office_dialog(ctx, pdfcraft_engine::compare::OfficeFormat::Rtf),
+            "export.xlsx" => self.export_office_dialog(ctx, pdfcraft_engine::compare::OfficeFormat::Xlsx),
             "ocr.enhance_camera" => {
                 // The corners start on the document's edges when they can be found, else
                 // inset on the current page (camera_ui::page_input).
@@ -1023,6 +1028,7 @@ impl PdfCraftApp {
             // PLAN: assumed `js_dialogs::{open_console, open_document_scripts}(&mut PdfCraftApp)` at `crate::js_dialogs` (pdf-forms-w17); the latter starts a fresh draft.
             "tools.js_console" => crate::js_dialogs::open_console(self),
             "tools.document_js" => crate::js_dialogs::open_document_scripts(self),
+            "tools.document_actions" => crate::js_dialogs::open_document_actions(self),
             "a11y.report" => self.show_accessibility_report(),
             "a11y.autotag" => {
                 if self.apply_edit(ctx, pdfcraft_engine::Edit::AutoTagText) {

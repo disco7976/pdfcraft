@@ -636,3 +636,65 @@
 	Coming soon	即將推出
 	is not available yet; it is coming in a future update.	目前尚未開放，將在之後的版本推出。
 	{command} {when}	{command}{when}
+# 補齊未完成功能：頁面轉場、頁面範本、文件動作、引導式動作（2026-12-16）
+	Add a page from the template after this page	用範本在這一頁後面新增一頁
+	Add template {name}	新增範本 {name}
+	After (seconds)	幾秒後（秒）
+	Archive Documents	封存文件
+	Archive documents…	封存文件…
+	Autotag document	自動加上標籤
+	Blinds	百葉窗
+	Bottom to top	由下往上
+	Check accessibility	檢查無障礙
+	Choose when the script runs, then type it and press Save.	先選擇什麼時候執行，再輸入指令碼並按「儲存」。
+	Cover	覆蓋
+	Delete template {name}	刪除範本 {name}
+	Delete the template	刪除範本
+	Dissolve	溶解
+	Document actions…	文件動作…
+	Document opens	文件開啟時
+	Document printed	文件列印後
+	Document saved	文件儲存後
+	Document will close	文件關閉前
+	Document will print	文件列印前
+	Document will save	文件儲存前
+	Edit document action	編輯文件動作
+	Fade	淡出淡入
+	Fly	飛入
+	Glitter	閃爍
+	Hide the template (keep it out of the pages)	隱藏範本（不顯示在頁面中）
+	Inward	向內
+	Left to right	由左往右
+	Make Accessible	製作無障礙文件
+	Make accessible…	製作無障礙文件…
+	Make page {n} a template	把第 {n} 頁設為範本
+	Make the files searchable, then save them as PDF/A-2b for long-term keeping.	讓檔案可搜尋文字，再存成 PDF/A-2b 長期保存格式。
+	New template name	新範本名稱
+	No transition	無轉場效果
+	Outward	向外
+	Page templates	頁面範本
+	Page templates…	頁面範本…
+	Page transitions set on {n} pages	已設定 {n} 頁的轉場效果
+	Page transitions…	頁面轉場效果…
+	Push	推入
+	Replace (no effect)	直接換頁（無效果）
+	Right to left	由右往左
+	Set document language	設定文件語言
+	Set tab order to structure	Tab 鍵順序依文件結構
+	Show the document title	標題列顯示文件標題
+	Show the template as a page	把範本顯示成頁面
+	Speed (seconds)	速度（秒）
+	Tag the text and form fields, set the language, title and tab order, then check accessibility. Alternate text for pictures still needs a person.	替文字和表單欄位加上標籤，設定語言、標題與 Tab 鍵順序，最後檢查無障礙。圖片的替代文字仍需要人工填寫。
+	Template	範本
+	This document has no page templates yet.	這份文件還沒有頁面範本。
+	Top left to bottom right	由左上往右下
+	Top to bottom	由上往下
+	Transition	轉場效果
+	Transitions play in full-screen presentation (View ▸ Full screen).	轉場效果在全螢幕簡報時播放（檢視 ▸ 全螢幕）。
+	Turn the page automatically	自動翻頁
+	Uncover	揭開
+	When	執行時機
+	Wipe	擦去
+	{name} (hidden)	{name}（已隱藏）
+	Exported to {path}, but the pages have no text. Run Scan & OCR ▸ Recognize text first, then export again.	已匯出到 {path}，但頁面上沒有文字。請先執行「掃描與 OCR ▸ 辨識文字」，再重新匯出。
+	Exported to {path}: {sheets} sheets, {tables} tables found. Check the columns; tables without lines may be split differently.	已匯出到 {path}：共 {sheets} 個工作表，找到 {tables} 個表格。請檢查欄位；沒有框線的表格可能會切分得不一樣。

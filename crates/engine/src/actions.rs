@@ -30,6 +30,21 @@ pub enum Step {
     DetectFormFields,
     /// Run a JavaScript (console context).
     RunJavaScript(String),
+    /// Standards ▸ Save as PDF/A-2b: fix what can be fixed; what remains is logged.
+    ConvertToPdfA,
+    /// Accessibility ▸ Autotag: tag the text as headings and paragraphs (an already tagged
+    /// document keeps its tags).
+    AutoTag,
+    /// Accessibility ▸ tag the form fields.
+    TagFormFields,
+    /// Set the document language (default zh-TW).
+    SetLanguage(String),
+    /// Show the document title in the title bar (from the file name when it has none).
+    ShowTitle,
+    /// Tab through the fields in structure order.
+    StructureTabOrder,
+    /// Accessibility check: log how many rules failed and how many need a person to check.
+    CheckAccessibility,
 }
 
 impl Step {
@@ -48,6 +63,13 @@ impl Step {
             Step::SetTitle(String::new()),
             Step::DetectFormFields,
             Step::RunJavaScript(String::new()),
+            Step::ConvertToPdfA,
+            Step::AutoTag,
+            Step::TagFormFields,
+            Step::SetLanguage(String::new()),
+            Step::ShowTitle,
+            Step::StructureTabOrder,
+            Step::CheckAccessibility,
         ]
     }
 
@@ -66,6 +88,13 @@ impl Step {
             Step::SetTitle(_) => "set_title",
             Step::DetectFormFields => "detect_form_fields",
             Step::RunJavaScript(_) => "run_javascript",
+            Step::ConvertToPdfA => "convert_to_pdfa",
+            Step::AutoTag => "autotag",
+            Step::TagFormFields => "tag_form_fields",
+            Step::SetLanguage(_) => "set_language",
+            Step::ShowTitle => "show_title",
+            Step::StructureTabOrder => "structure_tab_order",
+            Step::CheckAccessibility => "check_accessibility",
         }
     }
 
@@ -83,20 +112,31 @@ impl Step {
             Step::SetTitle(_) => "Set document title",
             Step::DetectFormFields => "Detect form fields",
             Step::RunJavaScript(_) => "Run a JavaScript",
+            Step::ConvertToPdfA => "Save as PDF/A",
+            Step::AutoTag => "Autotag document",
+            Step::TagFormFields => "Tag form fields",
+            Step::SetLanguage(_) => "Set document language",
+            Step::ShowTitle => "Show the document title",
+            Step::StructureTabOrder => "Set tab order to structure",
+            Step::CheckAccessibility => "Check accessibility",
         }
     }
 
     /// The step's text argument, if it takes one.
     pub fn arg(&self) -> Option<&str> {
         match self {
-            Step::AddWatermark(s) | Step::AddHeader(s) | Step::AddFooter(s) | Step::SetTitle(s) | Step::RunJavaScript(s) => Some(s),
+            Step::AddWatermark(s) | Step::AddHeader(s) | Step::AddFooter(s) | Step::SetTitle(s) | Step::RunJavaScript(s) | Step::SetLanguage(s) => {
+                Some(s)
+            }
             _ => None,
         }
     }
 
     pub fn arg_mut(&mut self) -> Option<&mut String> {
         match self {
-            Step::AddWatermark(s) | Step::AddHeader(s) | Step::AddFooter(s) | Step::SetTitle(s) | Step::RunJavaScript(s) => Some(s),
+            Step::AddWatermark(s) | Step::AddHeader(s) | Step::AddFooter(s) | Step::SetTitle(s) | Step::RunJavaScript(s) | Step::SetLanguage(s) => {
+                Some(s)
+            }
             _ => None,
         }
     }
@@ -134,6 +174,23 @@ pub fn builtin() -> Vec<Action> {
         a("Add Page Numbers", "Number every page in the footer.", vec![Step::AddFooter("Page <<1>> of <<n>>".into())]),
         a("Mark as Confidential", "A diagonal CONFIDENTIAL watermark on every page.", vec![Step::AddWatermark("CONFIDENTIAL".into())]),
         a("Sanitize Documents", "Remove hidden information, metadata, scripts and embedded content, and rewrite the files.", vec![Step::Sanitize]),
+        a(
+            "Make Accessible",
+            "Tag the text and form fields, set the language, title and tab order, then check accessibility. Alternate text for pictures still needs a person.",
+            vec![
+                Step::AutoTag,
+                Step::TagFormFields,
+                Step::SetLanguage("zh-TW".into()),
+                Step::ShowTitle,
+                Step::StructureTabOrder,
+                Step::CheckAccessibility,
+            ],
+        ),
+        a(
+            "Archive Documents",
+            "Make the files searchable, then save them as PDF/A-2b for long-term keeping.",
+            vec![Step::RecognizeText, Step::ConvertToPdfA],
+        ),
     ]
 }
 
@@ -196,6 +253,41 @@ fn apply_step(s: &mut Session, id: DocId, step: &Step, log: &mut Vec<String>) ->
                 Some(e) => format!("Run a JavaScript: {e}"),
                 None => "Run a JavaScript".into(),
             });
+            return Ok(None);
+        }
+        Step::ConvertToPdfA => {
+            let level = crate::pdfa::Level::A2b;
+            s.apply(id, Edit::ConvertPdfA { level })?;
+            let left = s.get(id).map(|d| d.pdfa_verify(level).len()).unwrap_or(0);
+            log.push(if left == 0 {
+                "Save as PDF/A: PDF/A-2b".to_string()
+            } else {
+                format!("Save as PDF/A: {left} problem(s) remain that need fixing by hand (see Standards ▸ Verify)")
+            });
+            return Ok(None);
+        }
+        Step::AutoTag | Step::TagFormFields => {
+            let edit = if matches!(step, Step::AutoTag) { Edit::AutoTagText } else { Edit::AutoTagFormFields };
+            match s.apply(id, edit) {
+                Ok(()) => log.push(step.label().to_string()),
+                // Already tagged, or no fields: nothing to do here, the rest still runs.
+                Err(EditError::Accessibility(why)) => log.push(format!("{}: skipped ({why})", step.label())),
+                Err(e) => return Err(e),
+            }
+            return Ok(None);
+        }
+        Step::SetLanguage(lang) => {
+            let lang = if lang.trim().is_empty() { "zh-TW" } else { lang.trim() };
+            s.get(id).ok_or(EditError::NoDocument)?.accessibility_fix(crate::a11y::Rule::PrimaryLanguage, Some(lang)).map_err(EditError::Invalid)?
+        }
+        Step::ShowTitle => s.get(id).ok_or(EditError::NoDocument)?.accessibility_fix(crate::a11y::Rule::Title, None).map_err(EditError::Invalid)?,
+        Step::StructureTabOrder => {
+            s.get(id).ok_or(EditError::NoDocument)?.accessibility_fix(crate::a11y::Rule::TabOrder, None).map_err(EditError::Invalid)?
+        }
+        Step::CheckAccessibility => {
+            let report = s.get(id).and_then(|d| d.accessibility_check(&crate::a11y::Options::default())).ok_or(EditError::NoDocument)?;
+            let (failed, manual) = (report.count(crate::a11y::Status::Failed), report.count(crate::a11y::Status::Manual));
+            log.push(format!("Check accessibility: {failed} failed, {manual} need a person to check"));
             return Ok(None);
         }
     };

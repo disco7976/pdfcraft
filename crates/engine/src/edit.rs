@@ -59,6 +59,15 @@ pub enum Edit {
         name: String,
         hidden: bool,
     },
+    /// Page templates ▸ Add: name page `page` as template `name` (a visible named page).
+    AddTemplate {
+        name: String,
+        page: usize,
+    },
+    /// Page templates ▸ Delete: forget template `name` (a hidden template's page goes with it).
+    DeleteTemplate {
+        name: String,
+    },
     /// Replace Pages: the content of `pages` is replaced by `src_pages` of another PDF; the
     /// pages' links, comments and bookmarks stay.
     ReplacePages {
@@ -477,6 +486,12 @@ pub enum Edit {
     /// script `name`.
     SetDocumentScript {
         name: String,
+        script: Option<String>,
+    },
+    /// Set Document Actions: set (`script`) or remove (`None`) the JavaScript the document
+    /// runs for `trigger` (Will Close, Will Save, Did Save, Will Print or Did Print).
+    SetDocumentAction {
+        trigger: pdfcraft_forms::DocumentTrigger,
         script: Option<String>,
     },
     /// Field Properties ▸ a custom script: set or remove field `name`'s JavaScript for `event`

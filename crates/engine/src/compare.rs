@@ -374,6 +374,8 @@ pub enum OfficeFormat {
     HtmlSimple,
     Rtf,
     Markdown,
+    /// A spreadsheet: one worksheet per page, detected tables in cells.
+    Xlsx,
 }
 
 impl OfficeFormat {
@@ -385,6 +387,7 @@ impl OfficeFormat {
             OfficeFormat::HtmlSimple => "html",
             OfficeFormat::Rtf => "rtf",
             OfficeFormat::Markdown => "md",
+            OfficeFormat::Xlsx => "xlsx",
         }
     }
 
@@ -395,6 +398,7 @@ impl OfficeFormat {
             "html" | "htm" => Some(OfficeFormat::Html),
             "rtf" => Some(OfficeFormat::Rtf),
             "md" | "markdown" => Some(OfficeFormat::Markdown),
+            "xlsx" => Some(OfficeFormat::Xlsx),
             _ => None,
         }
     }
@@ -413,6 +417,9 @@ pub struct OfficeExport {
     /// couldn't bake in; their other content is kept. A picture no format can encode (a JPX image,
     /// say) is left out of every format without being listed.
     pub truncated_pages: Vec<usize>,
+    /// A spreadsheet export's findings (tables detected, pages without text); `None` for the
+    /// other formats.
+    pub spreadsheet: Option<pdfcraft_export::XlsxSummary>,
 }
 
 /// An image object prepared for Office export: its file extension and encoded bytes, or why it is
@@ -544,7 +551,9 @@ impl crate::Document {
     /// ([`OfficeExport::truncated_pages`]).
     pub fn export_office_checked(&self, format: OfficeFormat) -> OfficeExport {
         // Markdown leaves pictures out.
-        let (pages, mut truncated_pages) = self.export_pages_checked(!matches!(format, OfficeFormat::Markdown), MAX_EXPORT_IMAGE_BYTES);
+        let (pages, mut truncated_pages) =
+            self.export_pages_checked(!matches!(format, OfficeFormat::Markdown | OfficeFormat::Xlsx), MAX_EXPORT_IMAGE_BYTES);
+        let mut spreadsheet = None;
         let title = self.info.title.clone().unwrap_or_else(|| self.name.trim_end_matches(".pdf").to_string());
         // Word and HTML name the document's language (`/Lang`), so spelling is checked in it.
         let language = self.initial_view().language;
@@ -561,8 +570,13 @@ impl crate::Document {
                 rtf.into_bytes()
             }
             OfficeFormat::Markdown => pdfcraft_export::markdown(&pages).into_bytes(),
+            OfficeFormat::Xlsx => {
+                let (bytes, summary) = pdfcraft_export::xlsx(&pages, &title);
+                spreadsheet = Some(summary);
+                bytes
+            }
         };
-        OfficeExport { bytes, truncated_pages }
+        OfficeExport { bytes, truncated_pages, spreadsheet }
     }
 }
 

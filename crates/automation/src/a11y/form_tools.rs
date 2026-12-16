@@ -183,6 +183,27 @@ impl Automation {
         Ok(with_warnings(self.js_document_scripts(a)?, warnings))
     }
 
+    /// `js_document_actions`: the script of each document action trigger.
+    pub(crate) fn js_document_actions(&self, a: &Args) -> Result<Value> {
+        let list: Vec<Value> =
+            self.doc(a)?.document_actions().into_iter().map(|(t, s)| json!({ "trigger": document_trigger_name(t), "script": s })).collect();
+        Ok(json!({ "actions": list }))
+    }
+
+    /// `js_set_document_action`: set or remove one document action's JavaScript, as one undoable
+    /// edit; returns every trigger's script.
+    pub(crate) fn js_set_document_action(&mut self, a: &Args) -> Result<Value> {
+        let name = a.str("trigger")?;
+        let trigger = pdfcraft_engine::js::DOCUMENT_ACTION_TRIGGERS
+            .into_iter()
+            .find(|t| document_trigger_name(*t) == name)
+            .ok_or_else(|| ToolError::InvalidArgs(format!("trigger must be will_close, will_save, did_save, will_print or did_print, not {name}")))?;
+        let script = a.opt_str("script")?.filter(|s| !s.trim().is_empty()).map(str::to_string);
+        let id = self.doc(a)?.id;
+        let warnings = self.apply_with_warnings(id, pdfcraft_engine::Edit::SetDocumentAction { trigger, script })?;
+        Ok(with_warnings(self.js_document_actions(a)?, warnings))
+    }
+
     /// `form_set_script`: set field `field`'s JavaScript for `event` to `script`, or remove it when
     /// `script` is left out, as one undoable edit; returns the console output and errors.
     pub(crate) fn form_set_script(&mut self, a: &Args) -> Result<Value> {
@@ -382,5 +403,18 @@ fn merge_runs(total: &mut pdfcraft_engine::ScriptRun, run: pdfcraft_engine::Scri
         if !total.pages.contains(&p) {
             total.pages.push(p);
         }
+    }
+}
+
+/// The automation name of a document action trigger.
+fn document_trigger_name(t: pdfcraft_engine::DocumentTrigger) -> &'static str {
+    use pdfcraft_engine::DocumentTrigger as T;
+    match t {
+        T::Open => "open",
+        T::WillClose => "will_close",
+        T::WillSave => "will_save",
+        T::DidSave => "did_save",
+        T::WillPrint => "will_print",
+        T::DidPrint => "did_print",
     }
 }

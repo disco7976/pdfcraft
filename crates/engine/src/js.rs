@@ -799,6 +799,15 @@ impl Scripts for JsRunner {
     }
 }
 
+/// The catalog triggers Set Document Actions edits, in the order it lists them.
+pub const DOCUMENT_ACTION_TRIGGERS: [pdfcraft_forms::DocumentTrigger; 5] = [
+    pdfcraft_forms::DocumentTrigger::WillClose,
+    pdfcraft_forms::DocumentTrigger::WillSave,
+    pdfcraft_forms::DocumentTrigger::DidSave,
+    pdfcraft_forms::DocumentTrigger::WillPrint,
+    pdfcraft_forms::DocumentTrigger::DidPrint,
+];
+
 /// A document-level JavaScript: its name and source.
 pub fn document_scripts(cos: &pdfcraft_cos::Document) -> Vec<(String, String)> {
     pdfcraft_forms::document_scripts_named(cos)
@@ -818,6 +827,19 @@ impl crate::Document {
     /// Document JavaScripts (name, source), in name order.
     pub fn document_scripts(&self) -> Vec<(String, String)> {
         self.editor.as_ref().map(|e| document_scripts(&e.cos)).unwrap_or_default()
+    }
+
+    /// Document actions: the JavaScript run for each catalog trigger Set Document Actions edits
+    /// (Will Close, Will Save, Did Save, Will Print, Did Print), its chained scripts joined by
+    /// blank lines; empty when there is none.
+    pub fn document_actions(&self) -> Vec<(pdfcraft_forms::DocumentTrigger, String)> {
+        DOCUMENT_ACTION_TRIGGERS
+            .iter()
+            .map(|&t| {
+                let scripts = self.editor.as_ref().map(|e| pdfcraft_forms::document_action_scripts(&e.cos, t)).unwrap_or_default();
+                (t, scripts.join("\n\n"))
+            })
+            .collect()
     }
 }
 
@@ -846,6 +868,9 @@ pub enum DocumentScriptEvent {
     CatalogOpen,
     WillSave,
     WillPrint,
+    WillClose,
+    DidSave,
+    DidPrint,
 }
 
 impl DocumentScriptEvent {
@@ -854,6 +879,9 @@ impl DocumentScriptEvent {
             Self::CatalogOpen => "Open",
             Self::WillSave => "WillSave",
             Self::WillPrint => "WillPrint",
+            Self::WillClose => "WillClose",
+            Self::DidSave => "DidSave",
+            Self::DidPrint => "DidPrint",
         }
     }
 
@@ -863,6 +891,9 @@ impl DocumentScriptEvent {
             Self::CatalogOpen => pdfcraft_forms::DocumentTrigger::Open,
             Self::WillSave => pdfcraft_forms::DocumentTrigger::WillSave,
             Self::WillPrint => pdfcraft_forms::DocumentTrigger::WillPrint,
+            Self::WillClose => pdfcraft_forms::DocumentTrigger::WillClose,
+            Self::DidSave => pdfcraft_forms::DocumentTrigger::DidSave,
+            Self::DidPrint => pdfcraft_forms::DocumentTrigger::DidPrint,
         }
     }
 }
