@@ -1048,6 +1048,9 @@ pub fn tools() -> Vec<ToolDef> {
             .ro()
             .cmd("sign.digital")
             .with(schema(json!({}), &[])),
+        t("sign_timestamp", "Add a document timestamp", "Certificates ▸ Timestamp: ask the RFC 3161 timestamp server at url (http:// or https://, one the person chose; only the document's digest is sent) for a document timestamp covering the file as it is, and save the stamped file to `out` (an incremental save, so earlier signatures stay valid). Fails when the server can't be reached or its answer doesn't check out; nothing is saved then.")
+            .cmd("sign.timestamp")
+            .with(schema(json!({ "doc": doc(), "url": { "type": "string" }, "out": { "type": "string" } }), &["doc", "url", "out"])),
         t("sign_document", "Sign a document", "Sign with a digital ID (a .p12/.pfx path, or on macOS a Keychain identity: \"keychain:<common name or fingerprint>\" from sign_keychain_ids, or on Windows a store identity: \"windows:<common name or fingerprint>\" from sign_windows_ids) and save the signed file to `out` (signing always saves, as in Acrobat; the document then shows the signed file). Sign an existing empty signature field (`field`), or a new one on `page` at `rect` (omit rect for an invisible signature). certify: no_changes, form_fill or comments makes a certification signature. graphic shows a picture where the signer's name would be large (Acrobat: Configure Signature Appearance): {\"image\": path} (PNG or JPEG), {\"text\": name} (typed in the Fill & Sign script font) or {\"strokes\": [[[x, y], …], …]} (y up, the drawing pad 1 wide); it needs a visible signature. appearance chooses what a visible signature shows (default: name, date and labels; reason, location and distinguished_name are off unless turned on). labels gives the words of its labels, e.g. in another language (default English: \"Digitally signed by\", \"DN: \", \"Reason: \", \"Location: \", \"Date: \"; include the separator); each must be in Western European characters (Windows-1252), the only ones the signature's font draws, or the call is refused naming the label and character. PAdES B-B, SHA-256 (SHA-384 for P-384 keys). On a dynamic (XFA) form, run_form_scripts: true runs the field's own signing scripts: preSign just before signing, so what it changes is signed too (form_scripts.changed lists each field it changed, with the values before and after), and postSign after, left unsaved. Without it they don't run, and form_scripts.skipped says the field has them.")
             .cmd("sign.digital")
             .with(schema(
@@ -1538,12 +1541,23 @@ pub fn tools() -> Vec<ToolDef> {
             .ro()
             .cmd("standards.pdfa")
             .with(schema(json!({ "doc": doc(), "level": { "type": "string", "enum": ["2b", "3b"], "description": "Default 2b." } }), &["doc"])),
-        t("print_readiness", "Print readiness", "Verification only. Reports effective image resolution where each image is drawn (not against the page size), page boxes and bleed past the trim, output intents, fonts that are not embedded, and the PDF/A-2b structural result. Does not modify the document, embed fonts, invent a press profile, or check PDF/X.")
+        t("print_readiness", "Print readiness", "Verification only. Reports effective image resolution where each image is drawn (not against the page size), page boxes and bleed past the trim, output intents, fonts that are not embedded, and the PDF/A-2b structural result. Does not modify the document, embed fonts or invent a press profile; pdfx_verify checks PDF/X-4.")
             .ro()
+            .cmd("preflight.run")
             .with(schema(json!({ "doc": doc() }), &["doc"])),
         t("pdfa_convert", "Save as PDF/A", "Standards ▸ Save as PDF/A: fix what can be fixed for PDF/A-2b or 3b (XMP identification and metadata, an sRGB output intent, forbidden actions and JavaScript, annotation print flags, image interpolation, encryption, the file header, the file identifier). Returns what was fixed and what remains (e.g. fonts that aren't embedded). Undoable; save the document to keep it.")
             .cmd("standards.pdfa")
             .with(schema(json!({ "doc": doc(), "level": { "type": "string", "enum": ["2b", "3b"] } }), &["doc"])),
+        t("pdfx_verify", "Verify PDF/X-4", "Standards ▸ PDF/X: the PDF/X-4 rules SXPDF checks that the document breaks (encryption, a PDF/X output intent with its ICC profile, GTS_PDFXVersion in the document information and XMP, Trapped, a trim or art box on every page, fonts that aren't embedded, untagged DeviceRGB), with page and whether Save as PDF/X can fix it. Not every rule of ISO 15930-7, so not a validator result.")
+            .ro()
+            .cmd("standards.pdfx")
+            .with(schema(json!({ "doc": doc() }), &["doc"])),
+        t("pdfx_convert", "Save as PDF/X-4", "Standards ▸ Save as PDF/X: fix what can be fixed for PDF/X-4: removes encryption, adds a coated offset (FOGRA39) printing condition with a public-domain fitted profile when the document names no PDF/X output intent (an existing one is kept), writes GTS_PDFXVersion in the document information and XMP, sets Trapped to False when unset, and sets a missing trim box to the visible page area. Returns what remains (fonts that aren't embedded, untagged RGB). Undoable; save the document to keep it.")
+            .cmd("standards.pdfx")
+            .with(schema(json!({ "doc": doc() }), &["doc"])),
+        t("pdfua_identify", "Save as PDF/UA", "Standards ▸ Save as PDF/UA: identify the document as PDF/UA-1 in its XMP metadata. Refused while the accessibility check (accessibility_check) still fails a rule; fix those first. Undoable; save the document to keep it.")
+            .cmd("standards.pdfua")
+            .with(schema(json!({ "doc": doc() }), &["doc"])),
         t("standards_remove_id", "Remove PDF/A or PDF/X identification", "Remove what identifies the document as PDF/A (its pdfaid: XMP properties) or PDF/X (GTS_PDFXVersion and GTS_PDFXConformance, in the document information and as pdfxid: or pdfx: XMP properties), e.g. after edits it no longer meets. Output intents and other metadata stay. Fails when the document declares nothing of the kind. Undoable.")
             .with(schema(json!({ "doc": doc(), "standard": { "type": "string", "enum": ["pdfa", "pdfx"] } }), &["doc", "standard"])),
         t("action_list", "List actions", "Action Wizard: the built-in actions (name, description, steps) and every step an action can use (id, label, whether it takes a text argument).")

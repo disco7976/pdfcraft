@@ -400,6 +400,16 @@ impl Session {
         Ok(stamped)
     }
 
+    /// [`Session::timestamp_document`] split for a caller that talks to the authority off its
+    /// own thread: the returned job holds a copy of the document and the date, and stamps it
+    /// with whatever authority it is given. Check its bytes with [`Session::check_save`] before
+    /// writing them.
+    pub fn timestamp_job(&self, doc: DocId) -> Result<TimestampJob, EditError> {
+        let d = self.get(doc).ok_or(EditError::NoDocument)?;
+        let editor = d.editor.as_ref().ok_or_else(|| EditError::ReadOnly(d.read_only_reason.clone().unwrap_or_default()))?;
+        Ok(TimestampJob { cos: writable(&editor.cos)?.into_owned(), date: self.signing_date() })
+    }
+
     /// Embed revocation evidence into the catalog's `/DSS` with `/VRI` entries per signature
     /// (PAdES B-LT): an incremental update that never rewrites signed bytes.
     pub fn embed_ltv(&self, doc: DocId, evidence: &pdfcraft_sign::dss::Evidence) -> Result<Arc<Vec<u8>>, EditError> {
@@ -498,3 +508,35 @@ fn stream_draws_text(cos: &pdfcraft_cos::Document, s: &pdfcraft_cos::Stream, bud
     }
     false
 }
+
+/// A timestamp authority reached through `0`, a function that sends a DER request and returns
+/// the DER response (the app's network layer); its error is the person-facing reason.
+/// Sends a timestamp request to the authority and returns its reply, or why it failed.
+pub type SendTimestampRequest = dyn Fn(&[u8]) -> Result<Vec<u8>, String>;
+
+pub struct TimestampTransport<'a>(pub &'a SendTimestampRequest);
+
+impl pdfcraft_sign::TimestampAuthority for TimestampTransport<'_> {
+    fn timestamp(&self, request: &[u8]) -> Result<Vec<u8>, pdfcraft_sign::SignError> {
+        (self.0)(request).map_err(pdfcraft_sign::SignError::Pdf)
+    }
+}
+
+/// A document timestamp ready to be asked for ([`Session::timestamp_job`]).
+pub struct TimestampJob {
+    cos: pdfcraft_cos::Document,
+    date: String,
+}
+
+impl TimestampJob {
+    /// The stamped file: the document as it was, with a timestamp from `tsa` appended.
+    pub fn run(&self, tsa: &dyn pdfcraft_sign::TimestampAuthority) -> Result<Arc<Vec<u8>>, EditError> {
+        Ok(Arc::new(pdfcraft_sign::timestamp_document(&self.cos, tsa, &self.date)?))
+    }
+}
+
+#[cfg(test)]
+const _: fn() = || {
+    fn sendable<T: Send + 'static>() {}
+    sendable::<TimestampJob>();
+};

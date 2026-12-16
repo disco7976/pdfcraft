@@ -501,6 +501,9 @@ impl PdfCraftApp {
             "optimize.audit" => crate::optimize_ui::open_space_audit(self, ctx, false),
             "doc.compare" => crate::compare_ui::open_compare_dialog(self, ctx),
             "standards.pdfa" => self.open_pdfa(),
+            "standards.pdfx" => self.open_pdfx(),
+            "standards.pdfua" => self.open_pdfua(),
+            "preflight.run" => self.open_preflight(),
             "actions.wizard" => crate::actions_ui::open_wizard(self, ctx, None),
             "actions.distribution" => crate::actions_ui::open_wizard(self, ctx, Some("Prepare for Distribution")),
             "actions.optimize_scans" => crate::actions_ui::open_wizard(self, ctx, Some("Optimize Scanned Documents")),
@@ -735,6 +738,7 @@ impl PdfCraftApp {
             }
             "page.boxes" => self.open_page_boxes(ctx, false),
             "page.transitions" => self.open_page_transitions(ctx),
+            "sign.timestamp" => self.open_timestamp(ctx),
             "page.templates" => self.open_page_templates(ctx),
             "page.extract" => self.open_extract(ctx),
             "page.rotate_dialog" => self.open_rotate(ctx),

@@ -8,6 +8,7 @@ mod ai_guide;
 pub(crate) mod attachment_description;
 pub(super) mod bates_files_ui;
 pub mod bookmark_styles_ui;
+pub(crate) mod checks_ui;
 pub(super) mod comment_props;
 pub(super) mod convert_colours_ui;
 pub(crate) mod duplicate_field;
@@ -31,6 +32,7 @@ pub(crate) mod signature;
 pub(super) mod standards_ui;
 pub(crate) mod summarize;
 pub(super) mod templates_ui;
+pub(crate) mod timestamp_ui;
 pub(super) mod transitions_ui;
 pub(super) mod word_count_ui;
 

@@ -13,11 +13,11 @@ use pdfcraft_preflight::{Issue, Level};
 use crate::Document as OpenDocument;
 
 /// Below this, ordinary sheet printing cannot hold the picture. Large-format work sometimes can.
-const FAIL_PPI: f64 = 150.0;
+pub const FAIL_PPI: f64 = 150.0;
 /// Ordinary close-up print. Between this and [`FAIL_PPI`] the picture is usable but soft.
-const WARN_PPI: f64 = 300.0;
+pub const WARN_PPI: f64 = 300.0;
 /// Less than this past the trim, on the tightest side, is not a normal 3 mm bleed.
-const MIN_BLEED_MM: f64 = 2.0;
+pub const MIN_BLEED_MM: f64 = 2.0;
 
 /// One thing a printer should see, without the file having been rewritten.
 #[derive(Clone, Debug, PartialEq)]

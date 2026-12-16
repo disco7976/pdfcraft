@@ -506,6 +506,12 @@ pub enum Edit {
     ConvertPdfA {
         level: pdfcraft_preflight::Level,
     },
+    /// Standards ▸ Save as PDF/UA: identify the document as PDF/UA-1, refused while the
+    /// accessibility check still fails a rule.
+    IdentifyPdfUa,
+    /// Standards ▸ Save as PDF/X: fix what can be fixed for PDF/X-4 (printing condition,
+    /// identification, Trapped, trim boxes, encryption).
+    ConvertPdfX4,
     /// Remove what identifies the document as meeting `standard` (PDF/A or PDF/X).
     RemoveStandardId {
         standard: Standard,

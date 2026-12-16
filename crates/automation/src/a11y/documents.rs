@@ -55,6 +55,31 @@ impl Automation {
         }))
     }
 
+    pub(crate) fn pdfx_verify(&self, a: &Args) -> Result<Value> {
+        let doc = self.doc(a)?;
+        let issues: Vec<Value> =
+            doc.pdfx_verify().iter().map(|i| json!({ "message": i.message, "page": i.page.map(|p| p + 1), "fixable": i.fixable })).collect();
+        Ok(json!({
+            "level": "PDF/X-4",
+            "problems_found": issues.len(),
+            "issues": issues,
+            "declared": doc.pdfx_version(),
+            "note": "SXPDF's own checks (encryption, PDF/X output intent, identification, Trapped, trim boxes, embedded fonts, device RGB); not a validator result",
+        }))
+    }
+
+    pub(crate) fn pdfx_convert(&mut self, a: &Args) -> Result<Value> {
+        let id = self.doc(a)?.id;
+        let warnings = self.apply_with_warnings(id, pdfcraft_engine::Edit::ConvertPdfX4)?;
+        Ok(with_warnings(self.pdfx_verify(a)?, warnings))
+    }
+
+    pub(crate) fn pdfua_identify(&mut self, a: &Args) -> Result<Value> {
+        let id = self.doc(a)?.id;
+        let warnings = self.apply_with_warnings(id, pdfcraft_engine::Edit::IdentifyPdfUa)?;
+        Ok(with_warnings(json!({ "identified": "PDF/UA-1" }), warnings))
+    }
+
     pub(crate) fn print_readiness(&self, a: &Args) -> Result<Value> {
         let report = self.doc(a)?.print_readiness();
         let findings: Vec<Value> =

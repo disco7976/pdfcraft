@@ -104,6 +104,13 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
         }
         // Converting to PDF/A takes the encryption off (PDF/A forbids it), so on an encrypted
         // document it is a change of security (#3921).
+        Edit::ConvertPdfX4 => {
+            if unrestricted(p) {
+                Ok(())
+            } else {
+                Err(EditError::NotPermitted("removing the encryption, which PDF/X forbids"))
+            }
+        }
         Edit::ConvertPdfA { .. } => {
             if unrestricted(p) {
                 Ok(())
@@ -112,6 +119,7 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
             }
         }
         Edit::SetInfo { .. }
+        | Edit::IdentifyPdfUa
         | Edit::AddHeaderFooter { .. }
         | Edit::UpdateHeaderFooter { .. }
         | Edit::AddPrinterMarks { .. }
@@ -961,6 +969,19 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         }
         Edit::ConvertPdfA { level } => {
             pdfcraft_preflight::convert(doc, *level).map_err(|e| EditError::Invalid(e.to_string()))?;
+        }
+        Edit::ConvertPdfX4 => {
+            pdfcraft_preflight::pdfx::convert_x4(doc).map_err(|e| EditError::Invalid(e.to_string()))?;
+        }
+        Edit::IdentifyPdfUa => {
+            let report = a11y::check(doc, &a11y::Options::default());
+            let failed = report.count(a11y::Status::Failed);
+            if failed > 0 {
+                return Err(EditError::Accessibility(format!(
+                    "the accessibility check still fails {failed} rule(s); fix them (Prepare for accessibility) before saving as PDF/UA"
+                )));
+            }
+            pdfcraft_preflight::identify_pdfua(doc).map_err(|e| EditError::Invalid(e.to_string()))?;
         }
         Edit::RemoveStandardId { standard } => pdfcraft_organize::remove_standard_id(doc, *standard)?,
         Edit::SetDocumentScript { name, script } => pdfcraft_forms::set_document_script(doc, name, script.as_deref())?,

@@ -641,6 +641,8 @@ pub struct PdfCraftApp {
     pub(crate) action_jobs: actions_ui::ActionJobs,
     /// Standards ▸ PDF/A: the level.
     pub pdfa: standards_ui::PdfaState,
+    /// The profile Preflight last checked against.
+    pub(crate) preflight_profile: dialogs::checks_ui::Profile,
     /// Compare files: the chosen older document and the last result.
     pub compare_old: Option<DocId>,
     /// The Compare Files dialog's Pages field: the new file's pages to compare, empty for all.
@@ -769,6 +771,8 @@ pub struct PdfCraftApp {
     pub printer_marks_draft: printer_marks_ui::PrinterMarksDraft,
     pub convert_colours_draft: convert_colours_ui::ConvertColoursDraft,
     pub hairlines_draft: hairlines_ui::HairlinesDraft,
+    /// A document timestamp being asked for (Use a certificate ▸ Timestamp).
+    pub(crate) timestamp_task: Option<dialogs::timestamp_ui::TimestampTask>,
     /// When to say a font substitution, and what the badge last announced (spec §2.9).
     pub(crate) font_notices: font_notices::FontNotices,
     /// New bookmarks from text styles dialog state (#1693).

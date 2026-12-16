@@ -87,6 +87,16 @@ impl crate::Document {
         self.editor.as_ref().map(|e| pdfcraft_preflight::verify(&e.cos, level)).unwrap_or_default()
     }
 
+    /// Standards ▸ Save as PDF/X: the PDF/X-4 rules SXPDF checks that the document breaks.
+    pub fn pdfx_verify(&self) -> Vec<pdfcraft_preflight::Issue> {
+        self.editor.as_ref().map(|e| pdfcraft_preflight::pdfx::verify_x4(&e.cos)).unwrap_or_default()
+    }
+
+    /// The PDF/X version the document information declares, such as `PDF/X-4`.
+    pub fn pdfx_version(&self) -> Option<String> {
+        self.editor.as_ref().and_then(|e| pdfcraft_preflight::pdfx::declared_version(&e.cos))
+    }
+
     /// The standards the document declares (Standards panel).
     pub fn standards(&self) -> pdfcraft_preflight::Declared {
         self.editor.as_ref().map(|e| pdfcraft_preflight::declared(&e.cos)).unwrap_or_default()

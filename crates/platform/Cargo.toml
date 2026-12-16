@@ -11,6 +11,11 @@ workspace = true
 [dependencies]
 log = { workspace = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Already in the dependency graph through craft-update, with the same features: the document
+# timestamp request to the authority the person configured (tsa.rs).
+ureq = { version = "3.4", default-features = false, features = ["rustls-no-provider", "_ring", "platform-verifier"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # Atomic saves use explicit xattr size queries and fall back to plain fsync if F_FULLFSYNC is refused.
 rustix = { version = "1.1.6", features = ["fs"] }
