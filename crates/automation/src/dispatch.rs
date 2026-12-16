@@ -341,6 +341,11 @@ impl Automation {
                     hidden: a.opt_bool("hidden")?.ok_or_else(|| ToolError::InvalidArgs("hidden is required".into()))?,
                 },
             )?,
+            "page_template_add" => {
+                let page = self.opt_position(&a, "page")?.unwrap_or(0);
+                self.apply(&a, Edit::AddTemplate { name: a.str("name")?.into(), page })?
+            }
+            "page_template_delete" => self.apply(&a, Edit::DeleteTemplate { name: a.str("name")?.into() })?,
             "page_set_box" => self.page_set_box(&a)?,
             "page_transition_set" => self.page_transition_set(&a)?,
             "doc_create" => self.doc_create(&a)?,
@@ -887,6 +892,7 @@ impl Automation {
             "measure_list" => self.measurement_list(&a)?,
             "measure_scale" => self.measurement_scale(&a)?,
             "measure_snap" => self.measurement_snap(&a)?,
+            "measure_geo" => self.measurement_geo(&a)?,
             "measure_export" => self.measurement_export(&a)?,
             "comment_list" => self.comment_list(&a)?,
             "comment_add" => self.comment_add(&a)?,
@@ -895,6 +901,7 @@ impl Automation {
             "comment_reply" => self.comment_reply(&a)?,
             "comment_set_status" => self.comment_set_status(&a)?,
             "sign_list" => self.sign_list(&a)?,
+            "sign_timestamp" => self.sign_timestamp(&a)?,
             "accessibility_check" => self.a11y_check(&a)?,
             "accessibility_find_untagged" => self.a11y_find_untagged(&a)?,
             "accessibility_autotag_preview" => self.accessibility_autotag_preview(&a)?,
@@ -907,6 +914,8 @@ impl Automation {
             "js_advance" => self.js_advance(&a)?,
             "js_document_scripts" => self.js_document_scripts(&a)?,
             "js_set_document_script" => self.js_set_document_script(&a)?,
+            "js_document_actions" => self.js_document_actions(&a)?,
+            "js_set_document_action" => self.js_set_document_action(&a)?,
             "js_enabled" => self.js_enabled(&a)?,
             "form_set_script" => self.form_set_script(&a)?,
             "form_merge_data" => self.form_merge_data(&a)?,
@@ -918,6 +927,13 @@ impl Automation {
             "print_readiness" => self.print_readiness(&a)?,
             "doc_export_office" => self.doc_export_office(&a)?,
             "pdfa_convert" => self.pdfa_convert(&a)?,
+            "pdfx_verify" => self.pdfx_verify(&a)?,
+            "output_preview" => self.output_preview(&a)?,
+            "search_index" => self.search_index(&a)?,
+            "doc_encrypt_certificate" => self.doc_encrypt_certificate(&a)?,
+            "doc_export_postscript" => self.doc_export_postscript(&a)?,
+            "pdfx_convert" => self.pdfx_convert(&a)?,
+            "pdfua_identify" => self.pdfua_identify(&a)?,
             "standards_remove_id" => {
                 let standard = match a.str("standard")? {
                     "pdfa" => pdfcraft_engine::Standard::PdfA,

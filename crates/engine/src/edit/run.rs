@@ -17,6 +17,8 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
         | Edit::DuplicatePages { .. }
         | Edit::SpawnTemplate { .. }
         | Edit::SetTemplateHidden { .. }
+        | Edit::AddTemplate { .. }
+        | Edit::DeleteTemplate { .. }
         | Edit::ReplacePages { .. }
         | Edit::SetPageBox { .. }
         | Edit::SetTransition { .. }
@@ -74,7 +76,8 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
         | Edit::BorderColorAnnotation { .. }
         | Edit::BorderShapeAnnotation { .. }
         | Edit::SetAnnotationInfo { .. }
-        | Edit::SetMeasurementScale { .. } => {
+        | Edit::SetMeasurementScale { .. }
+        | Edit::Georeference { .. } => {
             if p.annotate() {
                 Ok(())
             } else {
@@ -102,6 +105,13 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
         }
         // Converting to PDF/A takes the encryption off (PDF/A forbids it), so on an encrypted
         // document it is a change of security (#3921).
+        Edit::ConvertPdfX4 => {
+            if unrestricted(p) {
+                Ok(())
+            } else {
+                Err(EditError::NotPermitted("removing the encryption, which PDF/X forbids"))
+            }
+        }
         Edit::ConvertPdfA { .. } => {
             if unrestricted(p) {
                 Ok(())
@@ -110,6 +120,7 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
             }
         }
         Edit::SetInfo { .. }
+        | Edit::IdentifyPdfUa
         | Edit::AddHeaderFooter { .. }
         | Edit::UpdateHeaderFooter { .. }
         | Edit::AddPrinterMarks { .. }
@@ -163,8 +174,11 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
         | Edit::AddOcrText { .. }
         | Edit::EnhanceScan { .. }
         | Edit::SetDocumentScript { .. }
+        | Edit::SetDocumentAction { .. }
         | Edit::SetFieldScript { .. }
         | Edit::RemoveStandardId { .. }
+        | Edit::EmbedSearchIndex { .. }
+        | Edit::RemoveSearchIndex
         | Edit::EditTextLine { .. }
         | Edit::EditTextBlock { .. }
         | Edit::PrepareText { .. }
@@ -596,6 +610,8 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
             pdfcraft_organize::spawn_template(doc, name, *at, *rename)?;
         }
         Edit::SetTemplateHidden { name, hidden } => pdfcraft_organize::set_template_hidden(doc, name, *hidden)?,
+        Edit::AddTemplate { name, page } => pdfcraft_organize::add_template(doc, name, *page)?,
+        Edit::DeleteTemplate { name } => pdfcraft_organize::delete_template(doc, name)?,
         Edit::ReplacePages { pages, name, bytes, src_pages } => {
             let src = crate::sources::open_source_into(name, bytes, doc)?;
             pdfcraft_organize::replace_pages(doc, pages, &src, src_pages)?;
@@ -656,6 +672,9 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
             measure::add(doc, m, &cx.meta())?;
         }
         Edit::SetMeasurementScale { page, bbox, name, scale } => measure::set_scale(doc, *page, *bbox, name, scale)?,
+        Edit::Georeference { page, bbox, name, lower_left, upper_right } => {
+            measure::geo::georeference(doc, *page, *bbox, name, *lower_left, *upper_right)?
+        }
         Edit::AddAnnotation(a) => {
             pdfcraft_annot::add_annotation(doc, a, &cx.meta())?;
         }
@@ -957,8 +976,30 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         Edit::ConvertPdfA { level } => {
             pdfcraft_preflight::convert(doc, *level).map_err(|e| EditError::Invalid(e.to_string()))?;
         }
+        Edit::ConvertPdfX4 => {
+            pdfcraft_preflight::pdfx::convert_x4(doc).map_err(|e| EditError::Invalid(e.to_string()))?;
+        }
+        Edit::IdentifyPdfUa => {
+            let report = a11y::check(doc, &a11y::Options::default());
+            let failed = report.count(a11y::Status::Failed);
+            if failed > 0 {
+                return Err(EditError::Accessibility(format!(
+                    "the accessibility check still fails {failed} rule(s); fix them (Prepare for accessibility) before saving as PDF/UA"
+                )));
+            }
+            pdfcraft_preflight::identify_pdfua(doc).map_err(|e| EditError::Invalid(e.to_string()))?;
+        }
         Edit::RemoveStandardId { standard } => pdfcraft_organize::remove_standard_id(doc, *standard)?,
+        Edit::EmbedSearchIndex { texts, date } => {
+            crate::search_index::write(doc, texts, date.clone()).map_err(|e| EditError::Invalid(e.to_string()))?
+        }
+        Edit::RemoveSearchIndex => {
+            if !crate::search_index::remove(doc).map_err(|e| EditError::Invalid(e.to_string()))? {
+                return Err(EditError::Invalid("the document has no search index".into()));
+            }
+        }
         Edit::SetDocumentScript { name, script } => pdfcraft_forms::set_document_script(doc, name, script.as_deref())?,
+        Edit::SetDocumentAction { trigger, script } => pdfcraft_forms::set_document_action(doc, *trigger, script.as_deref())?,
         Edit::AddOcrText { page, words } => {
             crate::ocr::layer::add_text(doc, *page, words)?;
         }

@@ -213,9 +213,23 @@ impl Automation {
             None => (requested, None),
         };
         let path = self.resolve(requested, false)?;
-        let bytes = read_input(&path)?;
+        let mut bytes = read_input(&path)?;
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let id = self.session.open(name, Some(path.to_string_lossy().into_owned()), Arc::new(bytes), a.opt_str("password")?).map_err(failed)?;
+        // A file encrypted for certificates opens with a digital ID, as a decrypted copy with no path:
+        // a save names where it goes, so the encrypted file is never overwritten without its security.
+        let mut stored_at = Some(path.to_string_lossy().into_owned());
+        if pdfcraft_engine::sign::pubsec::is_certificate_encrypted(&bytes) {
+            let Some(id_path) = a.opt_str("digital_id")? else {
+                return Err(failed("the file is encrypted for certificates: pass digital_id (a .p12/.pfx) and digital_id_password"));
+            };
+            let id_bytes = read_input(&self.resolve(id_path, false)?)?;
+            let id = pdfcraft_engine::sign::pkcs12::open(&id_bytes, a.opt_str("digital_id_password")?.unwrap_or_default()).map_err(failed)?;
+            bytes = pdfcraft_engine::sign::pubsec::decrypt(&bytes, &id)
+                .map_err(failed)?
+                .ok_or_else(|| failed("the digital ID isn't one the file was encrypted for"))?;
+            stored_at = None;
+        }
+        let id = self.session.open(name, stored_at, Arc::new(bytes), a.opt_str("password")?).map_err(failed)?;
         let errors = self.session.take_js_errors(id);
         let doc = self.session.get(id).ok_or_else(|| failed("the document vanished"))?;
         let mut value = summary(doc);

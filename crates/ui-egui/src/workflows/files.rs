@@ -965,7 +965,8 @@ impl PdfCraftApp {
         let stem = doc.name.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string();
         let ext = format.extension();
         let folder = document_folder(doc.path.as_deref());
-        let bytes = doc.export_office(format);
+        let export = doc.export_office_checked(format);
+        let (bytes, spreadsheet) = (export.bytes, export.spreadsheet);
         let mut request =
             PickRequest::save("export.office").title(tl!("Export")).filter(ext.to_uppercase(), &[ext]).file_name(format!("{stem}.{ext}"));
         if let Some(folder) = folder {
@@ -974,7 +975,18 @@ impl PdfCraftApp {
         self.pick_file(request, None, move |app, _, picked| {
             let Some(path) = picked.first_path() else { return };
             match app.host.files().write(&path, &bytes, WriteIntent::SaveAs) {
-                Ok(_) => app.notify_fmt("Exported to {path}", &[("path", &path.display().to_string())]),
+                // A spreadsheet says what it found: tables are inferred from the text layout.
+                Ok(_) => match spreadsheet {
+                    Some(s) if s.sheets == s.empty_pages => app.notify_fmt(
+                        "Exported to {path}, but the pages have no text. Run Scan & OCR ▸ Recognize text first, then export again.",
+                        &[("path", &path.display().to_string())],
+                    ),
+                    Some(s) => app.notify_fmt(
+                        "Exported to {path}: {sheets} sheets, {tables} tables found. Check the columns; tables without lines may be split differently.",
+                        &[("path", &path.display().to_string()), ("sheets", &s.sheets.to_string()), ("tables", &s.tables.to_string())],
+                    ),
+                    None => app.notify_fmt("Exported to {path}", &[("path", &path.display().to_string())]),
+                },
                 Err(e) => app.notify_fmt("Couldn't write {name}: {e}", &[("name", &path.display().to_string()), ("e", &e.to_string())]),
             }
         });

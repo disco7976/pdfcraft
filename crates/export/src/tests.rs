@@ -1741,3 +1741,19 @@ fn checked_rtf_reports_omitted_pictures_once_per_page_without_dropping_text() {
     assert!(output.contains("Surviving last-page text"));
     assert_eq!(output, crate::rtf_with_title(&pages, "Partial"));
 }
+
+/// A spreadsheet export opens as a workbook: the table's reading lands as a number in its own
+/// cell, the labels as text, one worksheet per page.
+#[test]
+fn xlsx_puts_a_tables_amounts_in_numeric_cells() {
+    let (bytes, summary) = crate::xlsx(&[table_page(), Page::default()], "Meters");
+    assert!(summary.tables >= 1, "{summary:?}");
+    assert_eq!(summary.sheets, 2);
+    assert!(summary.empty_pages >= 1, "the blank page is counted");
+    let book = craft_xlsx::Document::read(&bytes, &craft_xlsx::Limits::default()).expect("a workbook");
+    let sheet = book.worksheets.first().and_then(Option::as_ref).expect("page 1's sheet");
+    let cells: Vec<&craft_xlsx::Cell> = sheet.rows.iter().flat_map(|r| &r.cells).collect();
+    assert!(cells.iter().any(|c| c.value == craft_xlsx::CellValue::Number(37414.0)), "the reading is a number");
+    let texts = cells.iter().filter(|c| matches!(c.value, craft_xlsx::CellValue::Inline(_))).count();
+    assert!(texts >= 4, "labels stay text");
+}

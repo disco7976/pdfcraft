@@ -5,6 +5,7 @@
 
 pub mod angle;
 pub mod circle;
+pub mod geo;
 pub mod length;
 pub mod number_format;
 pub mod snap;
@@ -753,7 +754,7 @@ pub fn list(doc: &Document) -> Listing {
     out
 }
 /// Most viewports [`set_scale`] gives a page, and most [`scale_at`] reads.
-const MAX_VIEWPORTS: usize = 1024;
+pub(crate) const MAX_VIEWPORTS: usize = 1024;
 
 #[cfg(test)]
 thread_local! {

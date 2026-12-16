@@ -482,6 +482,7 @@ impl PdfCraftApp {
             }
             "protect.unlock" => self.request_unlock(None),
             "protect.password" => self.open_protect(),
+            "protect.certificate" => self.open_certificate_encryption(ctx),
             "prepress.convert_colors" => self.open_convert_colours(ctx),
             "prepress.hairlines" => self.open_fix_hairlines(ctx),
             "protect.remove" => {
@@ -501,9 +502,17 @@ impl PdfCraftApp {
             "optimize.audit" => crate::optimize_ui::open_space_audit(self, ctx, false),
             "doc.compare" => crate::compare_ui::open_compare_dialog(self, ctx),
             "standards.pdfa" => self.open_pdfa(),
+            "standards.pdfx" => self.open_pdfx(),
+            "standards.pdfua" => self.open_pdfua(),
+            "preflight.run" => self.open_preflight(),
+            "prepress.output_preview" => self.open_output_preview(),
+            "export.ps" => self.open_postscript_export(ctx),
+            "search.index" => self.open_search_index(),
             "actions.wizard" => crate::actions_ui::open_wizard(self, ctx, None),
             "actions.distribution" => crate::actions_ui::open_wizard(self, ctx, Some("Prepare for Distribution")),
             "actions.optimize_scans" => crate::actions_ui::open_wizard(self, ctx, Some("Optimize Scanned Documents")),
+            "actions.make_accessible" => crate::actions_ui::open_wizard(self, ctx, Some("Make Accessible")),
+            "actions.archive" => crate::actions_ui::open_wizard(self, ctx, Some("Archive Documents")),
             "create.blank" => self.create_blank(),
             "create.file" => self.open_dialog(),
             "create.multiple" => self.create_multiple_dialog(),
@@ -732,6 +741,9 @@ impl PdfCraftApp {
                 self.notify_tr("Drag a rectangle on a page to crop it; double-click a page for Set Page Boxes");
             }
             "page.boxes" => self.open_page_boxes(ctx, false),
+            "page.transitions" => self.open_page_transitions(ctx),
+            "sign.timestamp" => self.open_timestamp(ctx),
+            "page.templates" => self.open_page_templates(ctx),
             "page.extract" => self.open_extract(ctx),
             "page.rotate_dialog" => self.open_rotate(ctx),
             "page.split" => self.open_split(ctx, false),
@@ -894,6 +906,7 @@ impl PdfCraftApp {
             "export.pptx" => self.export_office_dialog(ctx, pdfcraft_engine::compare::OfficeFormat::Pptx),
             "export.html" => self.export_office_dialog(ctx, pdfcraft_engine::compare::OfficeFormat::Html),
             "export.rtf" => self.export_office_dialog(ctx, pdfcraft_engine::compare::OfficeFormat::Rtf),
+            "export.xlsx" => self.export_office_dialog(ctx, pdfcraft_engine::compare::OfficeFormat::Xlsx),
             "ocr.enhance_camera" => {
                 // The corners start on the document's edges when they can be found, else
                 // inset on the current page (camera_ui::page_input).
@@ -1023,6 +1036,7 @@ impl PdfCraftApp {
             // PLAN: assumed `js_dialogs::{open_console, open_document_scripts}(&mut PdfCraftApp)` at `crate::js_dialogs` (pdf-forms-w17); the latter starts a fresh draft.
             "tools.js_console" => crate::js_dialogs::open_console(self),
             "tools.document_js" => crate::js_dialogs::open_document_scripts(self),
+            "tools.document_actions" => crate::js_dialogs::open_document_actions(self),
             "a11y.report" => self.show_accessibility_report(),
             "a11y.autotag" => {
                 if self.apply_edit(ctx, pdfcraft_engine::Edit::AutoTagText) {
@@ -1032,6 +1046,7 @@ impl PdfCraftApp {
             "a11y.alt_text" => crate::a11y_ui::open_alt_text(self, ctx),
             "a11y.autotag_fields" => self.autotag_form_fields(ctx),
             "a11y.tags" => self.choose_right_panel(Some(RightPanel::Tags)),
+            "a11y.reading_order" => self.open_reading_order(),
             "a11y.reading_options" => self.open_properties(ctx, PropsTab::Advanced),
             "redact.mark" => {
                 self.quick_tool = crate::QuickTool::Redact;

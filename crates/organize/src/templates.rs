@@ -120,6 +120,36 @@ pub fn set_template_hidden(doc: &mut Document, name: &str, hidden: bool) -> Resu
     write_tree(doc, to, target)
 }
 
+/// Page templates ▸ Add: name page `page` (0-based) as template `name`, a visible named page
+/// (`/Pages`) that can be hidden, shown and copied afterwards. A name already in use is refused.
+pub fn add_template(doc: &mut Document, name: &str, page: usize) -> Result<(), OrganizeError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(OrganizeError::Invalid("a page template needs a name".into()));
+    }
+    if [&b"Templates"[..], b"Pages"].iter().flat_map(|tree| all_entries(doc, tree)).any(|(key, _)| text(&key) == name) {
+        return Err(OrganizeError::Invalid(format!("the document already has a template named {name}")));
+    }
+    let order = walk(doc)?;
+    let (page_ref, _) = order.get(page).ok_or_else(|| OrganizeError::Invalid(format!("the document has no page {}", page.saturating_add(1))))?;
+    let mut target = all_entries(doc, b"Pages");
+    target.push((PdfString::text(name).bytes, Object::Ref(*page_ref)));
+    write_tree(doc, b"Pages", target)
+}
+
+/// Page templates ▸ Delete: forget template `name`. A visible page stays in the document
+/// (only its name goes); a hidden template's page is dropped with it.
+pub fn delete_template(doc: &mut Document, name: &str) -> Result<(), OrganizeError> {
+    for tree in [&b"Templates"[..], b"Pages"] {
+        let mut entries = all_entries(doc, tree);
+        if let Some(k) = entries.iter().position(|(key, _)| text(key) == name) {
+            entries.remove(k);
+            return write_tree(doc, tree, entries);
+        }
+    }
+    Err(OrganizeError::Invalid(format!("the document has no template named {name}")))
+}
+
 /// The page template `name` names, hidden or visible.
 fn template_page(doc: &Document, name: &str) -> Result<ObjRef, OrganizeError> {
     [&b"Templates"[..], b"Pages"]

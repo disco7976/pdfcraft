@@ -575,6 +575,8 @@ impl PdfCraftApp {
         if to_printer {
             self.print_draft.remember_setup();
         }
+        // The document's Did Print action, if it has one, runs once the job is handed over.
+        self.run_document_actions(ctx, id, pdfcraft_engine::js::DocumentScriptEvent::DidPrint);
         Ok(sent)
     }
 

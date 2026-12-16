@@ -27,6 +27,7 @@ mod gstate;
 mod header;
 pub mod icc;
 mod limits;
+pub mod pdfx;
 mod spot;
 mod trailer;
 mod transparency;
@@ -1622,3 +1623,35 @@ pub fn convert(doc: &mut Document, level: Level) -> Result<Report, pdfcraft_cos:
 
 #[cfg(test)]
 mod tests;
+
+/// The XMP element that identifies a file as PDF/UA-1 (ISO 14289-1 §5).
+const PDFUA_DESCRIPTION: &str = "  <rdf:Description rdf:about=\"\" xmlns:pdfuaid=\"http://www.aiim.org/pdfua/ns/id/\">\n   <pdfuaid:part>1</pdfuaid:part>\n  </rdf:Description>\n";
+
+/// Standards ▸ Save as PDF/UA: identify the file as PDF/UA-1 in its XMP metadata, keeping what
+/// the metadata already says. Whether the document meets PDF/UA is the caller's to check
+/// first; this only writes the claim. A file that already claims PDF/UA is left as it is.
+pub fn identify_pdfua(doc: &mut Document) -> Result<(), pdfcraft_cos::CosError> {
+    let existing = metadata(doc);
+    if existing.as_deref().is_some_and(|x| xmp::identifier(x, xmp::PDFUA_ID, "part").is_some()) {
+        return Ok(());
+    }
+    write_description(doc, existing, PDFUA_DESCRIPTION)
+}
+
+/// Write `description` (an `rdf:Description` element) into the catalog's XMP metadata, beside
+/// what `existing` (that metadata) already says, or in a new packet when there is none.
+fn write_description(doc: &mut Document, existing: Option<String>, description: &str) -> Result<(), pdfcraft_cos::CosError> {
+    let packet = match existing.filter(|x| x.contains("</rdf:RDF>")) {
+        Some(x) => x.replacen("</rdf:RDF>", &format!("{description} </rdf:RDF>"), 1),
+        None => format!(
+            "<?xpacket begin=\"\u{feff}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n{description} </rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>"
+        ),
+    };
+    let Some(root) = doc.root() else { return Err(pdfcraft_cos::CosError::MissingObject(0)) };
+    let mut md = Dict::new();
+    md.set(b"Type".to_vec(), Object::name("Metadata"));
+    md.set(b"Subtype".to_vec(), Object::name("XML"));
+    let m = doc.add(Object::Stream(Stream::from_raw(md, packet.into_bytes())));
+    doc.update_dict(root, |c| c.set(b"Metadata".to_vec(), Object::Ref(m)))?;
+    Ok(())
+}

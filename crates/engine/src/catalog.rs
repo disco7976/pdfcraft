@@ -64,7 +64,7 @@ const fn menu_item(label: &'static str, icon: &'static str, actions: &'static [&
     ToolItem { label, icon, command, availability: Ready, actions }
 }
 
-use Availability::{Planned, Provider, Ready};
+use Availability::{Provider, Ready};
 
 const RED: [u8; 3] = [0xE0, 0x3E, 0x3E];
 const PURPLE: [u8; 3] = [0x8E, 0x4E, 0xE6];
@@ -78,7 +78,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "export",
         label: "Export a PDF",
-        summary: "Save a PDF as a Word, PowerPoint, image, web page or text file.",
+        summary: "Save a PDF as a Word, Excel, PowerPoint, image, web page, PostScript or text file.",
         icon: "file-output",
         hue: BLUE,
         badge: None,
@@ -87,14 +87,14 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
             title: "Export to",
             items: &[
                 item("Microsoft Word (.docx)", "file-text", "export.docx", Ready),
-                item("Spreadsheet (.xlsx)", "grid", "export.xlsx", Planned("M10")),
+                item("Spreadsheet (.xlsx)", "grid", "export.xlsx", Ready),
                 item("Presentation (.pptx)", "presentation", "export.pptx", Ready),
                 item("Image (PNG)", "image", "export.image", Ready),
                 item("Export all images", "image", "export.all_images", Ready),
                 item("HTML web page", "file-symlink", "export.html", Ready),
                 item("Rich Text Format (.rtf)", "file-text", "export.rtf", Ready),
                 item("Text (plain)", "type", "export.text", Ready),
-                item("PostScript / EPS", "file-down", "export.ps", Planned("M10")),
+                item("PostScript / EPS", "file-down", "export.ps", Ready),
             ],
         }],
     },
@@ -216,7 +216,8 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
                     item("Duplicate pages", "copy-plus", "page.duplicate", Ready),
                     item("Reverse pages", "swap_vertical", "page.reverse", Ready),
                     item("Page labels", "tag", "page.number", Ready),
-                    item("Page transitions", "presentation", "page.transitions", Planned("M4")),
+                    item("Page transitions", "presentation", "page.transitions", Ready),
+                    item("Page templates", "file-text", "page.templates", Ready),
                 ],
             },
         ],
@@ -250,8 +251,8 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
                     item("Oval", "circle", "comment.circle", Ready),
                     item("Line", "minus", "comment.line", Ready),
                     item("Arrow", "move-right", "comment.arrow", Ready),
-                    item("Cloud", "cloud", "comment.cloud", Planned("M5")),
-                    item("Stamp", "stamp", "comment.stamp", Planned("M5")),
+                    item("Cloud", "cloud", "comment.cloud", Ready),
+                    item("Stamp", "stamp", "comment.stamp", Ready),
                 ],
             },
             ToolSection {
@@ -285,7 +286,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "protect",
         label: "Protect a PDF",
-        summary: "Set a password and permissions, or remove hidden information, to protect a file.",
+        summary: "Set a password, certificate security and permissions, or remove hidden information, to protect a file.",
         icon: "shield-check",
         hue: BLUE,
         badge: None,
@@ -301,7 +302,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
             ToolSection {
                 title: "Advanced options",
                 items: &[
-                    item("Encrypt with certificate", "file-lock-2", "protect.certificate", Planned("M8")),
+                    item("Encrypt with certificate", "file-lock-2", "protect.certificate", Ready),
                     item("Security properties", "shield-check", "protect.properties", Ready),
                     item("Remove security", "lock_open", "protect.remove", Ready),
                 ],
@@ -398,7 +399,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "certificate",
         label: "Use a certificate",
-        summary: "Sign with a digital certificate and check the signatures in a file.",
+        summary: "Sign with a digital certificate, add a trusted timestamp and check the signatures in a file.",
         icon: "badge-check",
         hue: TEAL,
         badge: None,
@@ -407,7 +408,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
             title: "Certificates",
             items: &[
                 item("Digitally sign", "signature", "sign.digital", Ready),
-                item("Timestamp", "clock-3", "sign.timestamp", Planned("M9")),
+                item("Timestamp", "clock-3", "sign.timestamp", Ready),
                 item("Validate all signatures", "badge-check", "sign.validate", Ready),
                 item("Certify (visible signature)", "badge-check", "sign.certify", Ready),
                 item("Certify (invisible signature)", "badge-check", "sign.certify_invisible", Ready),
@@ -434,7 +435,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "print_production",
         label: "Use print production",
-        summary: "Prepare a file for professional printing: colours, page boxes and printer marks.",
+        summary: "Prepare a file for professional printing: output preview, preflight, colours, page boxes and printer marks.",
         icon: "printer",
         hue: PURPLE,
         badge: None,
@@ -442,8 +443,8 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
         sections: &[ToolSection {
             title: "Print production",
             items: &[
-                item("Output preview", "layers", "prepress.output_preview", Planned("M11")),
-                item("Preflight", "file-check", "preflight.run", Planned("M11")),
+                item("Output preview", "layers", "prepress.output_preview", Ready),
+                item("Preflight", "file-check", "preflight.run", Ready),
                 item("Convert colours", "palette", "prepress.convert_colors", Ready),
                 item("Set page boxes", "square-dashed-mouse-pointer", "page.boxes", Ready),
                 item("Add printer marks", "ruler", "prepress.marks", Ready),
@@ -454,7 +455,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "measure",
         label: "Measure objects",
-        summary: "Measure distances, perimeters and areas on drawings to scale.",
+        summary: "Measure distances, perimeters and areas on drawings to scale, and read locations on maps.",
         icon: "ruler",
         hue: PINK,
         badge: None,
@@ -469,7 +470,7 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
                 item("Measurement information", "ruler", "measure.info", Ready),
                 item("Snapping", "ruler", "measure.snap", Ready),
                 item("Export measurements", "file-output", "measure.export", Ready),
-                item("Geospatial location", "compass", "measure.geo", Planned("M12")),
+                item("Geospatial location", "compass", "measure.geo", Ready),
             ],
         }],
     },
@@ -495,10 +496,10 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
             title: "Actions list",
             items: &[
                 item("Action Wizard", "list-checks", "actions.wizard", Ready),
-                item("Make accessible", "accessibility", "actions.make_accessible", Planned("M13")),
+                item("Make accessible", "accessibility", "actions.make_accessible", Ready),
                 item("Prepare for distribution", "send", "actions.distribution", Ready),
                 item("Optimize scanned documents", "scan-text", "actions.optimize_scans", Ready),
-                item("Archive documents", "file-check", "actions.archive", Planned("M13")),
+                item("Archive documents", "file-check", "actions.archive", Ready),
             ],
         }],
     },
@@ -521,14 +522,14 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
                 item("Open accessibility report", "file-text", "a11y.report", Ready),
                 item("Add alternate text", "image", "a11y.alt_text", Ready),
                 item("Tags panel", "tag", "a11y.tags", Ready),
-                item("Fix reading order", "list_numbered", "a11y.reading_order", Planned("M12")),
+                item("Fix reading order", "list_numbered", "a11y.reading_order", Ready),
             ],
         }],
     },
     ToolGroup {
         id: "standards",
         label: "Apply PDF standards",
-        summary: "Save as PDF/A for long-term archiving.",
+        summary: "Save as PDF/A for long-term archiving, PDF/X for printing or PDF/UA for accessibility.",
         icon: "file-check",
         hue: RED,
         badge: None,
@@ -537,21 +538,21 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
             title: "Standards",
             items: &[
                 item("Save as PDF/A", "file-check", "standards.pdfa", Ready),
-                item("Save as PDF/X", "file-check", "standards.pdfx", Planned("M11")),
-                item("Save as PDF/UA", "accessibility", "standards.pdfua", Planned("M11")),
-                item("Preflight", "file-check", "preflight.run", Planned("M11")),
+                item("Save as PDF/X", "file-check", "standards.pdfx", Ready),
+                item("Save as PDF/UA", "accessibility", "standards.pdfua", Ready),
+                item("Preflight", "file-check", "preflight.run", Ready),
             ],
         }],
     },
     ToolGroup {
         id: "search_index",
         label: "Add search index",
-        summary: "Add a search index so large documents search faster.",
+        summary: "Keep each page's text in the file so searches of long documents show matches sooner.",
         icon: "file-search",
         hue: GREEN,
         badge: None,
-        availability: Planned("M12"),
-        sections: &[ToolSection { title: "Index", items: &[item("Manage embedded index", "file-search", "search.index", Planned("M12"))] }],
+        availability: Ready,
+        sections: &[ToolSection { title: "Index", items: &[item("Manage embedded index", "file-search", "search.index", Ready)] }],
     },
     ToolGroup {
         id: "javascript",
@@ -560,13 +561,13 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
         icon: "braces",
         hue: BLUE,
         badge: None,
-        availability: Planned("M6"),
+        availability: Ready,
         sections: &[ToolSection {
             title: "JavaScript",
             items: &[
-                item("Console", "braces", "js.console", Planned("M6")),
-                item("Document JavaScripts", "file-text", "js.document", Planned("M6")),
-                item("Document actions", "list-checks", "js.actions", Planned("M6")),
+                item("Console", "braces", "tools.js_console", Ready),
+                item("Document JavaScripts", "file-text", "tools.document_js", Ready),
+                item("Document actions", "list-checks", "tools.document_actions", Ready),
             ],
         }],
     },

@@ -309,3 +309,22 @@ fn a_widget_that_joins_its_original_leaves_the_copied_group() {
     every_kid_names_its_parent(&doc);
     every_kid_names_its_parent(&reopen(&doc));
 }
+
+/// Page templates ▸ Add names a page as a visible template that can then be hidden; a taken
+/// name is refused, and Delete forgets the name but keeps a visible page.
+#[test]
+fn an_added_template_can_be_hidden_and_a_deleted_one_leaves_its_visible_page() {
+    let mut doc = form();
+    assert!(add_template(&mut doc, "More", 0).is_err(), "the hidden template already has that name");
+    add_template(&mut doc, "Cover", 0).unwrap();
+    assert!(templates(&doc).iter().any(|t| t.name == "Cover" && !t.hidden));
+    set_template_hidden(&mut doc, "More", false).unwrap();
+    let before = pages(&doc).unwrap().len();
+    set_template_hidden(&mut doc, "Cover", true).unwrap();
+    assert!(pages(&doc).unwrap().len() < before, "hiding takes the page out");
+    set_template_hidden(&mut doc, "Cover", false).unwrap();
+    let shown = pages(&doc).unwrap().len();
+    delete_template(&mut doc, "Cover").unwrap();
+    assert!(templates(&doc).iter().all(|t| t.name != "Cover"));
+    assert_eq!(pages(&doc).unwrap().len(), shown, "the page stays");
+}

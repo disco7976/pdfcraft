@@ -555,6 +555,27 @@ pub enum DocumentTrigger {
     WillSave,
     /// `/AA /WP`, before the document is printed.
     WillPrint,
+    /// `/AA /WC`, before the document is closed.
+    WillClose,
+    /// `/AA /DS`, after the document is saved.
+    DidSave,
+    /// `/AA /DP`, after the document is printed.
+    DidPrint,
+}
+
+impl DocumentTrigger {
+    /// The catalog `/AA` key of this trigger; `None` for [`DocumentTrigger::Open`], which is
+    /// the catalog's `/OpenAction`.
+    pub fn aa_key(self) -> Option<&'static [u8]> {
+        match self {
+            Self::Open => None,
+            Self::WillSave => Some(b"WS"),
+            Self::WillPrint => Some(b"WP"),
+            Self::WillClose => Some(b"WC"),
+            Self::DidSave => Some(b"DS"),
+            Self::DidPrint => Some(b"DP"),
+        }
+    }
 }
 
 /// Most actions read for one document trigger, along its `/Next` chain. A chain can be cyclic
@@ -571,8 +592,8 @@ pub fn document_action_scripts(doc: &Document, trigger: DocumentTrigger) -> Vec<
     let Some(cat) = cat.as_dict() else { return Vec::new() };
     let first = match trigger {
         DocumentTrigger::Open => cat.get(b"OpenAction").cloned(),
-        DocumentTrigger::WillSave | DocumentTrigger::WillPrint => {
-            let key: &[u8] = if trigger == DocumentTrigger::WillSave { b"WS" } else { b"WP" };
+        _ => {
+            let key = trigger.aa_key().unwrap_or_default();
             cat.get(b"AA").map(|a| doc.resolve(a)).and_then(|a| a.as_dict().and_then(|d| d.get(key)).cloned())
         }
     };
@@ -697,6 +718,37 @@ fn javascript(doc: &Document, action: &Object, budget: &mut pdfcraft_cos::Decode
         return None;
     }
     crate::script(doc, action, budget)
+}
+
+/// Document actions: set the JavaScript the catalog runs for `trigger` (one of the `/AA`
+/// triggers: Will Close, Will Save, Did Save, Will Print, Did Print), replacing whatever action
+/// (and `/Next` chain) was there; `None` removes it. The `/OpenAction` is not set here: it may
+/// be a page destination rather than a script.
+pub fn set_document_action(doc: &mut Document, trigger: DocumentTrigger, js: Option<&str>) -> Result<(), FormError> {
+    let key = trigger.aa_key().ok_or_else(|| FormError::Invalid("the open action is not a document action trigger".into()))?;
+    let root = doc.root().ok_or(FormError::NoForm)?;
+    let cat = doc.get(root).as_dict().cloned().unwrap_or_default();
+    let mut aa = cat.get(b"AA").map(|a| doc.resolve(a)).and_then(|a| a.as_dict().cloned()).unwrap_or_default();
+    match js.filter(|j| !j.trim().is_empty()) {
+        Some(js) => {
+            let mut action = pdfcraft_cos::Dict::new();
+            action.set(b"S".to_vec(), Object::name("JavaScript"));
+            action.set(b"JS".to_vec(), PdfString::text(js));
+            let a = doc.add(Object::Dict(action));
+            aa.set(key.to_vec(), Object::Ref(a));
+        }
+        None => {
+            aa.remove(key);
+        }
+    }
+    doc.update_dict(root, |c| {
+        if aa.is_empty() {
+            c.remove(b"AA");
+        } else {
+            c.set(b"AA".to_vec(), Object::Dict(aa));
+        }
+    })?;
+    Ok(())
 }
 
 /// Add (or replace) a document-level JavaScript named `name`.

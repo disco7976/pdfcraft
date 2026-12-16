@@ -183,9 +183,9 @@ pub fn tools() -> Vec<ToolDef> {
             )),
         t("attachment_edit", "Edit an attachment description", "Change the description of a document attachment by its exact key from doc_info, or by a unique displayed name. An empty description clears it. The file and other attachment data are preserved. Undoable.")
             .with(schema(json!({"doc": doc(), "key": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"}}), &["doc", "description"])),
-        t("doc_open", "Open a PDF", "Open a PDF file and return its document id, page count and whether it can be edited. A path that ends in open parameters, as help systems pass them (`manual.pdf#page=12`, `#nameddest=Intro` or `#Intro`), opens the file and reports its destination as link_open does; a path that names a file opens as it is. `warnings` lists the errors of the form's scripts on open, including the messages that they were stopped or turned off.")
+        t("doc_open", "Open a PDF", "Open a PDF file and return its document id, page count and whether it can be edited. A path that ends in open parameters, as help systems pass them (`manual.pdf#page=12`, `#nameddest=Intro` or `#Intro`), opens the file and reports its destination as link_open does; a path that names a file opens as it is. `warnings` lists the errors of the form's scripts on open, including the messages that they were stopped or turned off. A file encrypted for certificates opens with digital_id (a .p12/.pfx) and digital_id_password, as a decrypted copy with no path: doc_save needs a path for it.")
             .cmd("file.open")
-            .with(schema(json!({ "path": { "type": "string" }, "password": { "type": "string", "description": "User or owner password for encrypted files." } }), &["path"])),
+            .with(schema(json!({ "path": { "type": "string" }, "password": { "type": "string", "description": "User or owner password for encrypted files." }, "digital_id": { "type": "string" }, "digital_id_password": { "type": "string" } }), &["path"])),
         t("doc_list", "List open documents", "List the open documents with their ids, page counts and unsaved state.").ro().with(schema(json!({}), &[])),
         t("doc_info", "Inspect a document", "Metadata, page sizes and labels, bookmarks, annotations, form fields, links, layers and the Layers panel's tree (layer_order), page transitions and display times, the destination it opens at, attachments (a size counted from the bytes when the file is stored uncompressed, and a declared_size when the size the file declares is not that; and, for a PDF portfolio, the one it presents first), fonts, security, repair notes and the objects that could not be read.")
             .ro()
@@ -968,6 +968,8 @@ pub fn tools() -> Vec<ToolDef> {
             .cmd("measure.scale").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"rect":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4},"name":{"type":"string"},"unit":{"type":"string"},"precision":{"type":"integer","minimum":0,"maximum":6},"units_per_point":{"type":"number","exclusiveMinimum":0},"page_distance":{"type":"number","exclusiveMinimum":0},"page_unit":{"type":"string","enum":["pt","in","mm","cm"]},"points":measure_points(),"distance":{"type":["number","string"],"description":"Real-world length: a number in unit, or text as a drawing writes it (55 5/8\", 4'-7 1/2\", 12', 1200mm, 1.2 m); a unit the text names becomes the scale's unit."}}), &["doc","page"])),
         t("measure_snap", "Snap a measurement vertex", "Snap a point to vector paths, endpoints, midpoints or intersections. Coordinates and tolerance are in display points. Bounded extraction reports truncated geometry.")
             .ro().cmd("measure.snap").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"tolerance":{"type":"number","minimum":0,"maximum":10000},"endpoints":{"type":"boolean"},"midpoints":{"type":"boolean"},"intersections":{"type":"boolean"},"paths":{"type":"boolean"}}), &["doc","page","at"])),
+        t("measure_geo", "Map coordinates", "Geospatial (map) areas of a page and their coordinate system. With at, the latitude and longitude of that point (null outside every map area). With find ([latitude, longitude]) instead of page, the first page and point showing that location, or found false. With lower_left and upper_right ([latitude, longitude] each), mark the page, or rect, as a north-up WGS 84 map between those corners (undoable). Points are mapped by a fitted affine transform, exact at the file's registration points and approximate over large areas.")
+            .cmd("measure.geo").with(schema(json!({"doc":doc(),"page":{"type":"integer","minimum":1},"at":point(),"find":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},"lower_left":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},"upper_right":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},"rect":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4},"name":{"type":"string","maxLength":256}}), &["doc"])),
         t("measure_export", "Export measurements as CSV", "Atomically write saved measurement values, labels, authors and scale ratios as spreadsheet-safe CSV. Returns how many unsupported measurements were left out.")
             .cmd("measure.export").with(schema(json!({"doc":doc(),"out":path_arg()}), &["doc","out"])),
         t("comment_list", "List comments", "Every comment (annotation other than links, form widgets and pop-ups) with its page, index, id, type, author, text, date, rectangle, colour, review status, checkmark and replies (each with its own status and checkmark); the points that shape a line, polygon or callout, and a callout's text box. Annotations grouped with a comment (/RT /Group) are listed once, as that comment with its attributes, and named in its `group`. comment_delete deletes just the member named, as Acrobat does (Replace Text's strikeout and caret go together).")
@@ -1048,6 +1050,9 @@ pub fn tools() -> Vec<ToolDef> {
             .ro()
             .cmd("sign.digital")
             .with(schema(json!({}), &[])),
+        t("sign_timestamp", "Add a document timestamp", "Certificates ▸ Timestamp: ask the RFC 3161 timestamp server at url (http:// or https://, one the person chose; only the document's digest is sent) for a document timestamp covering the file as it is, and save the stamped file to `out` (an incremental save, so earlier signatures stay valid). Fails when the server can't be reached or its answer doesn't check out; nothing is saved then.")
+            .cmd("sign.timestamp")
+            .with(schema(json!({ "doc": doc(), "url": { "type": "string" }, "out": { "type": "string" } }), &["doc", "url", "out"])),
         t("sign_document", "Sign a document", "Sign with a digital ID (a .p12/.pfx path, or on macOS a Keychain identity: \"keychain:<common name or fingerprint>\" from sign_keychain_ids, or on Windows a store identity: \"windows:<common name or fingerprint>\" from sign_windows_ids) and save the signed file to `out` (signing always saves, as in Acrobat; the document then shows the signed file). Sign an existing empty signature field (`field`), or a new one on `page` at `rect` (omit rect for an invisible signature). certify: no_changes, form_fill or comments makes a certification signature. graphic shows a picture where the signer's name would be large (Acrobat: Configure Signature Appearance): {\"image\": path} (PNG or JPEG), {\"text\": name} (typed in the Fill & Sign script font) or {\"strokes\": [[[x, y], …], …]} (y up, the drawing pad 1 wide); it needs a visible signature. appearance chooses what a visible signature shows (default: name, date and labels; reason, location and distinguished_name are off unless turned on). labels gives the words of its labels, e.g. in another language (default English: \"Digitally signed by\", \"DN: \", \"Reason: \", \"Location: \", \"Date: \"; include the separator); each must be in Western European characters (Windows-1252), the only ones the signature's font draws, or the call is refused naming the label and character. PAdES B-B, SHA-256 (SHA-384 for P-384 keys). On a dynamic (XFA) form, run_form_scripts: true runs the field's own signing scripts: preSign just before signing, so what it changes is signed too (form_scripts.changed lists each field it changed, with the values before and after), and postSign after, left unsaved. Without it they don't run, and form_scripts.skipped says the field has them.")
             .cmd("sign.digital")
             .with(schema(
@@ -1222,16 +1227,26 @@ pub fn tools() -> Vec<ToolDef> {
             .with(schema(json!({ "doc": doc(), "pages": pages("to duplicate"), "at": { "type": "integer", "minimum": 1 } }), &["doc", "pages"])),
         t("page_templates", "List page templates", "The document's page templates (ISO 32000-2 §7.7.4: the name dictionary's /Templates, pages kept out of the document, then /Pages, named visible pages): each name, and whether it is hidden. A form's JavaScript adds pages from them (Template.spawn) or shows them (Template.hidden = false).")
             .ro()
+            .cmd("page.templates")
             .with(schema(json!({ "doc": doc() }), &["doc"])),
         t("page_template_spawn", "Add a page from a template", "Insert a copy of page template `name` so it becomes page `at` (default: after the last page), as JavaScript's Template.spawn does. With rename (the default, as in Acrobat) the copy's fields are its own, named P<at-1>.<name>.<field>; with rename false they are more widgets of the template's fields and share their values. Undoable.")
+            .cmd("page.templates")
             .with(schema(json!({ "doc": doc(), "name": { "type": "string" }, "at": { "type": "integer", "minimum": 1 }, "rename": { "type": "boolean" } }), &["doc", "name"])),
         t("page_template_set_hidden", "Show or hide a page template", "Show page template `name` (hidden false: its own page goes at the end of the document, with its fields) or hide it again (hidden true: the page leaves the document and is kept as a template), as JavaScript's Template.hidden does. Undoable.")
+            .cmd("page.templates")
             .with(schema(json!({ "doc": doc(), "name": { "type": "string" }, "hidden": { "type": "boolean" } }), &["doc", "name", "hidden"])),
+        t("page_template_add", "Add a page template", "Page templates ▸ Add: name page `page` (1-based, default 1) as page template `name`, which page_template_set_hidden can then hide and page_template_spawn copy. A name in use is refused. Undoable.")
+            .cmd("page.templates")
+            .with(schema(json!({ "doc": doc(), "name": { "type": "string", "minLength": 1 }, "page": { "type": "integer", "minimum": 1 } }), &["doc", "name"])),
+        t("page_template_delete", "Delete a page template", "Page templates ▸ Delete: forget template `name`. A visible page stays in the document; a hidden template's page goes with it. Undoable.")
+            .cmd("page.templates")
+            .with(schema(json!({ "doc": doc(), "name": { "type": "string" } }), &["doc", "name"])),
         t(
             "page_transition_set",
             "Set page transitions",
             "Set or remove the transition and display time pages play in a full-screen presentation (ISO 32000-2 §12.4.4; Acrobat's Organize ▸ Page Transitions). style: Split, Blinds, Box, Wipe, Dissolve, Glitter, R (replace, no effect), Fly, Push, Cover, Uncover or Fade, or none to remove the transition; duration in seconds (default 1); dimension horizontal/vertical (Split, Blinds); motion inward/outward (Split, Box, Fly); direction 0, 90, 180, 270, 315 or none (Wipe, Glitter, Fly, Cover, Uncover, Push); scale and opaque for Fly. display: seconds the page stays before advancing; left out, the page waits for the presenter. doc_info lists the result under transitions.",
         )
+        .cmd("page.transitions")
         .with(schema(
             json!({
                 "doc": doc(),
@@ -1463,6 +1478,7 @@ pub fn tools() -> Vec<ToolDef> {
                 "generation": { "type": "integer", "minimum": 0, "maximum": 65535 },
             }), &["doc", "object", "generation"])),
         t("accessibility_move_tag", "Move structure tag", "Move a reachable indirect structure tag before or after a direct sibling in their parent's /K array, changing tagged reading order without changing page appearance. Use object and generation values from accessibility_tags. Rejects distinct parents, duplicate references and positions that are already current. Undoable.")
+            .cmd("a11y.reading_order")
             .with(schema(json!({
                 "doc": doc(), "object": { "type": "integer", "minimum": 1 },
                 "generation": { "type": "integer", "minimum": 0, "maximum": 65535 },
@@ -1505,25 +1521,59 @@ pub fn tools() -> Vec<ToolDef> {
         t("js_set_document_script", "Edit a document JavaScript", "Add or replace the document-level JavaScript `name` with `script`, or delete it (script omitted). Undoable.")
             .cmd("tools.document_js")
             .with(schema(json!({ "doc": doc(), "name": { "type": "string", "minLength": 1 }, "script": { "type": "string" } }), &["doc", "name"])),
+        t("js_document_actions", "Document actions", "Set Document Actions: the JavaScript the document runs for each trigger (will_close before it closes, will_save before saving, did_save after saving, will_print before printing, did_print after printing); an empty script means none.")
+            .ro()
+            .cmd("tools.document_actions")
+            .with(schema(json!({ "doc": doc() }), &["doc"])),
+        t("js_set_document_action", "Set a document action", "Set Document Actions: set the JavaScript the document runs for trigger, replacing any action there, or remove it (script omitted or empty). Undoable; save the document to keep it.")
+            .cmd("tools.document_actions")
+            .with(schema(
+                json!({ "doc": doc(), "trigger": { "type": "string", "enum": ["will_close", "will_save", "did_save", "will_print", "did_print"] }, "script": { "type": "string" } }),
+                &["doc", "trigger"],
+            )),
         t("form_set_script", "Set a field's JavaScript", "Field Properties ▸ Run custom script: set field's JavaScript for event keystroke, format, validate or calculate (the field's actions; calculated fields join the calculation order) or mouse_up (a button's action). Omit script to remove it. The scripts use Acrobat's object model (event.value, event.rc, getField, util.printf, …) and run when the field changes. Undoable.")
             .cmd("form.prepare")
             .with(schema(
                 json!({ "doc": doc(), "field": { "type": "string" }, "event": { "type": "string", "enum": ["keystroke", "format", "validate", "calculate", "mouse_up"] }, "script": { "type": "string" } }),
                 &["doc", "field", "event"],
             )),
-        t("doc_export_office", "Export to Word, PowerPoint, HTML, RTF or Markdown", "Export a PDF ▸ Word (.docx), PowerPoint (.pptx, one slide per page), HTML (.html, one file with images inline), RTF (.rtf) or Markdown (.md or .markdown: pipe tables, images left out), chosen by path's extension: text, headings, bold and italic. HTML uses rich styling by default; set html_mode to simple for CSS-free headings, paragraphs, emphasis and tables. Simple HTML keeps text and inline images but omits colour and layout styling. Word uses inferred tables, bordered only along the grid lines the page draws, and positioned editable shapes on pages with artwork, rotated or large text; each source page retains its size. Font matching and vector graphics remain limited. Export reads forms 50 deep and up to 50 000 a page, counting forms the page draws itself. Pages that go past either limit, or that have pictures past what one export may hold or decode, are listed in truncated_pages, with a warning; what was left out is missing.")
+        t("doc_export_office", "Export to Word, PowerPoint, Excel, HTML, RTF or Markdown", "Export a PDF ▸ Word (.docx), PowerPoint (.pptx, one slide per page), Excel (.xlsx, one worksheet per page: tables inferred from the text layout fill cells, other text one line per row, amounts as numbers; reports sheets, tables and pages_without_text, which need Recognize text first), HTML (.html, one file with images inline), RTF (.rtf) or Markdown (.md or .markdown: pipe tables, images left out), chosen by path's extension: text, headings, bold and italic. HTML uses rich styling by default; set html_mode to simple for CSS-free headings, paragraphs, emphasis and tables. Simple HTML keeps text and inline images but omits colour and layout styling. Word uses inferred tables, bordered only along the grid lines the page draws, and positioned editable shapes on pages with artwork, rotated or large text; each source page retains its size. Font matching and vector graphics remain limited. Export reads forms 50 deep and up to 50 000 a page, counting forms the page draws itself. Pages that go past either limit, or that have pictures past what one export may hold or decode, are listed in truncated_pages, with a warning; what was left out is missing.")
             .cmd("export.docx")
             .with(schema(json!({ "doc": doc(), "path": { "type": "string" }, "html_mode": { "type": "string", "enum": ["rich", "simple"], "default": "rich" } }), &["doc", "path"])),
         t("pdfa_verify", "Verify PDF/A", "Standards ▸ Verify PDF/A compliance: the PDF/A-2b or 3b rules the document breaks (ISO 19005 clause, message, page, whether Save as PDF/A can fix it), plus what it declares.")
             .ro()
             .cmd("standards.pdfa")
             .with(schema(json!({ "doc": doc(), "level": { "type": "string", "enum": ["2b", "3b"], "description": "Default 2b." } }), &["doc"])),
-        t("print_readiness", "Print readiness", "Verification only. Reports effective image resolution where each image is drawn (not against the page size), page boxes and bleed past the trim, output intents, fonts that are not embedded, and the PDF/A-2b structural result. Does not modify the document, embed fonts, invent a press profile, or check PDF/X.")
+        t("print_readiness", "Print readiness", "Verification only. Reports effective image resolution where each image is drawn (not against the page size), page boxes and bleed past the trim, output intents, fonts that are not embedded, and the PDF/A-2b structural result. Does not modify the document, embed fonts or invent a press profile; pdfx_verify checks PDF/X-4.")
             .ro()
+            .cmd("preflight.run")
             .with(schema(json!({ "doc": doc() }), &["doc"])),
         t("pdfa_convert", "Save as PDF/A", "Standards ▸ Save as PDF/A: fix what can be fixed for PDF/A-2b or 3b (XMP identification and metadata, an sRGB output intent, forbidden actions and JavaScript, annotation print flags, image interpolation, encryption, the file header, the file identifier). Returns what was fixed and what remains (e.g. fonts that aren't embedded). Undoable; save the document to keep it.")
             .cmd("standards.pdfa")
             .with(schema(json!({ "doc": doc(), "level": { "type": "string", "enum": ["2b", "3b"] } }), &["doc"])),
+        t("doc_export_postscript", "Export to PostScript or EPS", "Export a PDF ▸ PostScript (.ps: the chosen pages, default all) or EPS (.eps: exactly one page, given in pages), chosen by path's extension. Each page is drawn as a picture at dpi (default 300, 18–1200; lower for a page too large for the renderer), so it prints and places as SXPDF shows it, but its text can't be edited or searched in the file. PostScript Level 3. Includes unsaved edits.")
+            .cmd("export.ps")
+            .with(schema(json!({ "doc": doc(), "path": { "type": "string" }, "pages": { "type": "array", "items": { "type": "integer", "minimum": 1 } }, "dpi": { "type": "number", "minimum": 18, "maximum": 1200 } }), &["doc", "path"])),
+        t("doc_encrypt_certificate", "Encrypt with certificate", "Protect ▸ Encrypt with certificate: save to path a copy of the document (with unsaved edits) encrypted with AES-256 for the people whose certificates are listed (paths to .cer/.crt/.pem/.der or .p7b/.p7c bundles; RSA keys only, up to 64). Each opens it with the digital ID that goes with their certificate; include your own to open it yourself (doc_open takes digital_id and digital_id_password). A password-protected document loses its password in the copy, which needs permission to change its security. The open document is unchanged.")
+            .cmd("protect.certificate")
+            .with(schema(json!({ "doc": doc(), "path": { "type": "string" }, "certificates": { "type": "array", "items": { "type": "string" }, "minItems": 1 } }), &["doc", "path", "certificates"])),
+        t("search_index", "Search index", "Tools ▸ Add search index: action status (default) says whether the document keeps an index of its pages' text and which pages changed since (out_of_date_pages); build reads every page's text and writes the index into the document (replacing one it has; undoable, save to keep it); remove takes it out. With query, candidate_pages are the pages the index says may hold it (case, spaces, hyphens and ligatures ignored) plus out-of-date pages; null without an index. Find reads those pages first.")
+            .cmd("search.index")
+            .with(schema(json!({ "doc": doc(), "action": { "type": "string", "enum": ["status", "build", "remove"] }, "query": { "type": "string" } }), &["doc"])),
+        t("output_preview", "Output preview", "Print Production ▸ Output preview: separate one page (as the document would be saved) into its printing plates, the four process inks and the spot inks it paints, through the document's printing condition or coated offset (FOGRA39) when it names none. Returns each ink's share of the page and highest tint, the highest total ink coverage, and the share of the page whose total is over limit (default 300%). Spot inks past the separator's limit are listed in unseparated_spots. Reads only.")
+            .ro()
+            .cmd("prepress.output_preview")
+            .with(schema(json!({ "doc": doc(), "page": { "type": "integer", "minimum": 1 }, "limit": { "type": "number", "minimum": 0, "maximum": 400 } }), &["doc", "page"])),
+        t("pdfx_verify", "Verify PDF/X-4", "Standards ▸ PDF/X: the PDF/X-4 rules SXPDF checks that the document breaks (encryption, a PDF/X output intent with its ICC profile, GTS_PDFXVersion in the document information and XMP, Trapped, a trim or art box on every page, fonts that aren't embedded, untagged DeviceRGB), with page and whether Save as PDF/X can fix it. Not every rule of ISO 15930-7, so not a validator result.")
+            .ro()
+            .cmd("standards.pdfx")
+            .with(schema(json!({ "doc": doc() }), &["doc"])),
+        t("pdfx_convert", "Save as PDF/X-4", "Standards ▸ Save as PDF/X: fix what can be fixed for PDF/X-4: removes encryption, adds a coated offset (FOGRA39) printing condition with a public-domain fitted profile when the document names no PDF/X output intent (an existing one is kept), writes GTS_PDFXVersion in the document information and XMP, sets Trapped to False when unset, and sets a missing trim box to the visible page area. Returns what remains (fonts that aren't embedded, untagged RGB). Undoable; save the document to keep it.")
+            .cmd("standards.pdfx")
+            .with(schema(json!({ "doc": doc() }), &["doc"])),
+        t("pdfua_identify", "Save as PDF/UA", "Standards ▸ Save as PDF/UA: identify the document as PDF/UA-1 in its XMP metadata. Refused while the accessibility check (accessibility_check) still fails a rule; fix those first. Undoable; save the document to keep it.")
+            .cmd("standards.pdfua")
+            .with(schema(json!({ "doc": doc() }), &["doc"])),
         t("standards_remove_id", "Remove PDF/A or PDF/X identification", "Remove what identifies the document as PDF/A (its pdfaid: XMP properties) or PDF/X (GTS_PDFXVersion and GTS_PDFXConformance, in the document information and as pdfxid: or pdfx: XMP properties), e.g. after edits it no longer meets. Output intents and other metadata stay. Fails when the document declares nothing of the kind. Undoable.")
             .with(schema(json!({ "doc": doc(), "standard": { "type": "string", "enum": ["pdfa", "pdfx"] } }), &["doc", "standard"])),
         t("action_list", "List actions", "Action Wizard: the built-in actions (name, description, steps) and every step an action can use (id, label, whether it takes a text argument).")

@@ -208,6 +208,31 @@ impl Automation {
 
     /// `sign_document`: sign the document with a digital ID into `out`, visibly (in a field or a
     /// rectangle) or not, running a dynamic form's signing scripts around it.
+    /// `sign_timestamp`: add a document timestamp from the authority at `url` and save the
+    /// stamped file to `out`, as signing does.
+    pub(crate) fn sign_timestamp(&mut self, a: &Args) -> Result<Value> {
+        let doc_id = self.doc(a)?.id;
+        let url = a.str("url")?.to_string();
+        let out = self.resolve(a.str("out")?, true)?;
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (doc_id, url, out);
+            Err(failed("a timestamp needs a network connection, which this build doesn't have"))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if !pdfcraft_platform::tsa::valid_url(&url) {
+                return Err(bad(format!("{url} is not a timestamp server address (http:// or https://)")));
+            }
+            let send = |request: &[u8]| pdfcraft_platform::tsa::query(&url, request);
+            let stamped = self.session.timestamp_document(doc_id, &pdfcraft_engine::TimestampTransport(&send), String::new()).map_err(failed)?;
+            write_atomic(&out, &stamped)?;
+            let path = out.to_string_lossy().into_owned();
+            self.session.mark_signed(doc_id, stamped.clone(), Some(path.clone())).map_err(failed)?;
+            Ok(json!({ "path": path, "bytes": stamped.len(), "signatures": self.doc(a)?.signatures.iter().filter(|s| s.signed).count() }))
+        }
+    }
+
     pub(crate) fn sign_document(&mut self, a: &Args) -> Result<Value> {
         let id = self.open_id(a)?;
         let doc = self.doc(a)?;

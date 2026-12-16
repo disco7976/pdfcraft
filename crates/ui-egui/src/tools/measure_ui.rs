@@ -837,6 +837,10 @@ impl DisplayOrder<usize> for MeasurementRows {
 impl ItemSource<usize> for MeasurementRows {}
 
 pub(crate) fn command(app: &mut PdfCraftApp, id: &str) {
+    if id == "measure.geo" {
+        app.open_geo();
+        return;
+    }
     app.left = LeftPanel::Tool("measure");
     app.set_left_open(true);
     if let Some((index, _)) = app.active_ids()

@@ -156,3 +156,21 @@ pub(crate) fn unrestricted(p: &pdfcraft_cos::Permissions) -> bool {
     const ALL: i32 = 0b1111_0011_1100; // bits 3–6 and 9–12
     p.owner || p.bits & ALL == ALL
 }
+
+impl crate::Session {
+    /// Protect ▸ Encrypt with certificate: the document as it stands, saved in full and encrypted
+    /// for the people whose certificates are `recipients`. A document protected with a password
+    /// loses that protection in the copy, which only someone allowed to change its security may do.
+    pub fn certificate_encrypted_bytes(&self, id: crate::DocId, recipients: &[pdfcraft_sign::Certificate]) -> Result<Vec<u8>, crate::EditError> {
+        let doc = self.get(id).ok_or(crate::EditError::NoDocument)?;
+        let editor = doc.editor.as_ref().ok_or(crate::EditError::NoDocument)?;
+        let mut cos = editor.cos.clone();
+        if cos.trailer().get(b"Encrypt").is_some() {
+            if !doc.permissions().is_none_or(|p| unrestricted(&p)) {
+                return Err(crate::EditError::NotPermitted("changing the document's security"));
+            }
+            cos.remove_encryption();
+        }
+        pdfcraft_sign::pubsec::encrypt(&cos, recipients).map_err(|e| crate::EditError::Invalid(e.to_string()))
+    }
+}

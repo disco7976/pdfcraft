@@ -25,6 +25,9 @@ pub struct Find {
     /// Find and replace (in Edit text mode): the Replace row shows, with what replaces a match.
     pub replacing: bool,
     pub replacement: String,
+    /// The pages the document's search index says may hold `case_query`, read first; with the
+    /// query they were read for.
+    pub indexed: Option<(String, Vec<usize>)>,
 }
 
 impl Find {

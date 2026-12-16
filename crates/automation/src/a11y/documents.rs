@@ -5,7 +5,7 @@ impl Automation {
         let path = self.resolve(a.str("path")?, true)?;
         let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
         let format = pdfcraft_engine::compare::OfficeFormat::from_extension(&ext)
-            .ok_or_else(|| ToolError::InvalidArgs(format!("unsupported extension {ext:?} (docx, pptx, html, rtf or md)")))?;
+            .ok_or_else(|| ToolError::InvalidArgs(format!("unsupported extension {ext:?} (docx, pptx, xlsx, html, rtf or md)")))?;
         let html_mode = a.opt_str("html_mode")?.unwrap_or("rich");
         let format = match (format, html_mode) {
             (pdfcraft_engine::compare::OfficeFormat::Html, "rich") => pdfcraft_engine::compare::OfficeFormat::Html,
@@ -19,6 +19,11 @@ impl Automation {
         let truncated: Vec<usize> = export.truncated_pages.iter().map(|p| p.saturating_add(1)).collect();
         let mut out = json!({ "path": path.to_string_lossy(), "bytes": export.bytes.len(), "format": format.extension(),
             "truncated": !truncated.is_empty(), "truncated_pages": truncated });
+        if let Some(s) = export.spreadsheet {
+            out["sheets"] = json!(s.sheets);
+            out["tables"] = json!(s.tables);
+            out["pages_without_text"] = json!(s.empty_pages);
+        }
         if !export.truncated_pages.is_empty() {
             use pdfcraft_engine::compare::{MAX_FORM_DEPTH, MAX_FORM_VISITS};
             out["warnings"] = json!([format!(
@@ -47,6 +52,120 @@ impl Automation {
             "compliant": issues.is_empty(),
             "issues": issues,
             "declared": { "pdfa": d.pdfa.map(|(p, c)| format!("PDF/A-{p}{}", c.to_lowercase())), "pdfua": d.pdfua, "output_intents": d.output_intents },
+        }))
+    }
+
+    pub(crate) fn doc_export_postscript(&self, a: &Args) -> Result<Value> {
+        let path = self.resolve(a.str("path")?, true)?;
+        let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        let eps = match ext.as_str() {
+            "ps" => false,
+            "eps" => true,
+            _ => return Err(ToolError::InvalidArgs(format!("unsupported extension {ext:?} (ps or eps)"))),
+        };
+        let doc = self.doc_to_copy(a)?;
+        let pages = match a.opt_ints("pages")? {
+            Some(_) => self.pages(a, "pages")?,
+            None if eps => return Err(ToolError::InvalidArgs("EPS holds one page: pass pages with one page".into())),
+            None => (0..doc.info.pages.len()).collect(),
+        };
+        let dpi = a.opt_num("dpi")?.unwrap_or(300.0);
+        if !(18.0..=1200.0).contains(&dpi) {
+            return Err(ToolError::InvalidArgs("dpi must be between 18 and 1200".into()));
+        }
+        let bytes = pdfcraft_engine::export::Exporter::new(doc).postscript(&pages, dpi, eps, &doc.name).map_err(failed)?;
+        write_atomic(&path, &bytes)?;
+        Ok(json!({ "path": path.to_string_lossy(), "bytes": bytes.len(), "pages": pages.len(), "format": ext, "dpi": dpi,
+            "warnings": ["each page is a picture in the file: its text can't be edited or searched there"] }))
+    }
+
+    pub(crate) fn search_index(&mut self, a: &Args) -> Result<Value> {
+        let id = self.doc(a)?.id;
+        let warnings = match a.opt_str("action")?.unwrap_or("status") {
+            "status" => Vec::new(),
+            "build" => {
+                let texts = self.session.search_index_job(id).map_err(failed)?.run();
+                let edit = self.session.search_index_edit(texts);
+                self.apply_with_warnings(id, edit)?
+            }
+            "remove" => self.apply_with_warnings(id, pdfcraft_engine::Edit::RemoveSearchIndex)?,
+            other => return Err(ToolError::InvalidArgs(format!("action must be status, build or remove, not {other}"))),
+        };
+        let doc = self.doc(a)?;
+        let mut out = match doc.search_index_status() {
+            None => json!({ "indexed": false }),
+            Some(s) => json!({ "indexed": true, "pages": s.pages, "out_of_date_pages": s.stale.iter().map(|p| p + 1).collect::<Vec<_>>() }),
+        };
+        if let Some(q) = a.opt_str("query")? {
+            out["candidate_pages"] = json!(doc.search_index_candidates(q).map(|p| p.iter().map(|p| p + 1).collect::<Vec<_>>()));
+        }
+        Ok(with_warnings(out, warnings))
+    }
+
+    pub(crate) fn doc_encrypt_certificate(&self, a: &Args) -> Result<Value> {
+        let path = self.resolve(a.str("path")?, true)?;
+        let doc = self.doc(a)?;
+        let files =
+            a.get("certificates").and_then(Value::as_array).ok_or_else(|| ToolError::InvalidArgs("certificates must be a list of paths".into()))?;
+        let mut recipients = Vec::new();
+        for f in files {
+            let p = f.as_str().ok_or_else(|| ToolError::InvalidArgs("certificates must be a list of paths".into()))?;
+            let bytes = std::fs::read(self.resolve(p, false)?).map_err(|e| failed(format!("{p}: {e}")))?;
+            recipients.extend(pdfcraft_engine::sign::x509::load_certificates(&bytes).map_err(|e| failed(format!("{p}: {e}")))?);
+        }
+        let bytes = self.session.certificate_encrypted_bytes(doc.id, &recipients).map_err(failed)?;
+        write_atomic(&path, &bytes)?;
+        let names: Vec<String> = recipients.iter().map(|c| c.display_name()).collect();
+        Ok(
+            json!({ "path": path.to_string_lossy(), "bytes": bytes.len(), "recipients": names, "encryption": "AES-256, certificate security (adbe.pkcs7.s5)" }),
+        )
+    }
+
+    pub(crate) fn pdfx_verify(&self, a: &Args) -> Result<Value> {
+        let doc = self.doc(a)?;
+        let issues: Vec<Value> =
+            doc.pdfx_verify().iter().map(|i| json!({ "message": i.message, "page": i.page.map(|p| p + 1), "fixable": i.fixable })).collect();
+        Ok(json!({
+            "level": "PDF/X-4",
+            "problems_found": issues.len(),
+            "issues": issues,
+            "declared": doc.pdfx_version(),
+            "note": "SXPDF's own checks (encryption, PDF/X output intent, identification, Trapped, trim boxes, embedded fonts, device RGB); not a validator result",
+        }))
+    }
+
+    pub(crate) fn pdfx_convert(&mut self, a: &Args) -> Result<Value> {
+        let id = self.doc(a)?.id;
+        let warnings = self.apply_with_warnings(id, pdfcraft_engine::Edit::ConvertPdfX4)?;
+        Ok(with_warnings(self.pdfx_verify(a)?, warnings))
+    }
+
+    pub(crate) fn pdfua_identify(&mut self, a: &Args) -> Result<Value> {
+        let id = self.doc(a)?.id;
+        let warnings = self.apply_with_warnings(id, pdfcraft_engine::Edit::IdentifyPdfUa)?;
+        Ok(with_warnings(json!({ "identified": "PDF/UA-1" }), warnings))
+    }
+
+    pub(crate) fn output_preview(&self, a: &Args) -> Result<Value> {
+        let page = self.page(a)?;
+        let id = self.doc(a)?.id;
+        let limit = a.opt_num("limit")?.unwrap_or(300.0);
+        if !(0.0..=400.0).contains(&limit) {
+            return Err(ToolError::InvalidArgs("limit must be between 0 and 400 percent".into()));
+        }
+        let bytes = self.session.separation_source(id).map_err(failed)?;
+        let s = pdfcraft_engine::separations::separate(&bytes, page, pdfcraft_engine::separations::PREVIEW_DPI).map_err(failed)?;
+        let inks: Vec<Value> =
+            s.inks().iter().map(|i| json!({ "ink": i.name, "spot": i.spot, "area_percent": i.area, "max_percent": i.max })).collect();
+        Ok(json!({
+            "page": page + 1,
+            "printing_condition": s.condition(),
+            "inks": inks,
+            "unseparated_spots": s.plates.unseparated,
+            "max_total_percent": s.max_total(&[]),
+            "limit_percent": limit,
+            "share_over_limit_percent": s.share_above(limit as f32, &[]),
+            "dpi": s.plates.dpi,
         }))
     }
 

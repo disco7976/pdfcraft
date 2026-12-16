@@ -155,6 +155,59 @@ impl Automation {
         out["scale"] = json!(scale);
         Ok(out)
     }
+    /// Map coordinates: the areas of a page, the location of a point, the page showing a location,
+    /// or new map coordinates for a page.
+    pub(crate) fn measurement_geo(&mut self, a: &Args) -> Result<Value> {
+        let lat_lon = |key: &str| -> Result<Option<measure::geo::LatLon>> {
+            let Some([lat, lon]) = a.nums::<2>(key)? else { return Ok(None) };
+            let l = measure::geo::LatLon { lat, lon };
+            if !l.is_valid() {
+                return Err(failed(format!("{key} needs a latitude from -90 to 90 and a longitude from -180 to 180")));
+            }
+            Ok(Some(l))
+        };
+        if let Some(at) = lat_lon("find")? {
+            let found = self.doc(a)?.geo_find(at).map_err(failed)?;
+            return Ok(match found {
+                Some((page, user)) => {
+                    let view = self.doc(a)?.measurement_to_view(page, user).map_err(failed)?;
+                    json!({"found":true,"page":page + 1,"at":view})
+                }
+                None => json!({"found":false}),
+            });
+        }
+        let page = self.page(a)?;
+        match (lat_lon("lower_left")?, lat_lon("upper_right")?) {
+            (Some(lower_left), Some(upper_right)) => {
+                let crop = self.doc(a)?.info.pages.get(page).ok_or_else(|| failed("no such page"))?.crop.map(f64::from);
+                let bbox = match a.nums::<4>("rect")? {
+                    Some(r) => {
+                        if r.iter().any(|v| v.abs() > 1e9) {
+                            return Err(failed("map coordinates must be within 1e9 points"));
+                        }
+                        let from = self.doc(a)?.measurement_to_user(page, [r[0], r[1]]).map_err(failed)?;
+                        let to = self.doc(a)?.measurement_to_user(page, [r[2], r[3]]).map_err(failed)?;
+                        [from[0].min(to[0]), from[1].min(to[1]), from[0].max(to[0]), from[1].max(to[1])]
+                    }
+                    None => [crop[0].min(crop[2]), crop[1].min(crop[3]), crop[0].max(crop[2]), crop[1].max(crop[3])],
+                };
+                let name = a.opt_str("name")?.unwrap_or_default().to_string();
+                let mut out = self.apply(a, Edit::Georeference { page, bbox, name, lower_left, upper_right })?;
+                out["areas"] = json!(self.doc(a)?.geo_areas(page).map_err(failed)?);
+                Ok(out)
+            }
+            (None, None) => {
+                let areas = self.doc(a)?.geo_areas(page).map_err(failed)?;
+                let mut out = json!({"areas":areas});
+                if let Some(at) = a.nums::<2>("at")? {
+                    let user = self.doc(a)?.measurement_to_user(page, at).map_err(failed)?;
+                    out["location"] = json!(areas.iter().find(|g| g.contains(user)).map(|g| g.locate(user)));
+                }
+                Ok(out)
+            }
+            _ => Err(failed("pass both lower_left and upper_right to set map coordinates")),
+        }
+    }
     pub(crate) fn measurement_snap(&self, a: &Args) -> Result<Value> {
         let page = self.page(a)?;
         let at = a.nums::<2>("at")?.ok_or_else(|| failed("snapping needs at"))?;

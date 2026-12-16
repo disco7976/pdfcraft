@@ -320,6 +320,7 @@ impl PdfCraftApp {
                             self.execute(ctx, command);
                         }
                     }
+                    Err(_) if self.offer_certificate_open(&pending.name, bytes.clone()) => {}
                     Err(error) => self.notify_fmt("Couldn't open {name}: {e}", &[("name", &pending.name), ("e", &error)]),
                 },
                 Err(error @ (pdfcraft_render::OpenError::NeedsPassword | pdfcraft_render::OpenError::WrongPassword)) => {
@@ -339,6 +340,7 @@ impl PdfCraftApp {
                         target_group: pending.target_group,
                     });
                 }
+                Err(_) if self.offer_certificate_open(&pending.name, bytes.clone()) => {}
                 Err(error) => self.notify_fmt("Couldn't open {name}: {e}", &[("name", &pending.name), ("e", &error.to_string())]),
             },
         }
@@ -381,6 +383,7 @@ impl PdfCraftApp {
                 });
                 return Ok(());
             }
+            Err(_) if self.offer_certificate_open(name, bytes.clone()) => return Ok(()),
             Err(e) => return Err(e.to_string()),
         };
         self.finish_open(ctx, name, path, bytes.len(), prepared, activate).map(|_| ())
@@ -1220,6 +1223,8 @@ impl PdfCraftApp {
             self.attachment_zones.remove(&id);
             self.forget_recovery(id);
             self.font_notices.forget(id);
+            // The document's Will Close action runs before it goes; nothing is left to show its output on.
+            let _ = self.session.run_document_actions(id, pdfcraft_engine::js::DocumentScriptEvent::WillClose);
             self.session.close(id);
         }
         self.active = match self.active {

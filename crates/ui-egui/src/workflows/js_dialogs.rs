@@ -19,6 +19,16 @@ pub struct DocJsDraft {
     pub script: String,
 }
 
+/// Document actions: the trigger chosen (an index into
+/// [`pdfcraft_engine::js::DOCUMENT_ACTION_TRIGGERS`]) and its script being edited.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DocActionsDraft {
+    pub trigger: usize,
+    pub script: String,
+    /// Whether `script` was read from the document for `trigger` yet.
+    pub loaded: bool,
+}
+
 /// Which JavaScript dialog is open.
 #[derive(Clone, Debug, PartialEq)]
 pub enum JsDialog {
@@ -26,6 +36,8 @@ pub enum JsDialog {
     Console,
     /// Document JavaScripts with the script being edited.
     DocumentScripts(DocJsDraft),
+    /// Document actions with the trigger chosen and its script.
+    DocumentActions(DocActionsDraft),
 }
 
 /// Opens the JavaScript console.
@@ -36,6 +48,11 @@ pub(crate) fn open_console(app: &mut PdfCraftApp) {
 /// Opens Document JavaScripts with an empty draft.
 pub(crate) fn open_document_scripts(app: &mut PdfCraftApp) {
     app.js_dialog = Some(JsDialog::DocumentScripts(DocJsDraft::default()));
+}
+
+/// Opens Document actions on the first trigger (Will Close).
+pub(crate) fn open_document_actions(app: &mut PdfCraftApp) {
+    app.js_dialog = Some(JsDialog::DocumentActions(DocActionsDraft::default()));
 }
 
 /// Shows the open JavaScript dialog, if any, and carries out the button it was closed or answered with.
@@ -51,6 +68,10 @@ pub(crate) fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         JsDialog::DocumentScripts(mut draft) => {
             document_scripts(app, ui, &mut open, &mut draft);
             JsDialog::DocumentScripts(draft)
+        }
+        JsDialog::DocumentActions(mut draft) => {
+            document_actions(app, ui, &mut open, &mut draft);
+            JsDialog::DocumentActions(draft)
         }
     };
     // A run may have opened a dialog of its own; that one wins.
@@ -167,6 +188,75 @@ fn document_scripts(app: &mut PdfCraftApp, ui: &mut egui::Ui, open: &mut bool, d
         Some(Action::Delete) if scripts.iter().any(|(n, _)| *n == name) => {
             app.apply_edit(ui.ctx(), Edit::SetDocumentScript { name, script: None });
             *draft = DocJsDraft::default();
+        }
+        _ => {}
+    }
+}
+
+/// The label of a document action trigger, as the person reads it.
+fn trigger_label(t: pdfcraft_engine::DocumentTrigger) -> &'static str {
+    use pdfcraft_engine::DocumentTrigger as T;
+    match t {
+        T::Open => tl!("Document opens"),
+        T::WillClose => tl!("Document will close"),
+        T::WillSave => tl!("Document will save"),
+        T::DidSave => tl!("Document saved"),
+        T::WillPrint => tl!("Document will print"),
+        T::DidPrint => tl!("Document printed"),
+    }
+}
+
+fn document_actions(app: &mut PdfCraftApp, ui: &mut egui::Ui, open: &mut bool, draft: &mut DocActionsDraft) {
+    let actions_now = app.active_ids().and_then(|(_, id)| app.session.get(id)).map(|d| d.document_actions()).unwrap_or_default();
+    let triggers = pdfcraft_engine::js::DOCUMENT_ACTION_TRIGGERS;
+    draft.trigger = draft.trigger.min(triggers.len() - 1);
+    if !draft.loaded {
+        draft.script = actions_now.get(draft.trigger).map(|(_, s)| s.clone()).unwrap_or_default();
+        draft.loaded = true;
+    }
+    let actions = [
+        (Action::Save, FooterButton::new(tl!("Save"), DialogRole::Accept).stays_open(true)),
+        (Action::Delete, FooterButton::new(tl!("Remove"), DialogRole::Destructive).stays_open(true)),
+        (Action::Close, FooterButton::new(tl!("Close"), DialogRole::Cancel)),
+    ];
+    let buttons: Vec<FooterButton> = actions.iter().map(|(_, b)| b.clone()).collect();
+    let javascript = app.session.javascript();
+    let shown = Dialog::new(tl!("Document actions")).opened(Bind::bound(&mut *open)).buttons(buttons).show(ui, |ui, _cx| {
+        Text::new(tl!("Choose when the script runs, then type it and press Save.")).shade(Shade::Muted).show(ui);
+        if !javascript {
+            Text::new(tl!("JavaScript is turned off (Preferences ▸ JavaScript).")).shade(Shade::Muted).show(ui);
+        }
+        let before = draft.trigger;
+        let mut selection = Selection::single(before);
+        let source = ScriptRows(triggers.len());
+        let out = List::new(tl!("When")).select(SelectMode::Single).selection(Bind::bound(&mut selection)).max_rows(5).show_items(
+            ui,
+            &source,
+            &mut |&at, icx| {
+                let t = triggers[at.min(triggers.len() - 1)];
+                let set = actions_now.get(at).is_some_and(|(_, s)| !s.is_empty());
+                let label = if set { format!("{} ✓", trigger_label(t)) } else { trigger_label(t).to_string() };
+                ListRow::new(label).striped(icx.at % 2 == 1)
+            },
+        );
+        if out.events.iter().any(|e| !matches!(e, CollectionEvent::Column(_)))
+            && let Some(at) = selection.lead.filter(|at| *at != before && *at < triggers.len())
+        {
+            draft.trigger = at;
+            draft.script = actions_now.get(at).map(|(_, s)| s.clone()).unwrap_or_default();
+        }
+        TextField::new(tl!("Script"), Bind::bound(&mut draft.script)).lines(8).mono().tab_inserts(true).show(ui);
+    });
+    let trigger = triggers[draft.trigger];
+    let picked = shown.output.picked.and_then(|at| actions.get(at)).map(|(a, _)| *a);
+    match picked {
+        Some(Action::Save) => {
+            let script = Some(draft.script.clone()).filter(|s| !s.trim().is_empty());
+            app.apply_edit(ui.ctx(), Edit::SetDocumentAction { trigger, script });
+        }
+        Some(Action::Delete) if actions_now.get(draft.trigger).is_some_and(|(_, s)| !s.is_empty()) => {
+            app.apply_edit(ui.ctx(), Edit::SetDocumentAction { trigger, script: None });
+            draft.script.clear();
         }
         _ => {}
     }

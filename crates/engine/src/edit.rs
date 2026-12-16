@@ -59,6 +59,15 @@ pub enum Edit {
         name: String,
         hidden: bool,
     },
+    /// Page templates ▸ Add: name page `page` as template `name` (a visible named page).
+    AddTemplate {
+        name: String,
+        page: usize,
+    },
+    /// Page templates ▸ Delete: forget template `name` (a hidden template's page goes with it).
+    DeleteTemplate {
+        name: String,
+    },
     /// Replace Pages: the content of `pages` is replaced by `src_pages` of another PDF; the
     /// pages' links, comments and bookmarks stay.
     ReplacePages {
@@ -167,6 +176,14 @@ pub enum Edit {
         bbox: [f64; 4],
         name: String,
         scale: measure::Scale,
+    },
+    /// Mark a rectangle of a page (PDF user space) as a north-up map between two corners.
+    Georeference {
+        page: usize,
+        bbox: [f64; 4],
+        name: String,
+        lower_left: measure::geo::LatLon,
+        upper_right: measure::geo::LatLon,
     },
     /// Add a comment (sticky note, highlight, shape, drawing, text box…).
     AddAnnotation(NewAnnotation),
@@ -479,6 +496,12 @@ pub enum Edit {
         name: String,
         script: Option<String>,
     },
+    /// Set Document Actions: set (`script`) or remove (`None`) the JavaScript the document
+    /// runs for `trigger` (Will Close, Will Save, Did Save, Will Print or Did Print).
+    SetDocumentAction {
+        trigger: pdfcraft_forms::DocumentTrigger,
+        script: Option<String>,
+    },
     /// Field Properties ▸ a custom script: set or remove field `name`'s JavaScript for `event`
     /// (keystroke, format, validate, calculate or mouse_up).
     SetFieldScript {
@@ -491,6 +514,20 @@ pub enum Edit {
     ConvertPdfA {
         level: pdfcraft_preflight::Level,
     },
+    /// Standards ▸ Save as PDF/UA: identify the document as PDF/UA-1, refused while the
+    /// accessibility check still fails a rule.
+    IdentifyPdfUa,
+    /// Standards ▸ Save as PDF/X: fix what can be fixed for PDF/X-4 (printing condition,
+    /// identification, Trapped, trim boxes, encryption).
+    ConvertPdfX4,
+    /// Tools ▸ Add search index: keep each page's text (`texts`, one per page) in the document so
+    /// a search knows which pages hold a word before reading them; `date` is when (a PDF date).
+    EmbedSearchIndex {
+        texts: Vec<String>,
+        date: Option<String>,
+    },
+    /// Remove the document's search index.
+    RemoveSearchIndex,
     /// Remove what identifies the document as meeting `standard` (PDF/A or PDF/X).
     RemoveStandardId {
         standard: Standard,

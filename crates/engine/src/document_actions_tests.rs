@@ -377,3 +377,20 @@ fn focus_on_a_field_sharing_a_name_runs_that_fields_script() {
     assert!(s.field_focus_target(id, "dup", Some(second), 0, FieldFocus::Enter).unwrap());
     assert_eq!(log(&s, id), "second;");
 }
+
+/// Set Document Actions: a Did Save script set through the edit is what runs for that trigger,
+/// is listed with it, and removing it leaves nothing to run.
+#[test]
+fn a_document_action_set_by_edit_runs_for_its_trigger_and_can_be_removed() {
+    let trigger = pdfcraft_forms::DocumentTrigger::DidSave;
+    let mut s = Session::new();
+    let id = s.open("set.pdf", None, Arc::new(form("", &[])), None).unwrap();
+    s.apply(id, crate::Edit::SetDocumentAction { trigger, script: Some("getField('log').value = event.name;".into()) }).unwrap();
+    let listed = s.get(id).unwrap().document_actions();
+    assert!(listed.iter().any(|(t, js)| *t == trigger && js.contains("event.name")), "{listed:?}");
+    assert!(listed.iter().filter(|(t, _)| *t != trigger).all(|(_, js)| js.is_empty()), "only that trigger changed");
+    s.run_document_actions(id, DocumentScriptEvent::DidSave);
+    assert_eq!(log(&s, id), "DidSave");
+    s.apply(id, crate::Edit::SetDocumentAction { trigger, script: None }).unwrap();
+    assert!(s.run_document_actions(id, DocumentScriptEvent::DidSave).is_empty());
+}
