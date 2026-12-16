@@ -506,6 +506,7 @@ impl PdfCraftApp {
             "preflight.run" => self.open_preflight(),
             "prepress.output_preview" => self.open_output_preview(),
             "export.ps" => self.open_postscript_export(ctx),
+            "search.index" => self.open_search_index(),
             "actions.wizard" => crate::actions_ui::open_wizard(self, ctx, None),
             "actions.distribution" => crate::actions_ui::open_wizard(self, ctx, Some("Prepare for Distribution")),
             "actions.optimize_scans" => crate::actions_ui::open_wizard(self, ctx, Some("Optimize Scanned Documents")),

@@ -547,12 +547,12 @@ pub static TOOL_GROUPS: &[ToolGroup] = &[
     ToolGroup {
         id: "search_index",
         label: "Add search index",
-        summary: "Add a search index so large documents search faster.",
+        summary: "Keep each page's text in the file so searches of long documents show matches sooner.",
         icon: "file-search",
         hue: GREEN,
         badge: None,
-        availability: Planned("M12"),
-        sections: &[ToolSection { title: "Index", items: &[item("Manage embedded index", "file-search", "search.index", Planned("M12"))] }],
+        availability: Ready,
+        sections: &[ToolSection { title: "Index", items: &[item("Manage embedded index", "file-search", "search.index", Ready)] }],
     },
     ToolGroup {
         id: "javascript",

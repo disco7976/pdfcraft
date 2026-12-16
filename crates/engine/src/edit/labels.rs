@@ -305,6 +305,8 @@ impl Edit {
             Edit::ConvertPdfA { level } => Label::with("Save as {level}", level.label()),
             Edit::IdentifyPdfUa => Label::of("Save as PDF/UA"),
             Edit::ConvertPdfX4 => Label::of("Save as PDF/X-4"),
+            Edit::EmbedSearchIndex { .. } => Label::of("Add search index"),
+            Edit::RemoveSearchIndex => Label::of("Remove search index"),
             Edit::RemoveStandardId { standard } => Label::with("Remove {standard} identification", standard.label()),
             Edit::SetFieldScript { name, .. } => Label::with("Edit script of {name}", name.as_str()),
             Edit::SetDocumentScript { script: None, .. } => Label::of("Delete document JavaScript"),

@@ -512,6 +512,14 @@ pub enum Edit {
     /// Standards ▸ Save as PDF/X: fix what can be fixed for PDF/X-4 (printing condition,
     /// identification, Trapped, trim boxes, encryption).
     ConvertPdfX4,
+    /// Tools ▸ Add search index: keep each page's text (`texts`, one per page) in the document so
+    /// a search knows which pages hold a word before reading them; `date` is when (a PDF date).
+    EmbedSearchIndex {
+        texts: Vec<String>,
+        date: Option<String>,
+    },
+    /// Remove the document's search index.
+    RemoveSearchIndex,
     /// Remove what identifies the document as meeting `standard` (PDF/A or PDF/X).
     RemoveStandardId {
         standard: Standard,

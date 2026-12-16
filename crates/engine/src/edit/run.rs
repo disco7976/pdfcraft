@@ -176,6 +176,8 @@ pub(crate) fn check_permission(edit: &Edit, p: &pdfcraft_cos::Permissions) -> Re
         | Edit::SetDocumentAction { .. }
         | Edit::SetFieldScript { .. }
         | Edit::RemoveStandardId { .. }
+        | Edit::EmbedSearchIndex { .. }
+        | Edit::RemoveSearchIndex
         | Edit::EditTextLine { .. }
         | Edit::EditTextBlock { .. }
         | Edit::PrepareText { .. }
@@ -984,6 +986,14 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
             pdfcraft_preflight::identify_pdfua(doc).map_err(|e| EditError::Invalid(e.to_string()))?;
         }
         Edit::RemoveStandardId { standard } => pdfcraft_organize::remove_standard_id(doc, *standard)?,
+        Edit::EmbedSearchIndex { texts, date } => {
+            crate::search_index::write(doc, texts, date.clone()).map_err(|e| EditError::Invalid(e.to_string()))?
+        }
+        Edit::RemoveSearchIndex => {
+            if !crate::search_index::remove(doc).map_err(|e| EditError::Invalid(e.to_string()))? {
+                return Err(EditError::Invalid("the document has no search index".into()));
+            }
+        }
         Edit::SetDocumentScript { name, script } => pdfcraft_forms::set_document_script(doc, name, script.as_deref())?,
         Edit::SetDocumentAction { trigger, script } => pdfcraft_forms::set_document_action(doc, *trigger, script.as_deref())?,
         Edit::AddOcrText { page, words } => {

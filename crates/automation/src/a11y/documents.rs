@@ -79,6 +79,29 @@ impl Automation {
             "warnings": ["each page is a picture in the file: its text can't be edited or searched there"] }))
     }
 
+    pub(crate) fn search_index(&mut self, a: &Args) -> Result<Value> {
+        let id = self.doc(a)?.id;
+        let warnings = match a.opt_str("action")?.unwrap_or("status") {
+            "status" => Vec::new(),
+            "build" => {
+                let texts = self.session.search_index_job(id).map_err(failed)?.run();
+                let edit = self.session.search_index_edit(texts);
+                self.apply_with_warnings(id, edit)?
+            }
+            "remove" => self.apply_with_warnings(id, pdfcraft_engine::Edit::RemoveSearchIndex)?,
+            other => return Err(ToolError::InvalidArgs(format!("action must be status, build or remove, not {other}"))),
+        };
+        let doc = self.doc(a)?;
+        let mut out = match doc.search_index_status() {
+            None => json!({ "indexed": false }),
+            Some(s) => json!({ "indexed": true, "pages": s.pages, "out_of_date_pages": s.stale.iter().map(|p| p + 1).collect::<Vec<_>>() }),
+        };
+        if let Some(q) = a.opt_str("query")? {
+            out["candidate_pages"] = json!(doc.search_index_candidates(q).map(|p| p.iter().map(|p| p + 1).collect::<Vec<_>>()));
+        }
+        Ok(with_warnings(out, warnings))
+    }
+
     pub(crate) fn pdfx_verify(&self, a: &Args) -> Result<Value> {
         let doc = self.doc(a)?;
         let issues: Vec<Value> =

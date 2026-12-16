@@ -928,6 +928,7 @@ impl Automation {
             "pdfa_convert" => self.pdfa_convert(&a)?,
             "pdfx_verify" => self.pdfx_verify(&a)?,
             "output_preview" => self.output_preview(&a)?,
+            "search_index" => self.search_index(&a)?,
             "doc_export_postscript" => self.doc_export_postscript(&a)?,
             "pdfx_convert" => self.pdfx_convert(&a)?,
             "pdfua_identify" => self.pdfua_identify(&a)?,

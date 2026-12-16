@@ -1648,8 +1648,16 @@ fn text_demand(view: &DocView, visible: std::ops::Range<usize>, hand: bool) -> (
     let count = view.page_count;
     let visible: Vec<usize> = if hand { Vec::new() } else { visible.collect() };
     let mut rest: Vec<usize> = view.session.text.selection.iter().flat_map(|s| s.pages()).collect();
-    if count > 0 && view.find.as_ref().is_some_and(|f| !f.case_query.trim().is_empty()) {
+    if count > 0
+        && let Some(f) = view.find.as_ref().filter(|f| !f.case_query.trim().is_empty())
+    {
         let current = view.view.current;
+        // The pages the search index names come first, from the current one on, so their matches show sooner.
+        if let Some((_, pages)) = f.indexed.as_ref().filter(|(q, _)| *q == f.case_query) {
+            let mut first: Vec<usize> = pages.iter().copied().filter(|p| *p < count).collect();
+            first.sort_by_key(|p| (p + count - current) % count);
+            rest.extend(first);
+        }
         rest.extend((0..count).map(|k| (current + k) % count));
     }
     (visible, rest)
@@ -2009,6 +2017,13 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
         let wake = craft::host::Wake::new(move || ctx.request_repaint());
         view.session.text_queue =
             Some(JobQueue::new(app.host.jobs_shared().clone(), wake, QueueOptions { name: "text-layers", ..QueueOptions::default() }));
+    }
+    if let Some(f) = view.find.as_mut()
+        && !f.case_query.trim().is_empty()
+        && f.indexed.as_ref().is_none_or(|(q, _)| *q != f.case_query)
+    {
+        let pages = app.session.get(view.id).and_then(|d| d.search_index_candidates(&f.case_query)).unwrap_or_default();
+        f.indexed = Some((f.case_query.clone(), pages));
     }
     let (visible_pages, rest_pages) = text_demand(view, out.visible.clone(), chosen == QuickTool::Hand);
     view.want_text(&app.session, &visible_pages, &rest_pages);
