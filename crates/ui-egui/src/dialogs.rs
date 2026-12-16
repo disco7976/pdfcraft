@@ -29,6 +29,7 @@ pub(super) mod printer_marks_ui;
 pub(crate) mod prompts;
 pub(crate) mod properties;
 pub(super) mod protect;
+pub(crate) mod reading_order_ui;
 pub(crate) mod rename_ui;
 pub(crate) mod search_index_ui;
 pub(crate) mod shortcuts;
