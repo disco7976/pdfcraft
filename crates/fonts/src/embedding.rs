@@ -160,16 +160,24 @@ fn open_licence(f: &FontRef) -> bool {
     any_name_record(f, &[StringId::LICENSE_DESCRIPTION], |t| licences.iter().any(|l| t.contains(l))) == Some(true)
 }
 
-/// The asset policy for the fonts we distribute: no excluded family, nothing Adobe-authored, and
-/// an open licence its name table declares.
+/// The one Adobe-authored family SXPDF distributes: the built-in Traditional Chinese face
+/// (`SXPDF_HANT_FONT`), SIL OFL 1.1, chosen by the project owner and recorded in
+/// `ATTRIBUTION.toml`.
+const REVIEWED_ADOBE_FAMILY: &str = "Source Han Sans TC";
+
+/// The asset policy for the fonts we distribute: no excluded family, nothing Adobe-authored
+/// (except [`REVIEWED_ADOBE_FAMILY`]), and an open licence its name table declares.
 fn bundled_policy(f: &FontRef, family: &str) -> Result<(), String> {
     use skrifa::string::StringId;
+    let reviewed = family == REVIEWED_ADOBE_FAMILY;
     let key = face_key(family);
-    if ["sourcehan", "sourceserif", "sourcesans", "notosanscjk", "notoserifcjk"].iter().any(|n| key.starts_with(n)) {
+    if !reviewed && ["sourcehan", "sourceserif", "sourcesans", "notosanscjk", "notoserifcjk"].iter().any(|n| key.starts_with(n)) {
         return Err("this font family is excluded by the project's asset policy".into());
     }
     // An Adobe scan that could not finish fails closed, like a match.
-    if any_name_record(f, &[StringId::COPYRIGHT_NOTICE, StringId::MANUFACTURER], |t| t.to_ascii_lowercase().contains("adobe")) != Some(false) {
+    if !reviewed
+        && any_name_record(f, &[StringId::COPYRIGHT_NOTICE, StringId::MANUFACTURER], |t| t.to_ascii_lowercase().contains("adobe")) != Some(false)
+    {
         return Err("Adobe-authored font assets are excluded by the project's asset policy".into());
     }
     if !open_licence(f) {
