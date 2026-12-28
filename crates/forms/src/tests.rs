@@ -3733,6 +3733,18 @@ fn detection_finds_blanks_rules_boxes_and_names_them() {
     assert!(again.is_empty(), "{again:?}");
 }
 
+/// On a skewed scan the upright rectangle of a recognised label reaches into the empty box below
+/// it: the box is still a field, named by that label. Text in the middle of the box fills it.
+#[test]
+fn a_label_reaching_into_a_box_does_not_fill_it() {
+    use crate::detect::*;
+    let shapes = Shapes { boxes: vec![[30.0, 150.0, 380.0, 190.0]], rules: Vec::new() };
+    let word = |y: f64| Word { text: "Address".into(), rect: [34.0, y, 70.0, y + 10.0] };
+    let found = detect(&[word(187.0)], &shapes, &[], &[]);
+    assert_eq!(found.iter().map(|c| (c.name.as_str(), &c.kind)).collect::<Vec<_>>(), [("Address", &Kind::Text)]);
+    assert!(detect(&[word(165.0)], &shapes, &[], &[]).is_empty());
+}
+
 #[test]
 fn detection_makes_a_row_of_touching_cells_one_comb_field() {
     use crate::detect::*;
