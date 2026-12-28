@@ -512,7 +512,7 @@ impl Component for PrepareOverlay {
             tag_text: cx.color(colors.text.normal),
             selected_tag: cx.color(colors.accent.strong),
             selected_tag_text: cx.color(colors.text.on_strong),
-            badge: cx.color(colors.accent.solid),
+            badge: cx.color(colors.accent.strong),
         }
     }
 
@@ -546,7 +546,7 @@ impl Component for PrepareOverlay {
         }
         let mut placed: Vec<Rect> = Vec::new();
         for (rect, number) in &self.tabs {
-            let run = TextRun::new(number.to_string()).role(TypeRole::Caption).color(style.tag_text);
+            let run = TextRun::new(number.to_string()).role(TypeRole::Caption).color(style.selected_tag_text);
             let layout = draw.layout(&run, f32::INFINITY);
             let size = layout.galley.size() + vec2(8.0, 5.0);
             let Some(badge) = place_tab_badge(*rect, self.page, size, &placed) else { continue };
