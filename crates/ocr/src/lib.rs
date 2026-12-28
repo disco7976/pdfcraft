@@ -37,6 +37,8 @@ pub mod preprocess;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tesseract;
 mod tiles;
+#[cfg(any(windows, test))]
+mod turned;
 #[cfg(windows)]
 pub mod windows_ocr;
 
