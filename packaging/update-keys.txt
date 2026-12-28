@@ -5,3 +5,7 @@
 # `cargo xtask update-key <file>` makes a key, keeps the private part in <file> outside this
 # repository, and adds its public line here. Keep two: one for releases and one stored offline, in
 # case the first is lost. With no key here SXPDF only offers the download page.
+# releases
+b2a44407b63110a576b775fee6ee2563e91c8cea5f8fae6527416988a311cf6a
+# offline spare
+bdd16e22579c85f422b494819708ef74b60b8c3455bf313665ca275565fdd5cb
