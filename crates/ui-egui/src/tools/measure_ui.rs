@@ -496,7 +496,7 @@ impl CanvasTool for MeasureTool<'_> {
         if self.view.points.is_empty() {
             return;
         }
-        let accent = style.color(style.tokens.color.accent.solid);
+        let accent = style.color(style.tokens.color.accent.strong);
         let good = style.color(style.tokens.color.status.good.solid);
         let screen = |p: Point| self.pages.to_screen(page, self.pages.to_doc(page, p));
         let positions: Vec<egui::Pos2> = self.vertices(cx.pointer.is_some()).iter().filter_map(|&p| screen(p)).collect();

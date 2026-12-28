@@ -504,9 +504,9 @@ impl Component for PrepareOverlay {
         PrepareOverlayStyle {
             metrics: Metrics::new(),
             // Production tints a field over the page with the accent at about a third, not the soft surface (dark navy).
-            fill: cx.color(colors.accent.solid),
+            fill: cx.color(colors.accent.strong),
             outline: cx.color(colors.line.control_edge),
-            selected: cx.color(colors.accent.solid),
+            selected: cx.color(colors.accent.strong),
             // Production's name tag: light text on a dark plate, over the light page.
             tag: cx.color(colors.surface.sunken),
             tag_text: cx.color(colors.text.normal),
@@ -565,7 +565,7 @@ impl Component for PrepareOverlay {
 pub(crate) fn marquee_fill(draw: &Draw<'_>, cx: &ToolContext<'_>, r: Rect) {
     let Some(style) = cx.style() else { return };
     let shape = PaintShape::Rect(r, CornerRadius::ZERO);
-    let accent = style.color(style.tokens.color.accent.solid);
+    let accent = style.color(style.tokens.color.accent.strong);
     draw.faded(0.3, |draw| draw.fill(&shape, accent));
     draw.stroke(&shape, StrokeWidth::Thin, accent);
 }
