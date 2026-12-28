@@ -1678,6 +1678,8 @@ fn the_space_audit_never_shows_another_documents_figures() {
     }
     assert!(crate::support::step_until(&mut h, |h| !rows(h).is_empty()), "the other document's audit");
     assert_ne!(rows(&h), first, "the audit is the active document's");
+    // The figures arrive after the frame's dialog is drawn: the next frame shows them.
+    h.run_steps(1);
     assert!(h.query_by_label("Measuring…").is_none());
 }
 
