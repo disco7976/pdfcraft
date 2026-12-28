@@ -1044,18 +1044,18 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         }
         Edit::AddHeaderFooter { pages, settings, replace } => {
             let date = cx.today;
-            pdfcraft_edit::add_header_footer(doc, pages, settings, *replace, &pdfcraft_edit::Context { date })?;
+            pdfcraft_edit::add_header_footer_with(doc, pages, settings, *replace, &pdfcraft_edit::Context { date }, &*cx.faces)?;
         }
         Edit::UpdateHeaderFooter { old, pages, settings } => {
             let date = cx.today;
-            pdfcraft_edit::update_header_footer(doc, old, pages, settings, &pdfcraft_edit::Context { date })?;
+            pdfcraft_edit::update_header_footer_with(doc, old, pages, settings, &pdfcraft_edit::Context { date }, &*cx.faces)?;
         }
         Edit::AddWatermark { pages, settings, replace, file } => {
             let mut s = settings.clone();
             if let Some(f) = file {
                 s.source = Some(mark_source(doc, f)?);
             }
-            pdfcraft_edit::add_watermark(doc, pages, &s, *replace)?
+            pdfcraft_edit::add_watermark_with(doc, pages, &s, *replace, &*cx.faces)?
         }
         Edit::AddBackground { pages, settings, replace, file } => {
             let mut s = settings.clone();

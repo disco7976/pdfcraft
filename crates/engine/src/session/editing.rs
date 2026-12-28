@@ -182,6 +182,9 @@ impl Session {
                 | Edit::EditTextBlock { .. }
                 | Edit::RegisterTextFace { .. }
                 | Edit::RegisterTextFont { .. }
+                | Edit::AddHeaderFooter { .. }
+                | Edit::UpdateHeaderFooter { .. }
+                | Edit::AddWatermark { .. }
         );
         let at = self.provisional.iter().position(|p| p.id == id);
         match at.and_then(|i| self.provisional.get_mut(i)) {
@@ -195,14 +198,17 @@ impl Session {
                 }
                 // Text in ASCII alone is drawn by its font or the bundled Latin face, never by
                 // the installed faces: it is the same once they come.
-                let text = match &edit {
-                    Edit::AddText { text, .. } => Some(text.text.as_str()),
+                let ascii = |t: &str| t.is_ascii();
+                let beyond_ascii = match &edit {
+                    Edit::AddText { text, .. } => !ascii(&text.text),
                     Edit::UpdateContent { content: crate::AddedContent::Text(t), .. }
-                    | Edit::PasteContent { content: crate::AddedContent::Text(t), .. } => Some(t.text.as_str()),
-                    Edit::EditTextLine { text, .. } | Edit::EditTextBlock { text, .. } => Some(text.as_str()),
-                    _ => None,
+                    | Edit::PasteContent { content: crate::AddedContent::Text(t), .. } => !ascii(&t.text),
+                    Edit::EditTextLine { text, .. } | Edit::EditTextBlock { text, .. } => !ascii(text),
+                    Edit::AddHeaderFooter { settings, .. } | Edit::UpdateHeaderFooter { settings, .. } => !settings.text.iter().all(|t| ascii(t)),
+                    Edit::AddWatermark { settings, file: None, .. } => !ascii(&settings.text),
+                    _ => false,
                 };
-                if text.is_some_and(|t| !t.is_ascii()) {
+                if beyond_ascii {
                     self.provisional.push(crate::session::Provisional { id, edits: vec![edit], generation });
                 }
             }

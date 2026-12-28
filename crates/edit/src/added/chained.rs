@@ -105,6 +105,36 @@ pub(super) fn chain_for(t: &AddedText, chosen: &Chosen, faces: &dyn FaceResolver
     Chain { primary: Some(primary), fallbacks }
 }
 
+/// The fallback chain of text in a standard font of `family`, for writers other than Add text
+/// (headers, footers and watermarks): the same faces, runs and placement Add text has.
+pub(crate) struct StandardChain {
+    chain: Chain,
+    primary: VMetrics,
+}
+
+impl StandardChain {
+    /// The chain for `text`: every line drawn with it.
+    pub(crate) fn new(text: &str, family: Family, faces: &dyn FaceResolver) -> Self {
+        let t = AddedText { text: text.to_owned(), family, ..Default::default() };
+        Self { chain: chain_for(&t, &Chosen::Standard { resource: String::new() }, faces), primary: standard_metrics(family) }
+    }
+
+    /// `line` split into runs, each with the slot that draws it ([`FaceSlot::Primary`] is the
+    /// standard font, [`FaceSlot::None`] no face).
+    pub(crate) fn runs<'t>(&self, line: &'t str) -> Vec<(FaceSlot, &'t str)> {
+        pdfcraft_fonts::segment(line, &self.chain).into_iter().filter_map(|s| Some((s.face, line.get(s.range)?))).collect()
+    }
+
+    pub(crate) fn face(&self, slot: FaceSlot) -> Option<&Arc<FaceData>> {
+        self.chain.face(slot)
+    }
+
+    /// Where a run of `slot` sits in a line of the standard font.
+    pub(crate) fn placement(&self, slot: FaceSlot) -> Placement {
+        slot_placement(&self.chain, slot, Some(self.primary), false)
+    }
+}
+
 /// Whether a bundled face is embedded whole (as before the chain: an openly licensed font of
 /// at most 16 MiB) rather than subset. The bundled Traditional Chinese face (15 MB) is always
 /// subset: whole, a few characters would add all of it to the file.

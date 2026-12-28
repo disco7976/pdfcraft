@@ -1,32 +1,71 @@
-use pdfcraft_fonts::shaped_text::{Piece, ShapedFonts, clusters, first_undrawable_in_line, is_thai, thai_message, thai_pieces};
+use std::collections::{BTreeMap, BTreeSet};
 
+use pdfcraft_fonts::chain::{FaceResolver, FaceSlot};
+use pdfcraft_fonts::shaped_text::{Piece, ShapedFonts, clusters, is_thai, thai_message, thai_pieces};
+use pdfcraft_fonts::subset::{EmbeddedSubset, FaceGlyphs, SubsetRole, embed_subset};
+use pdfcraft_fonts::{BundledOnly, Placement, ShapedCluster};
+
+use super::added::StandardChain;
 use super::{Dict, Document, EditError, Object, Rgb, added};
 
-/// The Thai of a header, footer or text watermark, drawn from the Thai face as Add text draws it:
-/// Type 3 fonts added to the document once and to each page the mark goes on, beside the page
-/// font that draws the rest.
+/// The resource name prefix of the subsets drawing what a mark's standard font can't. Their own,
+/// so that neither Add text's clean-up nor its reuse of identical subsets reaches a mark's font.
+const MARK_FONT_PREFIX: &str = "PCMk";
+
+/// `ShapedFonts`' "selected font" for a font that is not one of its own: whatever is shown next
+/// selects its font again.
+const OTHER_FONT: usize = usize::MAX;
+
+/// A piece of a line, in the font that draws it.
+enum Part {
+    /// The mark's standard font.
+    Standard(String),
+    /// Thai, shaped with the Thai face.
+    Thai(Vec<ShapedCluster>),
+    /// A subset of a face of the fallback chain: its resource, the codes, their advance in ems of
+    /// the face, and where the face sits in a line of the standard font.
+    Face { resource: String, codes: Vec<u8>, advance: f64, placement: Placement },
+}
+
+/// What the standard font of a header, footer or text watermark can't draw: Thai from the Thai
+/// face, as Type 3 glyphs, and everything else (Chinese, say) from the fallback chain Add text
+/// draws with, as a subset of only the characters used. The fonts are written once and added to
+/// each page the mark goes on.
 #[derive(Default)]
 pub(crate) struct MarkText {
     shaped: ShapedFonts,
+    /// The lines the standard font can't draw alone.
+    laid: BTreeMap<String, Vec<Part>>,
     /// The fonts, by the resource names the marked pages give them.
     fonts: Dict,
 }
 
+/// Whether the standard font leaves something of `line` to another face.
+fn needs_faces(line: &str) -> bool {
+    line.chars().any(|c| !pdfcraft_fonts::win_ansi_encodable(c))
+}
+
 impl MarkText {
-    /// The fonts for the Thai in `lines` (every line the mark draws, on any page), named so that
-    /// none of `pages` (of `all`) has the name already. Thai this build can't draw (it has no Thai
-    /// face, or the face lacks a character) is refused, saying what to do.
+    /// The fonts for `lines` (every line the mark draws, on any page) in a standard font of
+    /// `family`, named so that none of `pages` (of `all`) has the name already. Thai this build
+    /// can't draw (it has no Thai face, or the face lacks a character) is refused, saying what to
+    /// do; so is a character no face `faces` offers can draw.
     pub(crate) fn new<'a>(
         doc: &mut Document,
         all: &[pdfcraft_model::Page],
         pages: &[usize],
         lines: impl IntoIterator<Item = &'a str>,
+        family: added::Family,
+        faces: &dyn FaceResolver,
     ) -> Result<Self, EditError> {
-        let thai = |line: &str| thai_pieces(line).map_err(|e| EditError::Invalid(thai_message(e, line)));
-        let pieces = lines.into_iter().filter(|l| l.chars().any(is_thai)).map(thai).collect::<Result<Vec<_>, _>>()?;
-        if pieces.is_empty() {
+        let lines: BTreeSet<&str> = lines.into_iter().filter(|l| needs_faces(l)).collect();
+        if lines.is_empty() {
             return Ok(Self::default());
         }
+        let pieces = lines
+            .iter()
+            .map(|line| thai_pieces(line).map(|p| (*line, p)).map_err(|e| EditError::Invalid(thai_message(e, line))))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut taken = Dict::new();
         for page in pages.iter().filter_map(|&i| all.get(i)) {
             for (name, font) in crate::place::page_fonts(doc, page).iter() {
@@ -34,16 +73,101 @@ impl MarkText {
             }
         }
         let mut fonts = Dict::new();
-        let shaped =
-            ShapedFonts::new(clusters(pieces.iter().map(Vec::as_slice)), pdfcraft_fonts::shaped_glyph, &taken, &mut fonts, "PCTh", &mut |o| {
-                Object::Ref(doc.add(o))
-            })
-            .map_err(|(e, c)| EditError::Invalid(thai_message(e, &c.text)))?;
-        Ok(Self { shaped, fonts })
+        let shaped = ShapedFonts::new(
+            clusters(pieces.iter().map(|(_, p)| p.as_slice())),
+            pdfcraft_fonts::shaped_glyph,
+            &taken,
+            &mut fonts,
+            "PCTh",
+            &mut |o| Object::Ref(doc.add(o)),
+        )
+        .map_err(|(e, c)| EditError::Invalid(thai_message(e, &c.text)))?;
+
+        let chain = StandardChain::new(&lines.iter().copied().collect::<Vec<_>>().join("\n"), family, faces);
+        let standard = pieces.iter().flat_map(|(_, p)| p).filter_map(|p| match p {
+            Piece::Latin(s) => Some(s.as_str()),
+            Piece::Shaped(_) => None,
+        });
+        // Which glyphs each face gives, then one subset a face.
+        let mut glyphs: BTreeMap<FaceSlot, (FaceGlyphs, Vec<(u16, String)>)> = BTreeMap::new();
+        for text in standard {
+            for (slot, run) in chain.runs(text) {
+                if slot == FaceSlot::Primary {
+                    continue;
+                }
+                let Some(face) = chain.face(slot) else { return Err(super::place::undrawable(run.chars().next().unwrap_or(' '))) };
+                let entry = match glyphs.entry(slot) {
+                    std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(e) => {
+                        let read = FaceGlyphs::new(face).ok_or_else(|| EditError::Invalid(format!("the font {} can't be read", face.family)))?;
+                        e.insert((read, Vec::new()))
+                    }
+                };
+                let used = entry.0.cluster(run);
+                entry.1.extend(used);
+            }
+        }
+        let mut subsets: BTreeMap<FaceSlot, EmbeddedSubset> = BTreeMap::new();
+        for (slot, (_, used)) in &mut glyphs {
+            let Some(face) = chain.face(*slot) else { continue };
+            used.sort_by_key(|(g, _)| *g);
+            used.dedup_by_key(|(g, _)| *g);
+            // Not marked as a fallback: a mark's dialog offers no Chinese font to stand in for, so
+            // there is no substitution to report on every page the mark is on.
+            let mut own = Dict::new();
+            let mut subset = embed_subset(doc, &mut own, face, used, SubsetRole::Selected).map_err(EditError::Invalid)?;
+            let font = own.get(subset.resource.as_bytes()).cloned().ok_or_else(|| EditError::Invalid("the font could not be added".into()))?;
+            subset.resource = free_mark_font(&taken, &fonts);
+            fonts.set(subset.resource.clone().into_bytes(), font);
+            subsets.insert(*slot, subset);
+        }
+        let mut laid = BTreeMap::new();
+        for (line, pieces) in pieces {
+            let mut parts = Vec::new();
+            for piece in pieces {
+                let text = match piece {
+                    Piece::Shaped(clusters) => {
+                        parts.push(Part::Thai(clusters));
+                        continue;
+                    }
+                    Piece::Latin(text) => text,
+                };
+                for (slot, run) in chain.runs(&text) {
+                    parts.push(match (glyphs.get(&slot), subsets.get(&slot)) {
+                        (Some((read, _)), Some(subset)) => {
+                            let ids = read.cluster(run);
+                            Part::Face {
+                                resource: subset.resource.clone(),
+                                codes: ids.iter().filter_map(|(g, _)| subset.code(*g)).flatten().collect(),
+                                advance: ids.iter().map(|(g, _)| read.advance(*g)).sum(),
+                                placement: chain.placement(slot),
+                            }
+                        }
+                        _ => Part::Standard(run.to_owned()),
+                    });
+                }
+            }
+            laid.insert(line.to_owned(), parts);
+        }
+        Ok(Self { shaped, laid, fonts })
     }
 
-    /// Show `line` inside `BT … ET` from `x` on baseline `y` at `size`: its Thai from the fonts,
-    /// the rest in the page font `latin` (selected when `current` is `None`), `width` wide.
+    /// The width of `line` at `size`, `standard` measuring what the standard font draws.
+    pub(crate) fn width(&self, line: &str, size: f64, standard: impl Fn(&str, f64) -> f64) -> f64 {
+        let Some(parts) = self.laid.get(line) else { return standard(line, size) };
+        parts
+            .iter()
+            .map(|p| match p {
+                Part::Standard(s) => standard(s, size),
+                Part::Thai(clusters) => clusters.iter().map(|c| c.advance * size).sum(),
+                Part::Face { advance, placement, .. } => advance * placement.size(size),
+            })
+            .sum()
+    }
+
+    /// Show `line` inside `BT … ET` from `x` on baseline `y` at `size`: each part in its font,
+    /// the standard one being the page font `latin` (selected when `current` is `None`), `width`
+    /// wide.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn show(
         &self,
@@ -56,10 +180,28 @@ impl MarkText {
         width: impl Fn(&str) -> f64,
         current: &mut Option<usize>,
     ) {
-        let plain = || vec![Piece::Latin(line.into())];
-        // `new` shaped every line drawn, so this shapes.
-        let pieces = if self.fonts.is_empty() || !line.chars().any(is_thai) { plain() } else { thai_pieces(line).unwrap_or_else(|_| plain()) };
-        self.shaped.show_line(out, &pieces, x, y, size, latin, pdfcraft_fonts::win_ansi, width, current);
+        let standard = |out: &mut Vec<u8>, text: &str, pen: f64, current: &mut Option<usize>| {
+            self.shaped.show_line(out, &[Piece::Latin(text.into())], pen, y, size, latin, pdfcraft_fonts::win_ansi, &width, current);
+        };
+        let Some(parts) = self.laid.get(line) else { return standard(out, line, x, current) };
+        let mut pen = x;
+        for part in parts {
+            match part {
+                Part::Standard(s) => {
+                    standard(out, s, pen, current);
+                    pen += width(s);
+                }
+                Part::Thai(clusters) => pen = self.shaped.show(out, clusters, pen, y, size, 0.0, 0.0, current),
+                Part::Face { resource, codes, advance, placement } => {
+                    let (face_size, rise) = (placement.size(size), placement.rise(size));
+                    out.extend(format!("/{resource} {} Tf {} Ts 1 0 0 1 {} {} Tm <", n(face_size), n(rise), n(pen), n(y)).bytes());
+                    out.extend(codes.iter().flat_map(|b| format!("{b:02X}").into_bytes()));
+                    out.extend_from_slice(b"> Tj 0 Ts\n");
+                    *current = Some(OTHER_FONT);
+                    pen += advance * face_size;
+                }
+            }
+        }
     }
 
     /// Add the fonts to `page`'s own resources.
@@ -69,6 +211,73 @@ impl MarkText {
         }
         crate::place::add_page_fonts(doc, page, &self.fonts)
     }
+}
+
+/// The first `PCMk<n>` neither `taken` nor `fonts` has.
+fn free_mark_font(taken: &Dict, fonts: &Dict) -> String {
+    let mut k = taken.len().saturating_add(fonts.len());
+    loop {
+        let name = format!("{MARK_FONT_PREFIX}{k}");
+        if !taken.contains(name.as_bytes()) && !fonts.contains(name.as_bytes()) {
+            return name;
+        }
+        k = k.saturating_add(1);
+    }
+}
+
+/// Take the subsets written for marks ([`MARK_FONT_PREFIX`]) that `page`'s content no longer shows
+/// text with off the page, so that updating or removing a mark doesn't leave its fonts behind.
+pub(crate) fn drop_unused_fonts(doc: &mut Document, page: &pdfcraft_model::Page) -> Result<(), EditError> {
+    let is_mark = |name: &[u8]| name.starts_with(MARK_FONT_PREFIX.as_bytes());
+    let mut fonts = crate::place::page_fonts(doc, page);
+    let mut unused: BTreeSet<Vec<u8>> = fonts.iter().filter(|(name, _)| is_mark(name)).map(|(name, _)| name.clone()).collect();
+    if unused.is_empty() {
+        return Ok(());
+    }
+    for entry in crate::place::content_list(doc, page).iter() {
+        let shown = read(doc, entry, |o| {
+            let Object::Stream(s) = o else { return None };
+            s.decoded_within(pdfcraft_cos::MAX_PAGE_DECODED).ok()
+        });
+        // Content that can't be read may show text with any of them.
+        let Some(shown) = shown else { return Ok(()) };
+        for name in shown.split(|b| b.is_ascii_whitespace() || *b == b'/').filter(|w| is_mark(w)) {
+            unused.remove(name);
+        }
+    }
+    if unused.is_empty() {
+        return Ok(());
+    }
+    for name in &unused {
+        fonts.remove(name);
+    }
+    let mut res = page.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
+    res.set(b"Font".to_vec(), Object::Dict(fonts));
+    doc.update_dict(page.obj, |d| d.set(b"Resources".to_vec(), Object::Dict(res)))?;
+    Ok(())
+}
+
+/// Whether no fallback face may draw `c`: a control character, or a letter of a script that needs
+/// shaping (Arabic, Hebrew, combining marks), which would come out unjoined and in the wrong order.
+/// Thai has its own face.
+fn never_drawn(c: char) -> bool {
+    !pdfcraft_fonts::win_ansi_encodable(c) && !is_thai(c) && (c.is_control() || pdfcraft_fonts::source_shaping::required(c.encode_utf8(&mut [0; 4])))
+}
+
+/// The first character of a mark's `lines` that neither the standard font of `family`, the Thai
+/// face nor a face of the fallback chain draws, decided as [`MarkText::new`] draws them.
+fn first_undrawable_in<'a>(lines: impl Iterator<Item = &'a str>, family: added::Family, faces: &dyn FaceResolver) -> Option<char> {
+    lines.filter(|l| needs_faces(l)).find_map(|line| {
+        let Ok(pieces) = thai_pieces(line) else { return line.chars().find(|c| is_thai(*c) || never_drawn(*c)) };
+        if let Some(c) = line.chars().find(|c| never_drawn(*c)) {
+            return Some(c);
+        }
+        let chain = StandardChain::new(line, family, faces);
+        pieces.iter().find_map(|p| match p {
+            Piece::Latin(s) => chain.runs(s).into_iter().find(|(slot, _)| *slot == FaceSlot::None).and_then(|(_, run)| run.chars().next()),
+            Piece::Shaped(_) => None,
+        })
+    })
 }
 
 /// The kinds of page marks.
@@ -135,13 +344,19 @@ impl Default for HeaderFooter {
 }
 
 impl HeaderFooter {
-    /// The first character [`add_header_footer`] would refuse, because neither the standard
-    /// fonts nor (for Thai) the Thai face can draw it (#125). Tokens only add ASCII (Bates
-    /// prefixes and suffixes are part of the template), so checking the templates, split as
+    /// The first character [`add_header_footer`](crate::add_header_footer) would refuse, because
+    /// neither the standard fonts, the Thai face nor a bundled fallback face can draw it (#125).
+    pub fn first_undrawable(&self) -> Option<char> {
+        self.first_undrawable_with(&BundledOnly)
+    }
+
+    /// [`first_undrawable`](Self::first_undrawable) with the fallback faces `faces` offers, as
+    /// [`add_header_footer_with`](crate::add_header_footer_with) draws them. Tokens only add ASCII
+    /// (Bates prefixes and suffixes are part of the template), so checking the templates, split as
     /// `expand`'s output is, covers every page (and a `\r` that would be drawn is refused too).
     /// The dialog asks this too, so its preview never offers text that applying refuses (#2013).
-    pub fn first_undrawable(&self) -> Option<char> {
-        self.text.iter().flat_map(|t| t.lines()).find_map(first_undrawable_in_line)
+    pub fn first_undrawable_with(&self, faces: &dyn FaceResolver) -> Option<char> {
+        first_undrawable_in(self.text.iter().flat_map(|t| t.lines()), self.font, faces)
     }
 
     /// The room the header and the footer take at the top and the bottom of a page, in points:
@@ -196,8 +411,10 @@ fn numbers<const N: usize>(doc: &Document, o: &Object) -> Option<[f64; N]> {
 }
 
 impl HeaderFooter {
-    /// Why [`add_header_footer`] refuses these settings, if it does. A recorded header and footer
-    /// is listed only when it passes too, so every one Update offers is one OK can apply.
+    /// Why [`add_header_footer`](crate::add_header_footer) refuses these settings whatever fonts
+    /// there are, if it does. A recorded header and footer is listed only when it passes too. Its
+    /// characters may still need a face this computer lacks: it is listed all the same, so it can be
+    /// reworded or removed here, and the dialog says which character it can't draw.
     pub(crate) fn check(&self) -> Result<(), EditError> {
         if self.text.iter().all(|t| t.trim().is_empty()) {
             return Err(EditError::Invalid("type the header or footer text first".into()));
@@ -207,7 +424,7 @@ impl HeaderFooter {
         if self.text.iter().any(|t| pdfcraft_cos::PdfString::text(t).bytes.len() > MAX_RECORDED_TEXT) {
             return Err(EditError::Invalid(format!("a header or footer box can hold at most {} KB of text", MAX_RECORDED_TEXT / 1024)));
         }
-        if let Some(c) = self.first_undrawable() {
+        if let Some(c) = self.text.iter().flat_map(|t| t.lines()).flat_map(str::chars).find(|c| never_drawn(*c)) {
             return Err(super::place::undrawable(c));
         }
         if !(self.font_size.is_finite() && self.font_size > 0.0 && self.font_size <= 200.0 && self.margins.iter().all(|m| m.is_finite() && *m >= 0.0))
@@ -369,13 +586,19 @@ pub struct Watermark {
 }
 
 impl Watermark {
-    /// The first character of a text watermark [`add_watermark`] would refuse, because neither
-    /// the standard fonts nor (for Thai) the Thai face can draw it (#125). A picture watermark
-    /// draws no text.
+    /// The first character of a text watermark [`add_watermark`](crate::add_watermark) would
+    /// refuse, because neither the standard fonts, the Thai face nor a bundled fallback face can
+    /// draw it (#125). A picture watermark draws no text.
     pub fn first_undrawable(&self) -> Option<char> {
+        self.first_undrawable_with(&BundledOnly)
+    }
+
+    /// [`first_undrawable`](Self::first_undrawable) with the fallback faces `faces` offers, as
+    /// [`add_watermark_with`](crate::add_watermark_with) draws them.
+    pub fn first_undrawable_with(&self, faces: &dyn FaceResolver) -> Option<char> {
         match self.source {
             Some(_) => None,
-            None => self.text.trim().lines().find_map(first_undrawable_in_line),
+            None => first_undrawable_in(self.text.trim().lines(), added::Family::Helvetica, faces),
         }
     }
 }

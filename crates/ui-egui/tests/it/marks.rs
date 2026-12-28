@@ -358,6 +358,33 @@ fn watermark_and_background_dialogs() {
     assert_eq!(marks(&h).len(), 2);
 }
 
+/// Chinese typed in the watermark and header dialogs is accepted, and applied as typed.
+#[test]
+fn chinese_is_typed_and_applied_in_the_watermark_and_header_dialogs() {
+    let draws = |text: &str| pdfcraft_fonts::bundled_faces().any(|f| pdfcraft_fonts::embedding::covers(f.bytes, text));
+    let mut h = harness();
+    h.execute("edit.watermark");
+    h.steps(2);
+    type_into(&mut h, WATERMARK_TEXT, "機密文件");
+    assert_eq!(ok_disabled(&h), !draws("機密文件"), "refused only when no face of this build draws it");
+    if ok_disabled(&h) {
+        return;
+    }
+    h.get_by_label("OK").click();
+    h.steps(3);
+    h.execute("edit.header_footer");
+    h.steps(3);
+    type_into(&mut h, BOX_LABELS[4], "第 <<1>> 頁");
+    h.get_by_label("OK").click();
+    h.steps(4);
+    assert_eq!(marks(&h).len(), 2);
+    assert_eq!(header_texts(&h).len(), 1);
+    let app = h.state();
+    let doc = app.session.get(app.views[0].id).unwrap();
+    let lines: Vec<String> = doc.text_lines(1).iter().map(|l| l.text.clone()).collect();
+    assert!(lines.iter().any(|l| l == "第 2 頁"), "{lines:?}");
+}
+
 #[test]
 fn backgrounds_and_watermarks_from_a_file() {
     let files = Arc::new(craft::host::ScriptedFiles::answering([craft::host::Picked::Contents(vec![("letterhead.pdf".into(), FIXTURE.to_vec())])]));

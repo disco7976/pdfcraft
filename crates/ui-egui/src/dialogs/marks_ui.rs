@@ -496,12 +496,12 @@ fn step_preview(pages: &[usize], shown: usize, forward: bool) -> Option<usize> {
     if forward { pages.iter().copied().find(|&p| p > shown) } else { pages.iter().rev().copied().find(|&p| p < shown) }
 }
 
-/// The first character of the dialog's text that applying would refuse (the standard fonts can't
-/// draw it), as the engine decides it. Pictures draw no text.
-fn undrawable(kind: MarkKind, d: &MarksDraft) -> Option<char> {
+/// The first character of the dialog's text that applying would refuse (neither the standard fonts
+/// nor `faces`, the session's, draw it), as the engine decides it. Pictures draw no text.
+fn undrawable(kind: MarkKind, d: &MarksDraft, faces: &dyn pdfcraft_fonts::FaceResolver) -> Option<char> {
     match kind {
-        MarkKind::HeaderFooter => d.hf.first_undrawable(),
-        MarkKind::Watermark if !d.use_file => d.wm.first_undrawable(),
+        MarkKind::HeaderFooter => d.hf.first_undrawable_with(faces),
+        MarkKind::Watermark if !d.use_file => d.wm.first_undrawable_with(faces),
         MarkKind::Watermark | MarkKind::Background | MarkKind::PrinterMarks => None,
     }
 }
@@ -718,9 +718,9 @@ struct Notes {
 
 /// The notes for the draft `d` read from the dialog's values; `has_file` is whether the file row
 /// holds a name.
-fn notes_of(kind: MarkKind, d: &MarksDraft, has_file: bool, g: &Geometry, selection: &[usize]) -> Notes {
+fn notes_of(kind: MarkKind, d: &MarksDraft, has_file: bool, g: &Geometry, selection: &[usize], faces: &dyn pdfcraft_fonts::FaceResolver) -> Notes {
     let applies = d.pages(g.count, g.current, selection).len();
-    let refused = undrawable(kind, d);
+    let refused = undrawable(kind, d, faces);
     let ready = refused.is_none()
         && match kind {
             MarkKind::HeaderFooter => d.hf.text.iter().any(|x| !x.trim().is_empty()),
@@ -1240,7 +1240,10 @@ fn overlay(kind: MarkKind, d: &MarksDraft, size: (f64, f64), over: Option<egui::
                     return;
                 }
                 let size = if fit {
-                    (r.width().hypot(r.height()) * 0.5 / (text.len().max(1) as f32 * 0.55)).clamp(6.0, 80.0)
+                    // As the engine fits it: the widest line about half the page's diagonal, whatever its script.
+                    const PROBE: f32 = 32.0;
+                    let widest = p.layout_no_wrap(text.to_string(), egui::FontId::proportional(PROBE), Color32::BLACK).size().x / PROBE;
+                    (r.width().hypot(r.height()) * 0.5 / widest.max(0.01)).clamp(6.0, 80.0)
                 } else {
                     (wm.font_size as f32 * s).max(5.0)
                 };
@@ -1292,13 +1295,19 @@ impl PdfCraftApp {
         let base = self.marks_draft.clone();
         let which = which_choices(&base);
         let heading = title(kind, replace);
+        // Text beyond the standard fonts (Chinese, say) is drawn with the installed faces, as Add text draws it.
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(kind, MarkKind::HeaderFooter | MarkKind::Watermark) {
+            self.want_fallback_faces();
+        }
+        let faces = self.session.text_faces();
         // Passed inline: a closure made apart from the call gets one lifetime for its argument and result.
         // PLAN: assumed `self.dialogs: DialogHost`, `self.host`/`self.wake` (pdf-hub-w1 note 11)
         let mut dialog = HostedParamDialog::new(ctx, dialog_key(kind), fields, move |fields: &mut DialogFields| {
             let mut draft = base.clone();
             read_fields(&mut draft, fields, kind, &units);
             let has_file = fields.text("file.path").is_some_and(|p| !p.is_empty());
-            let notes = notes_of(kind, &draft, has_file, &geometry, &selection);
+            let notes = notes_of(kind, &draft, has_file, &geometry, &selection, &*faces);
             let applies = notes.applies;
             let refusal = notes.reason.clone();
             let alone = draft.removed_alone(kind).is_some();
@@ -1660,16 +1669,17 @@ mod tests {
 
     #[test]
     fn text_applying_would_refuse_is_caught_in_the_dialog() {
+        let none = pdfcraft_fonts::BundledOnly;
         let mut d = MarksDraft::default();
-        d.hf.text[5] = "Страница <<1>> из <<n>> / Page <<1>> of <<n>>".into();
-        assert_eq!(undrawable(MarkKind::HeaderFooter, &d), Some('С'), "#2013: refused before OK, not after");
+        d.hf.text[5] = "עמוד <<1>> / Page <<1>> of <<n>>".into();
+        assert_eq!(undrawable(MarkKind::HeaderFooter, &d, &none), Some('ע'), "#2013: refused before OK, not after");
         d.hf.text[5] = "Page <<1>> of <<n>> — café".into();
-        assert_eq!(undrawable(MarkKind::HeaderFooter, &d), None);
-        d.wm.text = "ΑΠΟΡΡΗΤΟ".into();
-        assert_eq!(undrawable(MarkKind::Watermark, &d), Some('Α'));
+        assert_eq!(undrawable(MarkKind::HeaderFooter, &d, &none), None);
+        d.wm.text = "سري".into();
+        assert_eq!(undrawable(MarkKind::Watermark, &d, &none), Some('س'));
         d.use_file = true;
-        assert_eq!(undrawable(MarkKind::Watermark, &d), None, "a picture watermark draws no text");
-        assert_eq!(undrawable(MarkKind::Background, &d), None);
+        assert_eq!(undrawable(MarkKind::Watermark, &d, &none), None, "a picture watermark draws no text");
+        assert_eq!(undrawable(MarkKind::Background, &d, &none), None);
     }
 
     /// The runs a phrase lists, from "Pages 1-3, 6".
