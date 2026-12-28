@@ -40,6 +40,33 @@ Linux, Flatpak, FreeBSD and web jobs build and check everything, the signing job
 environment's branch rule, and the draft-release job (which needs them) is skipped, so nothing is
 published (`gh workflow run release.yml --ref <branch>`).
 
+## SXPDF: signing a release for the in-app update
+
+An installed SXPDF downloads and installs a release by itself only when that release is signed with a
+key from `packaging/update-keys.txt`, as it was when the installed copy was built. This key costs
+nothing and is not a Windows certificate: per-machine installs still show Windows' permission prompt
+with an unknown publisher.
+
+Once, before the first such release:
+
+```sh
+cargo xtask update-key <file outside this repository>   # run twice: one key for releases, one kept offline
+```
+
+Commit `packaging/update-keys.txt`. Never commit, upload or send the key files. If both are lost,
+installed copies can't update themselves and every user has to install the next version by hand.
+
+For each release, after `packaging/windows/package.ps1`:
+
+```sh
+cargo xtask update-sign <folder with the msi and zip> <key file>
+```
+
+Upload the MSI, the portable zip, `SHA256SUMS.txt` and `SHA256SUMS.txt.sig` to the draft, then publish.
+Don't replace any of the four afterwards: the signature covers the exact files. A release without the
+signature still shows as a new version, but only opens the download page. Copies up to 0.23.2 have no
+key, so they need one last manual update.
+
 ## What gets built
 
 | Platform | Artifacts | Built on |

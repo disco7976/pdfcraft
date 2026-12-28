@@ -1,0 +1,7 @@
+# The public Ed25519 keys SXPDF's releases are signed with, built into the app (UPDATE_APP in
+# crates/ui-egui/src/lib.rs). An installed SXPDF only installs an update signed by a key that was
+# in this file when that copy was built, so a new key must ship in a release signed by an old one.
+#
+# `cargo xtask update-key <file>` makes a key, keeps the private part in <file> outside this
+# repository, and adds its public line here. Keep two: one for releases and one stored offline, in
+# case the first is lost. With no key here SXPDF only offers the download page.

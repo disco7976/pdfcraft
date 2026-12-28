@@ -221,4 +221,9 @@ if ($Arch -ne 'arm64' -or $HostArch -eq 'arm64') {
 } else {
   Write-Output "skipping sxpdf-cli --version: an $Arch build doesn't run on this $HostArch machine"
 }
+if (-not (Get-Content (Join-Path $Root 'packaging\update-keys.txt') | Where-Object { $_ -match '^[0-9a-f]{64}' })) {
+  Write-Warning 'packaging\update-keys.txt has no key: this build only offers the download page and never updates itself (cargo xtask update-key)'
+}
 Get-Item $Msi, $Zip | Format-Table Name, Length
+Write-Output "Next: cargo xtask update-sign `"$Dist`" <key file>, then upload the four files."
+

@@ -23,7 +23,7 @@ use crate::release::Release;
 use crate::self_update::{Outcome, Restart};
 use crate::stack_dialogs::{UpdateChoice, UpdatePromptDialog};
 use crate::translate::{Note, Translate, english};
-use crate::{App, CheckError, Http, Paths, Platform, Stop, check_for_update, self_update};
+use crate::{App, CheckError, Http, JobPhase, Paths, Platform, Stop, check_for_update, self_update};
 
 /// Asks for the newest release (blocking; it runs on its own thread). Tests stand in for the network
 /// with one; without it the check asks GitHub.
@@ -152,6 +152,52 @@ impl Offer {
     }
 }
 
+/// SXPDF patch: what the app and its installation worker share while it runs.
+#[derive(Debug, Default)]
+struct Job {
+    /// What the worker is doing.
+    phase: Mutex<Option<JobPhase>>,
+    /// Stops the download.
+    stop: Stop,
+}
+
+impl Job {
+    fn set(&self, phase: JobPhase) {
+        *self.phase.lock().unwrap_or_else(PoisonError::into_inner) = Some(phase);
+    }
+
+    fn phase(&self) -> Option<JobPhase> {
+        *self.phase.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the user can still stop it: until the download is checked, and on Windows until the
+    /// app closes, since nothing installs before that.
+    fn stoppable(&self) -> bool {
+        cfg!(windows) || matches!(self.phase(), None | Some(JobPhase::Downloading { .. } | JobPhase::Reconnecting { .. }))
+    }
+}
+
+/// SXPDF patch: the progress line of an installation.
+fn progress_note(phase: JobPhase) -> Note {
+    let megabytes = |bytes: u64| (bytes / 1_000_000).to_string();
+    match phase {
+        JobPhase::Downloading { done, total } if total > 0 => {
+            let percent = (done.min(total).saturating_mul(100) / total).to_string();
+            Note::new(
+                "Downloading the update… {percent}% ({done} of {total} MB)",
+                &[("percent", &percent), ("done", &megabytes(done)), ("total", &megabytes(total))],
+            )
+        }
+        JobPhase::Downloading { done, .. } => Note::new("Downloading the update… {done} MB", &[("done", &megabytes(done))]),
+        JobPhase::Reconnecting { .. } => Note::new("The connection dropped. Reconnecting…", &[]),
+        JobPhase::Verifying => Note::new("Checking the update…", &[]),
+        JobPhase::Waiting | JobPhase::Installing | JobPhase::Removing => Note::new("Preparing to install…", &[]),
+    }
+}
+
+/// SXPDF patch: words the English reason of a failure for the user ([`Updater::with_reasons`]).
+pub type Reasons = fn(&str) -> String;
+
 /// Why an installation failed: the installer's own words, shown as they are, or the updater's,
 /// shown in the interface language.
 #[derive(Debug)]
@@ -183,6 +229,10 @@ impl Failure {
 /// Logs a failed update and records it under `paths`, so that the next start reports it
 /// ([`Status::InstallFailed`]). Used at the exit, where no prompt can show the reason.
 fn record(app: &App, paths: Option<&Paths>, reason: &str) {
+    // SXPDF patch: a download that only stopped goes on at the next try.
+    if reason == crate::protocol::PAUSED {
+        return;
+    }
     log::warn!("{} self-update failed: {reason}", app.name);
     if let Some(paths) = paths {
         self_update::record_failure(paths, reason);
@@ -261,6 +311,12 @@ pub struct Updater {
     managed: Option<Choice>,
     /// Puts the prompt and its messages in the interface language ([`crate::translate`]).
     translate: Translate,
+    /// SXPDF patch: the running installation's progress and stop switch.
+    job: Arc<Job>,
+    /// SXPDF patch: the user stopped the running installation; it ends without a word.
+    stopped: bool,
+    /// SXPDF patch: words a failure's reason ([`Updater::with_reasons`]).
+    reasons: Reasons,
 }
 
 impl Updater {
@@ -295,6 +351,9 @@ impl Updater {
             pins_path: None,
             managed: None,
             translate: english,
+            job: Arc::default(),
+            stopped: false,
+            reasons: str::to_owned,
         }
     }
 
@@ -307,13 +366,26 @@ impl Updater {
         self
     }
 
+    /// SXPDF patch: words the reasons of failures with `reasons`, in the app's interface language.
+    /// The English reason still goes to the log and to the record the next start reads.
+    #[must_use]
+    pub fn with_reasons(mut self, reasons: Reasons) -> Self {
+        self.reasons = reasons;
+        self
+    }
+
+    /// [`failed_note`] with the reason worded for the user.
+    fn failure_note(&self, reason: &str) -> Note {
+        failed_note(&(self.reasons)(reason))
+    }
+
     /// Opens the prompt offering `release`; `installs_itself` says whether this copy can install it
     /// itself ([`can_install_itself`]). A failed update offered again says why the last attempt
     /// failed, once.
     fn open_offer(&mut self, release: Release, installs_itself: bool) {
         let mut offer = Offer::new(release, installs_itself);
         if let Some(reason) = self.failed_reason.take() {
-            offer.message = Some(Message::Note(failed_note(&reason)));
+            offer.message = Some(Message::Note(self.failure_note(&reason)));
         }
         self.prompt = Some(offer);
     }
@@ -600,10 +672,11 @@ impl Updater {
             let reason = reason.trim().to_owned();
             self.installed = false;
             self.close_wanted = false;
+            let note = self.failure_note(&reason);
             match &mut self.prompt {
                 Some(offer) => {
                     offer.ready = false;
-                    offer.message = Some(Message::Note(failed_note(&reason)));
+                    offer.message = Some(Message::Note(note));
                 }
                 // The next prompt that offers the update says why.
                 None => self.failed_reason = Some(reason.clone()),
@@ -651,7 +724,7 @@ impl Updater {
                     // A prompt the app opened before (`offer`) says why the last update failed.
                     Some(offer) => {
                         if let Some(reason) = self.failed_reason.take() {
-                            offer.message = Some(Message::Note(failed_note(&reason)));
+                            offer.message = Some(Message::Note(failed_note(&(self.reasons)(&reason))));
                         }
                     }
                 }
@@ -731,7 +804,11 @@ impl Updater {
             };
             if let Some(outcome) = outcome {
                 let release = self.install.take().map(|(_, release)| release);
+                let stopped = std::mem::take(&mut self.stopped);
                 match outcome {
+                    // SXPDF patch: the user stopped it. Nothing installs, not even one that was
+                    // ready by then, and what was downloaded waits for the next try.
+                    _ if stopped => log::info!("{} self-update stopped by the user", self.app.name),
                     Ok(restart) => {
                         self.installed = true;
                         self.restart = release.map(|release| (restart, release));
@@ -768,7 +845,7 @@ impl Updater {
                         }
                         if let Some(offer) = &mut self.prompt {
                             offer.message = Some(match failure {
-                                Failure::Installer(e) => Message::Installer(e),
+                                Failure::Installer(e) => Message::Installer((self.reasons)(&e)),
                                 Failure::Updater(note) => Message::Note(note),
                             });
                         }
@@ -852,6 +929,11 @@ impl Updater {
                     self.prompt = None;
                 }
                 UpdateChoice::Later => {
+                    // SXPDF patch: while it still downloads, the button stops it.
+                    if self.install.is_some() && self.job.stoppable() {
+                        self.job.stop.pause();
+                        self.stopped = true;
+                    }
                     // An installation carries on and reports through `tick`. A ready update drops the
                     // close it asked for: it installs at the exit, or Restart to Update asks again.
                     self.prompt = None;
@@ -867,13 +949,19 @@ impl Updater {
     fn sync(&mut self, dialogs: &mut DialogHost) {
         let Some(offer) = &self.prompt else { return };
         let (installing, message) = (self.install.is_some(), offer.text(self.translate));
+        let progress = self.job.phase().filter(|_| installing).map(|phase| progress_note(phase).translated(self.translate));
+        let stoppable = installing && self.job.stoppable();
         if offer.shown {
             if let Some(dialog) = dialogs.get_mut_by_id::<UpdatePromptDialog>(prompt_id()) {
                 offer.feed(dialog, installing, message);
+                dialog.set_progress(progress, stoppable);
             }
         } else if !self.stale {
-            let mut dialog = UpdatePromptDialog::new(offer.release.clone(), self.version.clone(), offer.installs_itself);
+            let mut dialog = UpdatePromptDialog::new(offer.release.clone(), self.version.clone(), offer.installs_itself)
+                .for_app(self.app)
+                .with_permission_note(offer.installs_itself && self_update::asks_permission(self.app));
             offer.feed(&mut dialog, installing, message);
+            dialog.set_progress(progress, stoppable);
             dialogs.enqueue(StartupStage::Update, dialog);
             if let Some(offer) = &mut self.prompt {
                 offer.shown = true;
@@ -899,6 +987,8 @@ impl Updater {
         // An installation that finished since the last `tick`, or whose worker ended without a word.
         // One still running is let go: it now reports through `deliver` alone.
         if let Some((rx, release)) = self.install.take()
+            // SXPDF patch: one the user stopped installs nothing and has nothing to report.
+            && !self.stopped
             && let Some(outcome) = match rx.try_recv() {
                 Ok(outcome) => Some(outcome),
                 Err(TryRecvError::Empty) => None,
@@ -1015,8 +1105,10 @@ impl Updater {
         let (app, version, release) = (self.app, self.version.clone(), offer.release.clone());
         let worker_release = release.clone();
         let exiting = handoff(&mut self.exiting);
+        self.job = Arc::default();
+        let job = Arc::clone(&self.job);
         let spawned = std::thread::Builder::new().name("self-update".into()).spawn(move || {
-            let run = || install(app, &installed, worker_release, &version).map_err(Failure::Installer);
+            let run = || install(app, &installed, worker_release, &version, &job).map_err(Failure::Installer);
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|_| Err(Failure::panicked()));
             deliver(app, &tx, &exiting, paths.as_ref(), outcome);
         });
@@ -1139,7 +1231,7 @@ impl Updater {
     }
 }
 
-fn install(app: &'static App, installed: &self_update::Install, mut release: Release, version: &str) -> Result<Restart, String> {
+fn install(app: &'static App, installed: &self_update::Install, mut release: Release, version: &str, job: &Job) -> Result<Restart, String> {
     let http = Http::new(&format!("{}/Update", app.name)).map_err(|e| format!("could not initialize HTTP: {e}"))?;
     if release.assets.is_empty()
         && let Some(full) = check_for_update(app, &http, version).map_err(|e| format!("could not fetch release assets: {e}"))?
@@ -1148,7 +1240,7 @@ fn install(app: &'static App, installed: &self_update::Install, mut release: Rel
     }
     let paths = Paths::for_app(app).map_err(|e| format!("could not find paths: {e}"))?;
     let platform = Platform::current().ok_or("unsupported platform for self update")?;
-    self_update::prepare_update(app, installed, &release, platform, &http, &paths, &Stop::default(), &mut |_| {}, &|| Ok(()), Some(version))
+    self_update::prepare_update(app, installed, &release, platform, &http, &paths, &job.stop, &mut |phase| job.set(phase), &|| Ok(()), Some(version))
 }
 
 /// Download in the prompt: the release page, when it is a safe web link (an app may build its

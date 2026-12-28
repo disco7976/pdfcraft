@@ -25,6 +25,14 @@ pub struct App {
     pub developer: &'static str,
     /// Existing package identity when it differs from the suite's `ai.storyteller.<id>` convention.
     pub bundle_id_override: Option<&'static str>,
+    /// SXPDF patch: the public keys its releases are signed with, one per line (see
+    /// [`crate::signed`]). Empty: updates are checked by their Authenticode publisher.
+    pub release_keys: &'static str,
+    /// SXPDF patch: the `Publisher` its MSI registers, when it isn't the suite's.
+    pub msi_publisher: Option<&'static str>,
+    /// SXPDF patch: an MSI update keeps a per-user copy per-user, instead of moving it to an
+    /// install for everyone.
+    pub keeps_msi_scope: bool,
 }
 
 /// The developer of every app in the storytold organisation.
@@ -44,6 +52,9 @@ impl App {
             accent: None,
             developer: DEVELOPER,
             bundle_id_override: None,
+            release_keys: "",
+            msi_publisher: None,
+            keeps_msi_scope: false,
         }
     }
 

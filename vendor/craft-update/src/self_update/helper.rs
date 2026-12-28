@@ -107,7 +107,7 @@ pub fn finish(app: &App, args: &[OsString]) -> Option<Result<(), String>> {
         Err(e) => return Some(Err(e)),
     };
     // Nothing runs unless this is the app's own update, signed like this helper.
-    if let Err(e) = check_helper(app, &me, &paths, &exe, &step).and_then(|()| signed_like(app, &me, &exe)) {
+    if let Err(e) = check_helper(app, &me, &paths, &exe, &step).and_then(|()| trusted_program(app, &me, &exe)) {
         record_failure(&paths, &e);
         return Some(Err(e));
     }
@@ -116,7 +116,7 @@ pub fn finish(app: &App, args: &[OsString]) -> Option<Result<(), String>> {
         && matches!(crate::msi_copy::windows::find(app, &exe), Some(crate::msi_copy::MsiCopy::Registered { .. }));
     let wait = |pid| process::wait_for_exit(pid, std::time::Duration::from_secs(60));
     let start = |exe: &Path| {
-        signed_like(app, &me, exe)
+        trusted_program(app, &me, exe)
             .and_then(|()| process::spawn_detached(std::process::Command::new(exe)).map_err(|e| format!("couldn't start {} ({e})", exe.display())))
     };
     Some(finish_step(app, &me, &paths, pid, exe, &step, registered, &wait, &start))
@@ -348,12 +348,12 @@ pub(super) fn own_executable(app: &App, exe: &Path) -> Result<(), String> {
 pub(super) fn windows_precheck(app: &App, install: &Install, paths: &Paths) -> Result<(), String> {
     let me = std::env::current_exe().map_err(|e| format!("couldn't find this program ({e})"))?;
     match install {
-        Install::Msi(exe) => signed_like(app, &me, exe)
+        Install::Msi(exe) => trusted_program(app, &me, exe)
             .and_then(|()| msi_step(app, exe).map(drop))
             .and_then(|()| own_executable(app, exe))
             .and_then(|()| same_cache_as_helper(app, paths, exe)),
         Install::Portable(exe) | Install::Standalone(exe) => {
-            signed_like(app, &me, exe).and_then(|()| own_executable(app, exe)).and_then(|()| same_cache_as_helper(app, paths, exe))
+            trusted_program(app, &me, exe).and_then(|()| own_executable(app, exe)).and_then(|()| same_cache_as_helper(app, paths, exe))
         }
         _ => Ok(()),
     }
@@ -363,6 +363,9 @@ pub(super) fn windows_precheck(app: &App, install: &Install, paths: &Paths) -> R
 /// signed by this program's publisher.
 #[cfg(windows)]
 pub(super) fn windows_check_download(app: &App, install: &Install, download: &Path) -> Result<(), String> {
+    if crate::signed::enabled(app) {
+        return crate::signed::open_checked(app, download).map(drop);
+    }
     match install {
         Install::Msi(_) => {
             let me = std::env::current_exe().map_err(|e| format!("couldn't find this program ({e})"))?;
@@ -397,6 +400,20 @@ pub(super) fn signed_like(app: &App, reference: &Path, file: &Path) -> Result<()
     let ours = publisher(reference).map_err(|e| format!("this copy of {} isn't signed ({e}), so it doesn't install updates", app.name))?;
     let theirs = publisher(file).map_err(|e| format!("{} isn't signed ({e})", file.display()))?;
     if ours == theirs { Ok(()) } else { Err(format!("{} isn't signed by {}'s publisher", file.display(), app.name)) }
+}
+
+/// SXPDF patch: accepts an installed program of `app`: signed like `reference`, or any copy the
+/// caller found installed when the app's downloads are checked with its release keys.
+#[cfg(windows)]
+fn trusted_program(app: &App, reference: &Path, file: &Path) -> Result<(), String> {
+    if crate::signed::enabled(app) { Ok(()) } else { signed_like(app, reference, file) }
+}
+
+/// SXPDF patch: accepts a downloaded file: vouched for by the release key, whose handle then keeps
+/// it unchanged while it installs, or else signed like `reference`.
+#[cfg(windows)]
+fn trusted_download(app: &App, reference: &Path, file: &Path) -> Result<Option<std::fs::File>, String> {
+    if crate::signed::enabled(app) { crate::signed::open_checked(app, file).map(Some) } else { signed_like(app, reference, file).map(|()| None) }
 }
 
 /// Whether `file` is a Windows program or library (it starts with the `MZ` header), whatever its
@@ -463,11 +480,20 @@ pub(super) fn step_after_wait(app: &App, reference: &Path, pid: u32, exe: &Path,
         match step {
             Finish::Msi(msi) | Finish::QuietMsi(msi) => {
                 let quiet = matches!(step, Finish::QuietMsi(_));
-                signed_like(app, reference, msi)
-                    .and_then(|()| msi_step(app, exe))
-                    .and_then(|step| crate::msi_migrate::windows::run_with_ui(msi, &step, quiet))
+                trusted_download(app, reference, msi).and_then(|held| {
+                    let step = msi_step(app, exe)?;
+                    let done = crate::msi_migrate::windows::run_with_ui(msi, &step, quiet);
+                    drop(held);
+                    done
+                })
             }
             Finish::Portable { zip, tmp } => match (exe.parent(), exe.file_name()) {
+                // SXPDF patch: the release key vouches for the whole zip.
+                (Some(dir), Some(executable)) if crate::signed::enabled(app) => trusted_download(app, reference, zip).and_then(|held| {
+                    let done = crate::portable::unpack_over(zip, tmp, dir, executable, &|_| Ok(()));
+                    drop(held);
+                    done
+                }),
                 (Some(dir), Some(executable)) => crate::portable::unpack_over(zip, tmp, dir, executable, &|file| {
                     // The expected executable must be signed even when its contents aren't a PE file.
                     if file.file_name() == Some(executable) || is_program(file) { signed_like(app, reference, file) } else { Ok(()) }

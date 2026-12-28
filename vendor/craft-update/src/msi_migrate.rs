@@ -127,6 +127,10 @@ pub(crate) mod windows {
     /// The step for `exe`'s update, asking Windows Installer for its context.
     pub(crate) fn step(app: &App, exe: &Path) -> Result<Step, String> {
         let resolved = crate::msi_copy::windows::resolve(app, exe)?;
+        // SXPDF patch: updated where it is, for whom it is installed.
+        if app.keeps_msi_scope {
+            return Ok(Step::Update(resolved.map_or(&[][..], |(scope, _)| scope_arguments(scope))));
+        }
         let dir = exe.parent().ok_or_else(|| format!("{} isn't in a folder", app.name))?;
         let dir = dunce::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
         // Resolved like `dir`, whole path at a time, so a profile or a default folder reached

@@ -49,6 +49,22 @@ pub(super) fn marker(paths: &Paths) -> PathBuf {
     paths.data.join("self-update.txt")
 }
 
+/// SXPDF patch: whether Windows asks for an administrator's permission to update this copy (an
+/// MSI install for everyone). Reads the registry only.
+pub fn asks_permission(app: &App) -> bool {
+    #[cfg(windows)]
+    {
+        use crate::msi_context::MsiScope;
+        use crate::msi_copy::{MsiCopy, windows::find};
+        std::env::current_exe().is_ok_and(|exe| matches!(find(app, &exe), Some(MsiCopy::Registered { hive: MsiScope::PerMachine })))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        false
+    }
+}
+
 /// How this copy is installed, if it's one the app knows how to replace.
 pub fn current(app: &App) -> Option<Install> {
     let exe = std::env::current_exe().ok()?;
@@ -151,7 +167,7 @@ pub fn is_self_updating(app: &App) -> bool {
 /// installs nothing for an unsigned copy, so only a signed one is offered the update; [`DEV_VAR`]
 /// still offers it, to try the self-update.
 pub(super) fn can_self_update_at(app: &App, exe: &Path, opted_in: bool) -> bool {
-    current_at(app, exe, opted_in).is_some() && (opted_in || is_signed(exe))
+    current_at(app, exe, opted_in).is_some() && (opted_in || crate::signed::enabled(app) || is_signed(exe))
 }
 
 /// Whether `exe` carries a valid Authenticode signature.
@@ -190,7 +206,7 @@ pub(super) fn release_installs_at(app: &App, exe: &Path, opted_in: bool, release
 pub(super) fn installs_from(app: &App, install: &Install, release: &Release, platform: Option<Platform>) -> bool {
     match (install, platform) {
         (Install::Standalone(_), Some(platform)) if platform.os == crate::Os::MacOs => {
-            release.assets.is_empty() || pick_asset(release, &[app.id], platform, &[install.kind()]).is_some()
+            release.assets.is_empty() || pick_asset(release, &app.stems().collect::<Vec<_>>(), platform, &[install.kind()]).is_some()
         }
         _ => true,
     }
@@ -500,6 +516,11 @@ pub(super) fn detect(app: &App, exe: &Path) -> Option<Install> {
     }
     // scoop, winget, Chocolatey and the Store own their copies; an in-place replace leaves their record stale
     if windows_package_manager_owns(exe) {
+        return None;
+    }
+    // SXPDF patch: a loose program gets the download page. Unpacking the portable package around
+    // it would fill whatever folder it sits in and move its settings.
+    if crate::signed::enabled(app) {
         return None;
     }
     if exe.is_file() {

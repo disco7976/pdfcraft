@@ -102,7 +102,7 @@ use replace::unmark_unless_scheduled;
 #[cfg(not(windows))]
 use replace::{after_install, keep_download, mark_installed};
 
-pub use detect::{DEV_VAR, PRETEND_VAR, current, current_version, is_self_updating, just_updated_to, release_installs};
+pub use detect::{DEV_VAR, PRETEND_VAR, asks_permission, current, current_version, is_self_updating, just_updated_to, release_installs};
 #[cfg(feature = "ui")]
 pub(crate) use helper::record_failure;
 pub use helper::{FINISH_FLAG, Outcome, finish, take_failure, take_outcome};
@@ -214,9 +214,9 @@ pub fn prepare_update_with_options(
         // Without that opt-in, a build from source requires a strictly higher release.
         return Err(format!("{} {} is not newer than currently running version {}", app.name, release.version_label(), cur_v));
     }
-    let (asset, _) = pick_asset(release, &[app.id], platform, &[install.kind()])
+    let (asset, _) = pick_asset(release, &app.stems().collect::<Vec<_>>(), platform, &[install.kind()])
         .ok_or_else(|| format!("{} {} has no {} for {}", app.name, release.version_label(), install.kind().label(), platform.label()))?;
-    let asset = asset.clone();
+    let mut asset = asset.clone();
     crate::install::bind_artifact_version(app, release, &asset)?;
     crate::install::check_download_link(app, release, &asset)?;
     // Nothing is downloaded for a copy that can't install it.
@@ -225,7 +225,19 @@ pub fn prepare_update_with_options(
     let mut job = Job { http, paths, stop, phase, install_locations: &Default::default(), replace: false };
     #[cfg(not(windows))]
     let recorded = keep_download(paths, &asset);
+    // SXPDF patch: the checksum comes from the list the release key signed, not from GitHub.
+    let manifest = if crate::signed::enabled(app) {
+        let manifest = crate::signed::Manifest::fetch(app, release, http)?;
+        asset.sha256 = Some(manifest.checksum(app, &asset.name)?);
+        remove_other_downloads(paths, &asset.name);
+        Some(manifest)
+    } else {
+        None
+    };
     let file = install::download(release, &asset, &mut job)?;
+    if let (Some(manifest), Some(folder)) = (&manifest, file.parent()) {
+        manifest.keep(folder)?;
+    }
     #[cfg(windows)]
     windows_check_download(app, install, &file)?;
     // The restart ends this process: nothing else may be under way.
@@ -318,6 +330,19 @@ pub fn prepare_update_with_options(
         record_done(paths, &release.version_label());
     }
     scheduled
+}
+
+/// SXPDF patch: removes what earlier updates left in the app's own download folder, finished or
+/// partial, so an update that was stopped and then overtaken doesn't stay on the disk. `keep` and
+/// its partial file stay, to go on from.
+fn remove_other_downloads(paths: &Paths, keep: &str) {
+    let Ok(entries) = std::fs::read_dir(paths.downloads()) else { return };
+    for entry in entries.flatten() {
+        let file = entry.file_type().is_ok_and(|kind| kind.is_file());
+        if file && !entry.file_name().to_string_lossy().starts_with(keep) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 #[cfg(test)]

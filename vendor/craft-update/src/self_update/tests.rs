@@ -1380,3 +1380,68 @@ fn nextest_archive_binaries_do_not_update_themselves() {
         assert!(!is_development_build(&exe, false), "symlink inventory is not evidence");
     }
 }
+
+/// SXPDF patch: an update of an app with a release key, up to the point where it would replace the
+/// app: the download goes ahead only for the file named in the list its own key signed, whatever
+/// checksum the release page gives, and what is kept for the helper passes the helper's check.
+#[cfg(target_os = "linux")]
+#[trial]
+fn a_keyed_update_downloads_only_what_the_release_key_signed() {
+    use crate::http::tests::{Reply, serve};
+    use crate::release::Asset;
+    use crate::{Arch, Os};
+    use ring::signature::{Ed25519KeyPair, KeyPair as _};
+    use sha2::{Digest, Sha256};
+
+    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let ours = Ed25519KeyPair::from_seed_unchecked(&[1; 32]).unwrap();
+    let stranger = Ed25519KeyPair::from_seed_unchecked(&[2; 32]).unwrap();
+    let release_keys: &'static str = Box::leak(hex(ours.public_key().as_ref()).into_boxed_str());
+    let app: &'static App = Box::leak(Box::new(App { release_keys, ..crate::suite::LAUNCHER }));
+    let platform = Platform { os: Os::Linux, arch: Arch::X64 };
+    let name = "artcraft-launcher-9.0.0-linux-x86_64.AppImage";
+    let body = b"the 9.0.0 package".to_vec();
+    let sums = format!("{}  {name}\n", hex(&Sha256::digest(&body)));
+
+    // Runs the update of a release with these signature lines; the error it ends with, how often
+    // the package was asked for, and whether the helper would take what was kept.
+    let run = |sums: &str, signature: Option<String>| {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(&dir.path().join("home"));
+        let installed = dir.path().join("app.AppImage");
+        std::fs::write(&installed, "old").unwrap();
+        let (url, asked) = serve(body.clone(), vec![Reply::Full]);
+        let file = |name: &str, content: &[u8]| {
+            let (url, _) = serve(content.to_vec(), vec![Reply::Full]);
+            Asset { name: name.into(), size: content.len() as u64, url, sha256: None }
+        };
+        // The checksum on the release page always matches the package: it must not be enough.
+        let package = Asset { name: name.into(), size: body.len() as u64, url, sha256: Some(hex(&Sha256::digest(&body))) };
+        let mut assets = vec![package, file(crate::signed::SUMS_NAME, sums.as_bytes())];
+        assets.extend(signature.map(|s| file(crate::signed::SIGNATURE_NAME, s.as_bytes())));
+        let release = Release { version: version::parse("9.0.0"), tag: "v9.0.0".into(), assets, ..Release::default() };
+        let kept = install::download_path(&paths, &release.assets[0]);
+        let http = Http::new(crate::TEST_AGENT).unwrap();
+        let error = prepare_update(
+            app,
+            &Install::AppImage(installed.clone()),
+            &release,
+            platform,
+            &http,
+            &paths,
+            &Stop::default(),
+            &mut |_| (),
+            &|| Err("ready to install".into()),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(std::fs::read(&installed).unwrap(), b"old");
+        let asked = asked.lock().unwrap().len();
+        (error, asked, crate::signed::open_checked(app, &kept).is_ok())
+    };
+    let sign = |key: &Ed25519KeyPair, sums: &str| format!("{}\n", hex(key.sign(&crate::signed::message(app, sums)).as_ref()));
+
+    assert_eq!(run(&sums, Some(sign(&ours, &sums))), ("ready to install".into(), 1, true));
+    assert_eq!(run(&sums, None), (crate::signed::UNSIGNED.into(), 0, false));
+    assert_eq!(run(&sums, Some(sign(&stranger, &sums))), (crate::signed::NOT_OURS.into(), 0, false));
+}

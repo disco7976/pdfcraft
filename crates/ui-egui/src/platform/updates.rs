@@ -16,6 +16,36 @@ use crate::PdfCraftApp;
 /// checks, never upstream's, so Download can't hand a customer a PdfCraft installer.
 pub const RELEASES_PAGE: &str = "https://github.com/disco7976/pdfcraft/releases";
 
+/// What went wrong with a check or an update, in the interface language, for craft-update's English
+/// `why`. The log keeps `why` itself; one this doesn't know is worded in general.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn reason(why: &str) -> String {
+    use craft::update::signed::{NOT_OURS, UNSIGNED};
+    let has = |parts: &[&str]| parts.iter().any(|part| why.contains(part));
+    let text = if has(&[UNSIGNED]) {
+        tl!("This version can't be installed automatically because it has no signature. Use Download instead.")
+    } else if has(&[NOT_OURS]) {
+        tl!("The update didn't pass SXPDF's signature check, so it wasn't installed.")
+    } else if has(&["published checksum", "bytes, but the release lists"]) {
+        tl!("The downloaded file is damaged. Try again.")
+    } else if has(&["Is the disk full"]) {
+        tl!("The download couldn't be saved. Check that the disk has free space, then try again.")
+    } else if has(&["another installation is in progress"]) {
+        tl!("Windows is busy with another installation. Wait for it to finish, then try again.")
+    } else if has(&["administrator permission"]) || why == "cancelled" {
+        tl!("Windows didn't get permission to install, so nothing was changed.")
+    } else if has(&["was still running"]) {
+        tl!("SXPDF didn't close in time, so the update wasn't installed. Close every SXPDF window, then try again.")
+    } else if has(&["can't tell which copy", "can't be sure which copy", "could not confirm who this app", "both your account and everyone"]) {
+        tl!("Windows lists more than one SXPDF installation, so it isn't clear which one to update. Use Download instead.")
+    } else if why == "paused" || has(&["couldn't reach", "couldn't connect", "couldn't fetch"]) {
+        tl!("The update server can't be reached. Check the internet connection, then try again.")
+    } else {
+        tl!("Something went wrong. Try again, or use Download to install it yourself.")
+    };
+    text.to_string()
+}
+
 impl PdfCraftApp {
     /// Whether the app asks for a newer release on its first frame (off until the desktop app turns it on).
     #[cfg(not(target_arch = "wasm32"))]
@@ -106,9 +136,14 @@ impl PdfCraftApp {
             return;
         }
         if !self.dialogs.is_open::<UpdateCheckDialog>() {
-            self.dialogs.open(UpdateCheckDialog::new(env!("CARGO_PKG_VERSION")));
+            self.dialogs.open(UpdateCheckDialog::new(env!("CARGO_PKG_VERSION")).for_app(&crate::UPDATE_APP));
         }
-        let (status, installing, message) = (self.updater.status().clone(), self.updater.is_installing(), self.updater.status_message());
+        let status = match self.updater.status().clone() {
+            Status::Failed(why) => Status::Failed(reason(&why)),
+            Status::InstallFailed(why) => Status::InstallFailed(reason(&why)),
+            status => status,
+        };
+        let (installing, message) = (self.updater.is_installing(), self.updater.status_message());
         if let Some(dialog) = self.dialogs.get_mut::<UpdateCheckDialog>() {
             dialog.set_status(status);
             dialog.set_installing(installing);

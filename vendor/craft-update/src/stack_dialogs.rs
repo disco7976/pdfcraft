@@ -62,6 +62,10 @@ craft_ui::words! {
         check_now: "updateDialog.checkNow" = "Check Now";
         not_checked: "updateDialog.notChecked" = "Updates have not been checked yet.";
         cannot_auto_update: "updateDialog.cannotAutoUpdate" = "Cannot auto-update this installation type. Please download manually.";
+        /// SXPDF patch: the prompt's button that stops a running download.
+        cancel_download: "updateDialog.cancelDownload" = "Cancel Download";
+        /// SXPDF patch: under the offer when the copy is installed for everyone.
+        asks_permission: "updateDialog.asksPermission" = "Windows will ask for an administrator's permission to install it.";
         /// The check dialog's link to the release notes in its available state.
         release_notes: "updateDialog.releaseNotes" = "Release Notes";
         /// A ready update on Windows, which installs after the app exits ([`crate::updater::READY_TEXT`]).
@@ -110,7 +114,12 @@ struct Subject {
 }
 
 impl Subject {
-    fn of(env: &Env) -> Self {
+    /// SXPDF patch: `app`, when the dialog was told, stands for itself; its suite entry would show
+    /// the upstream app's icon, developer and release page.
+    fn of(env: &Env, app: Option<&'static App>) -> Self {
+        if let Some(app) = app {
+            return Self { name: app.name, app: Some(app) };
+        }
         let info = env.view().host().map(|host| host.app().clone());
         Self { name: info.as_ref().map_or("", |info| info.name), app: info.and_then(|info| App::by_id(info.id)) }
     }
@@ -180,6 +189,14 @@ pub struct UpdatePromptDialog {
     /// Update and Restart was picked; the dialog stays open to show the install's progress.
     requested: bool,
     icon: IconCell,
+    /// SXPDF patch: the app the dialog is for, in place of the host's suite entry.
+    app: Option<&'static App>,
+    /// SXPDF patch: what the installation is doing, in place of "Installing…".
+    progress: Option<String>,
+    /// SXPDF patch: the running download can still be stopped.
+    stoppable: bool,
+    /// SXPDF patch: Windows will ask for permission.
+    asks_permission: bool,
 }
 
 impl UpdatePromptDialog {
@@ -198,7 +215,31 @@ impl UpdatePromptDialog {
             open: true,
             requested: false,
             icon: IconCell::new(),
+            app: None,
+            progress: None,
+            stoppable: false,
+            asks_permission: false,
         }
+    }
+
+    /// SXPDF patch: shows `app`'s own icon, developer and pages.
+    #[must_use]
+    pub fn for_app(mut self, app: &'static App) -> Self {
+        self.app = Some(app);
+        self
+    }
+
+    /// SXPDF patch: says that Windows will ask for an administrator's permission.
+    #[must_use]
+    pub fn with_permission_note(mut self, asks: bool) -> Self {
+        self.asks_permission = asks;
+        self
+    }
+
+    /// SXPDF patch: what the running installation is doing, and whether Later stops it.
+    pub fn set_progress(&mut self, progress: Option<String>, stoppable: bool) {
+        self.progress = progress;
+        self.stoppable = stoppable;
     }
 
     /// Whether Update and Restart was picked since the last call. The dialog stays open on that pick, so the
@@ -250,7 +291,7 @@ impl UpdatePromptDialog {
     fn present(&mut self, ui: &mut Ui) -> (DialogOutput, Vec<UpdateChoice>) {
         let env = Env::of(ui);
         let words = env.words::<UpdateWords>();
-        let subject = Subject::of(&env);
+        let subject = Subject::of(&env, self.app);
         let version = self.release.version_label();
         let message = words.available_message.fill(&[("app", subject.name), ("version", &version), ("running", &self.running_version)]);
         let version_line = words.version_line.fill(&[("running", &self.running_version), ("version", &version)]);
@@ -274,7 +315,8 @@ impl UpdatePromptDialog {
             buttons.push(FooterButton::new(words.download.clone(), DialogRole::Accept).enabled(enabled));
         }
         choices.push(UpdateChoice::Later);
-        buttons.push(FooterButton::new(words.later.clone(), DialogRole::Cancel));
+        let later = if self.installing && self.stoppable { words.cancel_download.clone() } else { words.later.clone() };
+        buttons.push(FooterButton::new(later, DialogRole::Cancel));
         // A blocked default button leaves the focus off the buttons: landing on another one would let Enter
         // answer with it.
         let initial = if enabled { Initial::Default } else { Initial::Keep };
@@ -282,10 +324,11 @@ impl UpdatePromptDialog {
         let busy_label = if self.saving {
             Some(words.saving.clone())
         } else if self.installing {
-            Some(words.installing.clone())
+            Some(self.progress.clone().map_or_else(|| words.installing.clone(), Label::from))
         } else {
             None
         };
+        let permission = (self.asks_permission && busy_label.is_none()).then(|| words.asks_permission.clone());
         let shown = Dialog::prompt(words.available_title.clone())
             .buttons(buttons)
             .initial_focus(initial)
@@ -302,6 +345,9 @@ impl UpdatePromptDialog {
                         None => {
                             Text::new(message.clone()).show(ui);
                         }
+                    }
+                    if let Some(permission) = &permission {
+                        Text::new(permission.clone()).shade(Shade::Muted).show(ui);
                     }
                     if safe_web_link(&release.html_url) {
                         Link::new(words.whats_new.clone()).url(release.html_url.clone()).show(ui);
@@ -384,6 +430,8 @@ pub struct UpdateCheckDialog {
     icon: IconCell,
     /// The words the app passed; the scope's [`UpdateWords`] when none.
     words: Option<Arc<UpdateWords>>,
+    /// SXPDF patch: the app the dialog is for, in place of the host's suite entry.
+    app: Option<&'static App>,
 }
 
 impl UpdateCheckDialog {
@@ -402,7 +450,15 @@ impl UpdateCheckDialog {
             open: true,
             icon: IconCell::new(),
             words: None,
+            app: None,
         }
+    }
+
+    /// SXPDF patch: shows `app`'s own icon, developer and pages.
+    #[must_use]
+    pub fn for_app(mut self, app: &'static App) -> Self {
+        self.app = Some(app);
+        self
     }
 
     /// Shows these words instead of the scope's [`UpdateWords`] (an app passes its translated words).
@@ -480,7 +536,7 @@ impl UpdateCheckDialog {
         let env = Env::of(ui);
         let words = self.words.clone().unwrap_or_else(|| env.words::<UpdateWords>());
         let ok = env.words::<CommonWords>().ok.clone();
-        let subject = Subject::of(&env);
+        let subject = Subject::of(&env, self.app);
         let self_updating = *self.self_updating.get_or_insert_with(|| subject.app.is_some_and(self_update::is_self_updating));
         self.release_installs = match (subject.app, &self.available) {
             (Some(app), Some(release)) => self_update::release_installs(app, release),

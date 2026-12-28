@@ -2498,7 +2498,6 @@ dependencies = [
 [[package]]
 name = "craft-update"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=9888a585552d872ec94734daf064f96a0a25c41e#9888a585552d872ec94734daf064f96a0a25c41e"
 dependencies = [
  "chrono",
  "craft-host",
@@ -2510,6 +2509,7 @@ dependencies = [
  "image",
  "log",
  "plist",
+ "ring",
  "rustix 1.1.6",
  "semver",
  "serde",
@@ -10917,6 +10917,7 @@ dependencies = [
  "lopdf",
  "pdfcraft-cos",
  "pdfcraft-oracle",
+ "ring",
  "serde",
  "serde_json",
  "sha2 0.11.1",
