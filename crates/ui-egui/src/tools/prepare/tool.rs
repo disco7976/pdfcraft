@@ -510,7 +510,7 @@ impl Component for PrepareOverlay {
             // Production's name tag: light text on a dark plate, over the light page.
             tag: cx.color(colors.surface.sunken),
             tag_text: cx.color(colors.text.normal),
-            selected_tag: cx.color(colors.accent.solid),
+            selected_tag: cx.color(colors.accent.strong),
             selected_tag_text: cx.color(colors.text.on_strong),
             badge: cx.color(colors.accent.solid),
         }
