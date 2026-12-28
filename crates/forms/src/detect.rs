@@ -365,8 +365,10 @@ fn label_for(words: &[Word], rect: [f64; 4]) -> String {
         return l;
     }
     // Above: the nearest line of words over the field's left part.
-    let above: Vec<&Word> =
-        words.iter().filter(|w| mid(w.rect) >= rect[3] && w.rect[1] - rect[3] < 24.0 && w.rect[0] < rect[2] && w.rect[2] > rect[0] - 4.0).collect();
+    let above: Vec<&Word> = words
+        .iter()
+        .filter(|w| w.rect[1] >= rect[3] - 1.0 && w.rect[1] - rect[3] < 24.0 && w.rect[0] < rect[2] && w.rect[2] > rect[0] - 4.0)
+        .collect();
     let Some(line) = above.iter().map(|w| mid(w.rect)).min_by(f64::total_cmp) else { return String::new() };
     let mut on: Vec<&&Word> = above.iter().filter(|w| (mid(w.rect) - line).abs() < 3.0).collect();
     on.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
@@ -661,9 +663,7 @@ pub fn detect(words: &[Word], shapes: &Shapes, existing: &[[f64; 4]], taken: &[S
     // Empty boxes big enough to write in: text fields inside them.
     for r in boxes {
         let (w, h) = (r[2] - r[0], r[3] - r[1]);
-        // A label printed at the box's edge can reach a little into it (recognised words on a skewed
-        // scan have upright rectangles); only one whose middle is inside fills the box.
-        let has_text = labels.iter().any(|x| overlaps(x.rect, *r) && (r[1]..r[3]).contains(&mid(x.rect)));
+        let has_text = labels.iter().any(|x| overlaps(x.rect, *r));
         if w >= 40.0 && (12.0..=60.0).contains(&h) && !has_text {
             let inner = [r[0] + 1.0, r[1] + 1.0, r[2] - 1.0, r[3] - 1.0];
             let l = label_for(&labels, *r);
