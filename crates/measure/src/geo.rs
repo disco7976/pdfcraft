@@ -146,7 +146,7 @@ fn numbers(doc: &Document, o: Option<&Object>) -> Option<Vec<f64>> {
 }
 
 fn pairs(v: &[f64]) -> Vec<Point> {
-    v.chunks_exact(2).map(|c| [c[0], c[1]]).collect()
+    v.as_chunks::<2>().0.to_vec()
 }
 
 /// The name of a coordinate system from its WKT: the first quoted text, as in `GEOGCS["WGS 84", …]`.
