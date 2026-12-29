@@ -66,6 +66,8 @@ impl Recognizer for WindowsOcr {
         let pixels = CryptographicBuffer::CreateFromByteArray(image.rgba()).map_err(fail)?;
         let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&pixels, BitmapPixelFormat::Rgba8, width, height).map_err(fail)?;
         let result = engine.RecognizeAsync(&bitmap).and_then(|run| run.join()).map_err(fail)?;
+        // No angle (an error here) when the text is level.
+        let angle = result.TextAngle().and_then(|a| a.Value()).unwrap_or(0.0);
         let mut lines = Vec::new();
         for line in result.Lines().map_err(fail)? {
             let mut words = Vec::new();
@@ -77,7 +79,9 @@ impl Recognizer for WindowsOcr {
                 }
             }
             if !words.is_empty() {
-                lines.push(Line { words: crate::han::join_characters(words) });
+                let mut words = crate::han::join_characters(words);
+                crate::turned::turn(&mut words, angle, image.width(), image.height());
+                lines.push(Line { words });
             }
         }
         Ok(lines)

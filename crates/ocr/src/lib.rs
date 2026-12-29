@@ -26,7 +26,7 @@ pub mod addon_manifest;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod addons;
 pub mod confidence;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(windows, test))]
 mod han;
 pub mod merge;
 mod ocrs;
@@ -37,6 +37,8 @@ pub mod preprocess;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tesseract;
 mod tiles;
+#[cfg(any(windows, test))]
+mod turned;
 #[cfg(windows)]
 pub mod windows_ocr;
 
