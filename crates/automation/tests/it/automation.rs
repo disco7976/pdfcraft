@@ -6775,8 +6775,13 @@ fn applying_redactions_proposes_the_name_with_redacted() {
     assert_eq!(r["save_as"], "contract_Redacted.pdf");
     ok(&mut a, "doc_save", json!({ "doc": doc, "path": r["save_as"] }));
     assert_eq!(std::fs::read(dir.join("contract.pdf")).unwrap(), original, "the opened file is left as it was");
+    // The file's /ID is random hex digits, "4567" among them once in some 2000 saves: it is left out.
     let bytes = std::fs::read(dir.join("contract_Redacted.pdf")).unwrap();
-    assert!(!bytes.windows(4).any(|w| w == b"4567"), "the copy has no trace of the number");
+    let file = String::from_utf8_lossy(&bytes);
+    let without_id: String = file.split("/ID [").enumerate().map(|(i, part)| if i == 0 { part } else { part.split_once(']').unwrap().1 }).collect();
+    assert!(!without_id.contains("4567"), "the copy has no trace of the number");
+    let streams = crate::backdrop::every_stream(&dir.join("contract_Redacted.pdf"));
+    assert!(streams.contains("today") && !streams.contains("4567"), "nor do its decoded streams");
     // Redacting the redacted copy again proposes the same name, with one suffix.
     let copy = ok(&mut a, "doc_open", json!({ "path": "contract_Redacted.pdf" }))["doc"].as_u64().unwrap();
     ok(&mut a, "redact_mark", json!({ "doc": copy, "find": "today" }));
