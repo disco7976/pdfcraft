@@ -184,6 +184,10 @@ tracked = ["egui", "eframe"]
 unset_env = ["CRAFT_FONTS_DIR", "CRAFT_FONTS_REQUIRED", "CRAFT_I18N_DIR", "CRAFT_I18N_REQUIRED", "PDFCRAFT_REQUIRE_WINRES"]
 
 # BEGIN port-kit framework patch
+# SXPDF's own copy of craft-update: updates are checked with SXPDF's release key (vendor/README.md).
+[patch."https://github.com/storytold/craft-libs"]
+craft-update = { path = "vendor/craft-update" }
+
 [patch.crates-io]
 krilla = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
 hayro = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
