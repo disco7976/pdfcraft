@@ -153,7 +153,7 @@ fn secret_pdf(tag: Option<&str>) -> Vec<u8> {
 }
 
 /// Every stream of a saved file, decoded, joined: what anyone reading the file can recover.
-fn every_stream(path: &std::path::Path) -> String {
+pub(crate) fn every_stream(path: &std::path::Path) -> String {
     let doc = pdfcraft_cos::Document::open(std::sync::Arc::new(std::fs::read(path).unwrap())).unwrap();
     doc.scan_objects()
         .filter_map(|(_, o)| match &*o {
