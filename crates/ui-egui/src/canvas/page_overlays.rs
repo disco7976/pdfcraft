@@ -524,7 +524,7 @@ impl Component for PageOverlays<'_> {
             field_fill: cx.color(colors.status.info.solid),
             field_edge: cx.color(colors.status.info.solid),
             required_edge: cx.color(colors.status.bad.solid),
-            flash: cx.color(colors.accent.solid),
+            flash: cx.color(colors.accent.strong),
             tab_fill: cx.color(colors.accent.solid),
             tab_ink: cx.color(colors.text.on_accent),
             tones,
