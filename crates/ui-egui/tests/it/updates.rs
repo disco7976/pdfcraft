@@ -263,3 +263,77 @@ fn saving_at_the_restart_question_writes_the_file_and_quits() {
     assert_eq!(name.as_deref(), Some("Changed"), "the change is in the file");
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
+
+/// `UPDATE_APP` trusting a test key, and the key's signature of a list that names [`INSTALLER`]
+/// with the checksum [`signed_sums`] gives it. `cargo xtask update-sign`'s own test makes both.
+fn app_with_test_key() -> (craft::update::App, &'static str) {
+    let mut lines = include_str!("../data/update-signature.txt").lines();
+    let (key, signature) = (lines.next().unwrap(), lines.next().unwrap());
+    (craft::update::App { release_keys: key, ..pdfcraft_ui_egui::UPDATE_APP }, signature)
+}
+
+const INSTALLER: &str = "sxpdf-99.0.0-windows-x64.msi";
+
+fn signed_sums() -> String {
+    format!("{}  {INSTALLER}\n", "ab".repeat(32))
+}
+
+#[test]
+fn a_signature_made_by_the_release_tool_is_accepted() {
+    let (app, signature) = app_with_test_key();
+    assert_eq!(craft::update::signed::checksum(&app, &signed_sums(), signature, INSTALLER), Ok("ab".repeat(32)));
+}
+
+/// Whoever controls the release page can change every file on it, but can't sign.
+#[test]
+fn a_release_not_signed_by_a_built_in_key_is_refused() {
+    use craft::update::signed::checksum;
+    let (app, signature) = app_with_test_key();
+    let sums = signed_sums();
+    let changed = sums.replacen("ab", "cd", 1);
+    assert!(checksum(&app, &changed, signature, INSTALLER).is_err(), "another file's checksum");
+    let flipped = if signature.starts_with('0') { signature.replacen('0', "1", 1) } else { format!("0{}", &signature[1..]) };
+    assert!(checksum(&app, &sums, &flipped, INSTALLER).is_err(), "a changed signature");
+    assert!(checksum(&app, &sums, "", INSTALLER).is_err(), "no signature");
+    assert!(checksum(&app, &sums, signature, "sxpdf-99.0.1-windows-x64.msi").is_err(), "a file the list doesn't name");
+    let other = craft::update::App { release_keys: "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", ..app };
+    assert!(checksum(&other, &sums, signature, INSTALLER).is_err(), "another publisher's key");
+    let renamed = craft::update::App { name: "Another app", ..app };
+    assert!(checksum(&renamed, &sums, signature, INSTALLER).is_err(), "a signature for another app");
+    let none = craft::update::App { release_keys: "# no key yet\n", ..app };
+    assert!(!craft::update::signed::enabled(&none));
+    assert!(checksum(&none, &sums, signature, INSTALLER).is_err(), "no key built in");
+}
+
+/// The update helper checks the file again before it runs it.
+#[test]
+fn a_download_changed_after_its_check_is_refused() {
+    use craft::update::signed::open_checked;
+    let (app, _) = app_with_test_key();
+    let dir = tempfile::tempdir().unwrap();
+    let installer = dir.path().join(INSTALLER);
+    // The checksum of the bytes below, and the test key's signature of the list that has it.
+    let sums = format!("9c0d294c05fc1d88d698034609bb81c0c69196327594e4c69d2915c80fd9850c  {INSTALLER}\n");
+    let signature = include_str!("../data/update-signature.txt").lines().nth(2).unwrap();
+    std::fs::write(&installer, b"installer").unwrap();
+    assert!(open_checked(&app, &installer).is_err(), "no list beside it");
+    std::fs::write(dir.path().join("SHA256SUMS.txt"), sums).unwrap();
+    std::fs::write(dir.path().join("SHA256SUMS.txt.sig"), signature).unwrap();
+    assert!(open_checked(&app, &installer).is_ok());
+    std::fs::write(&installer, b"installes").unwrap();
+    assert!(open_checked(&app, &installer).is_err(), "changed");
+}
+
+/// The release's files are named `sxpdf-…` while the app's id stays `pdfcraft`.
+#[test]
+fn the_windows_packages_of_a_release_are_found_by_their_names() {
+    use craft::update::{Arch, Asset, Os, PackageKind, Platform, pick_asset};
+    let names = ["SHA256SUMS.txt", "SHA256SUMS.txt.sig", "sxpdf-99.0.0-windows-x64-portable.zip", INSTALLER];
+    let mut release = release("v99.0.0");
+    release.assets = names.iter().map(|name| Asset { name: (*name).into(), ..Asset::default() }).collect();
+    let stems: Vec<&str> = pdfcraft_ui_egui::UPDATE_APP.stems().collect();
+    let platform = Platform { os: Os::Windows, arch: Arch::X64 };
+    let picked = |kind| pick_asset(&release, &stems, platform, &[kind]).map(|(asset, _)| asset.name.as_str());
+    assert_eq!(picked(PackageKind::Msi), Some(INSTALLER));
+    assert_eq!(picked(PackageKind::PortableZip), Some("sxpdf-99.0.0-windows-x64-portable.zip"));
+}

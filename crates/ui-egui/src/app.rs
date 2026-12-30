@@ -80,7 +80,9 @@ impl AppServices {
     ) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         let updater = {
-            let updater = craft::update::updater::Updater::new(&UPDATE_APP, pdfcraft_engine::build_info::version().to_string());
+            let updater = craft::update::updater::Updater::new(&UPDATE_APP, pdfcraft_engine::build_info::version().to_string())
+                .with_translator(|text, args| i18n::fmt(i18n::t(text), args))
+                .with_reasons(crate::platform::updates::reason);
             match update_source {
                 Some(source) => updater.with_source(source),
                 None => updater,

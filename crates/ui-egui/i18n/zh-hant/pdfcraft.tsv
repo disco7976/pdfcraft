@@ -850,3 +850,28 @@
 	Measure distances, perimeters and areas on drawings to scale, and read locations on maps.	在依比例繪製的圖面上量測距離、周長與面積，並讀取地圖上的位置。
 	Save as PDF/A for long-term archiving, PDF/X for printing or PDF/UA for accessibility.	存成 PDF/A 長期封存、PDF/X 供印刷，或 PDF/UA 以符合無障礙。
 	Keep each page's text in the file so searches of long documents show matches sooner.	把每頁文字存進檔案，長文件搜尋時能更快找到結果。
+
+# In-app update: the update dialogs, the download's progress and what went wrong.
+	Downloading the update… {percent}% ({done} of {total} MB)	正在下載更新… {percent}%（{done}／{total} MB）
+	Downloading the update… {done} MB	正在下載更新… 已下載 {done} MB
+	The connection dropped. Reconnecting…	連線中斷，正在重新連線…
+	Checking the update…	正在驗證更新檔…
+	Preparing to install…	正在準備安裝…
+	The update failed unexpectedly.	更新時發生未預期的錯誤。
+	The update stopped unexpectedly.	更新意外中止。
+	Save or close your open work first; the update restarts the app.	請先儲存或關閉尚未儲存的文件，更新時會重新啟動程式。
+	This version can't be installed automatically because it has no signature. Use Download instead.	這個版本沒有附上簽名，無法自動安裝，請改用「下載新版」。
+	The update didn't pass SXPDF's signature check, so it wasn't installed.	更新檔沒有通過 SXPDF 的簽名驗證，為了安全沒有安裝。
+	The downloaded file is damaged. Try again.	下載的檔案已損毀，請再試一次。
+	The download couldn't be saved. Check that the disk has free space, then try again.	無法儲存下載的檔案。請確認磁碟還有空間，再試一次。
+	Windows is busy with another installation. Wait for it to finish, then try again.	Windows 正在進行另一項安裝，請等它完成後再試一次。
+	Windows didn't get permission to install, so nothing was changed.	Windows 沒有取得安裝權限，目前的版本沒有變動。
+	SXPDF didn't close in time, so the update wasn't installed. Close every SXPDF window, then try again.	SXPDF 沒有及時關閉，更新沒有安裝。請關閉所有 SXPDF 視窗後再試一次。
+	Windows lists more than one SXPDF installation, so it isn't clear which one to update. Use Download instead.	這台電腦登記了不只一份 SXPDF，無法判斷要更新哪一份，請改用「下載新版」。
+	The update server can't be reached. Check the internet connection, then try again.	無法連線到更新伺服器。請檢查網路連線後再試一次。
+	Something went wrong. Try again, or use Download to install it yourself.	更新時發生問題。請再試一次，或按「下載新版」自行安裝。
+	Update ready. Close {app} to install it.	更新已準備好，關閉 {app} 後就會安裝。
+	The update could not be installed: {reason}	更新沒有安裝成功：{reason}
+	Cannot auto-update this installation type. Please download manually.	這種安裝方式無法自動更新，請手動下載。
+@id	updateDialog.cancelDownload	取消下載
+@id	updateDialog.asksPermission	安裝時 Windows 會要求系統管理員權限。
