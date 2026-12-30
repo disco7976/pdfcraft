@@ -16,6 +16,28 @@ Review upstream changes before replacing the snapshot and run the lifecycle and 
 | [LICENSE-MIT](edit-session/LICENSE-MIT) | `665a942f9317a358930b470ad522a22a58ff6c346db0395463ec84dd3e19d775` |
 | [LICENSE-APACHE](edit-session/LICENSE-APACHE) | `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30` |
 
+## craft-update
+
+Help ▸ Check for updates and the update at start use a copy of `craft-update` from storytold/craft-libs
+`9888a585552d872ec94734daf064f96a0a25c41e` (MIT OR Apache-2.0), patched in through the root
+`[patch."https://github.com/storytold/craft-libs"]`. It exists because upstream installs an update on
+Windows only for copies carrying its own publisher's Authenticode certificate, which SXPDF doesn't have.
+The first commit that adds the directory is the unchanged source, so its diff against the current tree
+is the whole patch. Changes, marked `SXPDF patch:`:
+
+- `signed.rs` (new): `App::release_keys` (Ed25519). With keys, an update is installed only when the
+  release's `SHA256SUMS.txt` is signed by one of them, and the helper checks the signature and the
+  file again before running it. Without keys, upstream's Authenticode rule is unchanged.
+- `App::msi_publisher`, `App::keeps_msi_scope`: the MSI's publisher name, and an update that keeps a
+  per-user install per-user and a per-machine install per-machine.
+- Windows packages are found under the app's own file name as well as its id.
+- The dialog names the app that uses it, shows download progress, can cancel a download, and says when
+  Windows will ask for permission. Failure reasons can be translated by the app.
+
+To move to a newer craft-libs `rev`, copy the new source over the directory in a commit of its own and
+reapply the diff. Its own tests don't run with the workspace; copy it out of the tree and run
+`cargo test --features ui` there. `crates/ui-egui/tests/it/updates.rs` tests what the app relies on.
+
 ## Window-stack provenance after the egui 0.37 migration
 
 The checked-in, resolved Cargo graph pins `winit` to storytold/winit

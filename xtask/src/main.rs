@@ -14,6 +14,7 @@ mod netcheck;
 mod parity;
 mod pdf_deps;
 mod screenshots;
+mod update;
 mod version;
 mod web;
 
@@ -22,6 +23,8 @@ type Command = fn(&[String]) -> anyhow::Result<()>;
 /// Every subcommand: name, one-line summary, entry point.
 const COMMANDS: &[(&str, &str, Command)] = &[
     ("version", "Print the workspace version, or `version set X.Y.Z[-pre]` to change it and refresh Cargo.lock", version_cmd),
+    ("update-key", "Make a release key for the in-app update: `update-key <file outside the repository>`", update::new_key),
+    ("update-sign", "Write and sign SHA256SUMS.txt for a release: `update-sign <folder> <key file>`", update::sign_release),
     ("layers", "Enforce the crate dependency layering (plan/architecture.md §3)", gates::layers),
     ("pdf-deps", "Check the pinned shared PDF reader, its backend and the local inspector", |_| {
         pdf_deps::run(&gates::root()).map_err(anyhow::Error::msg)

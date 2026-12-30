@@ -16,6 +16,10 @@
 /// `sxpdf` is listed as a former id because SXPDF's packages and programs carry that stem
 /// (`sxpdf-<version>-windows-x64.msi`, `sxpdf.exe`): craft-update finds a release's files and the
 /// installed program by these stems.
+///
+/// SXPDF has no Authenticode certificate, so its updates are checked with its own release keys
+/// (`packaging/update-keys.txt`, `cargo xtask update-key`): a release without a signature by one of
+/// them is never installed, and with no key in the file the app only offers the download page.
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
     name: pdfcraft_engine::PRODUCT_NAME,
@@ -25,6 +29,9 @@ pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
     developer: "SXPDF contributors",
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.pdfcraft.png")),
     accent: Some([0x7a, 0x4e, 0x24]),
+    release_keys: include_str!("../../../packaging/update-keys.txt"),
+    msi_publisher: Some("SXPDF contributors"),
+    keeps_msi_scope: true,
     ..craft::update::suite::PDFCRAFT
 };
 

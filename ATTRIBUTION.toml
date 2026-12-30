@@ -30,7 +30,7 @@ licence = "MIT OR Apache-2.0"
 licence_file = "LICENSE-MIT"
 kind = "translation"
 usage = "Interface text in Traditional Chinese, merged into the embedded zh-hant PdfCraft catalog by crates/ui-egui/build.rs: rows the craft-i18n commit in craft-i18n.rev lacks or keeps in English. Clean-room translations written from the meaning of PdfCraft's English labels"
-sha256 = "211a485a71aae485a159860d1388bd8953dac2321dc26c15527fcb3fb8c944db"
+sha256 = "f608fac9576aad7d15833c3372893b5332591f8422a3af6d31808522489cb8ad"
 
 [[asset]]
 path = "assets/icons/accessibility.svg"
