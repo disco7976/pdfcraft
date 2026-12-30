@@ -675,6 +675,47 @@ fn text_drawn_while_the_installed_faces_are_read_is_drawn_again_with_microsoft_j
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// So are a header and a watermark applied before the faces came, as the same undo steps.
+#[test]
+fn chinese_page_marks_are_drawn_again_with_the_installed_faces() {
+    use crate::{Edit, HeaderFooter, Session, Watermark};
+    const TEXT: &str = "中文字是";
+    let root = tmp("win-marks");
+    let sources = Sources { dirs: windows_fonts(&root, TEXT), files: Vec::new() };
+    let mut s = Session::new();
+    s.expect_fallback_faces();
+    let blank = s.create_blank(300.0, 200.0, 2).unwrap();
+    let id = s.open("blank.pdf", None, blank, None).unwrap();
+    let mut settings = HeaderFooter::default();
+    settings.text[1] = TEXT.into();
+    let edits = [
+        Edit::AddHeaderFooter { pages: vec![0, 1], settings, replace: false },
+        Edit::AddWatermark { pages: vec![0, 1], settings: Watermark { text: TEXT.into(), ..Default::default() }, replace: false, file: None },
+    ];
+    // Without a bundled face that draws it there is nothing to draw again.
+    if edits.into_iter().any(|e| s.apply(id, e).is_err()) {
+        assert!(pdfcraft_fonts::bundled_faces().all(|f| !pdfcraft_fonts::embedding::covers(f.bytes, TEXT)));
+        return;
+    }
+    let mark_fonts = |s: &mut Session| -> Vec<String> {
+        let doc = pdfcraft_cos::Document::open(s.save_bytes(id).unwrap()).unwrap();
+        let page = pdfcraft_model::pages(&doc).swap_remove(1);
+        let res = doc.dict(page.dict.get(b"Resources").unwrap()).unwrap();
+        let fonts = doc.dict(res.get(b"Font").unwrap()).unwrap();
+        let marks = fonts.iter().filter(|(k, _)| k.starts_with(b"PCMk"));
+        marks.map(|(_, f)| String::from_utf8_lossy(doc.dict(f).unwrap().name(b"BaseFont").unwrap()).into_owned()).collect()
+    };
+    let resolver = super::resolver_of(&sources, None, &app_wants());
+    let wanted = resolver.candidates(&app_wants()[0])[0].postscript.to_string();
+    assert_eq!(s.set_fallback_faces(resolver), [id]);
+    let fonts = mark_fonts(&mut s);
+    assert!(fonts.len() == 2 && fonts.iter().all(|f| f.ends_with(&format!("+{wanted}"))), "{wanted}: {fonts:?}");
+    s.undo(id).unwrap();
+    s.undo(id).unwrap();
+    assert!(s.undo(id).is_err(), "no step was added");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The faces come after the document changed in another way (an undo here): what was drawn
 /// stays as it is, and nothing else is touched.
 #[test]

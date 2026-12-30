@@ -424,7 +424,10 @@ fn settings_a_file_makes_up_are_not_listed() {
         ("a million boxes", Box::new(|_, d| d.set(b"Text".to_vec(), Object::Array(vec![Object::Null; 1_000_000])))),
         ("a box too long", Box::new(move |_, d| d.set(b"Text".to_vec(), texts(vec![&b""[..], &long[..], &b""[..], &b""[..], &b""[..], &b""[..]])))),
         ("no text", Box::new(move |_, d| d.set(b"Text".to_vec(), texts(vec![&b""[..]; 6])))),
-        ("undrawable", Box::new(|_, d| d.set(b"Text".to_vec(), Object::Array(vec![Object::String(pdfcraft_cos::PdfString::text("中")); 6])))),
+        (
+            "a control character",
+            Box::new(|_, d| d.set(b"Text".to_vec(), Object::Array(vec![Object::String(pdfcraft_cos::PdfString::text("a\u{7}")); 6]))),
+        ),
         ("size not a number", Box::new(|_, d| d.set(b"Size".to_vec(), Object::Real(f64::NAN)))),
         ("size too big", Box::new(|_, d| d.set(b"Size".to_vec(), Object::Real(300.0)))),
         ("a negative margin", Box::new(|_, d| d.set(b"Margins".to_vec(), Object::Array(vec![Object::Real(-1.0); 4])))),
@@ -8538,7 +8541,8 @@ fn hebrew_letters_the_page_font_lacks_use_the_hebrew_face() {
 }
 
 /// #2013: the dialog asks `first_undrawable` before offering OK, so it must refuse exactly what
-/// applying refuses: a Cyrillic footer was previewed (in the interface font) and then failed.
+/// applying refuses: a Cyrillic footer was previewed (in the interface font) and then failed. No
+/// face makes up for Arabic or Hebrew, which a mark would draw unjoined or in the wrong order.
 #[test]
 fn header_and_watermark_drawability_matches_what_applying_refuses() {
     let footer = |t: &str| HeaderFooter {
@@ -8546,12 +8550,12 @@ fn header_and_watermark_drawability_matches_what_applying_refuses() {
         ..HeaderFooter::default()
     };
     for (text, refused) in [
-        ("Страница <<1>> из 1 / Page <<1>> of 1", Some('С')),
+        ("עמוד <<1>> / Page <<1>> of 1", Some('ע')),
         ("TEST-001 <<Page 1 of n>>", None),
         ("Café — 5€ ™ <<Bates Number#6#1#ACME-#>>", None),
         ("Left\r\nRight", None),
         ("A\rB", Some('\r')),
-        ("line one\nΕλληνικά", Some('Ε')),
+        ("line one\nمرحبا", Some('م')),
     ] {
         let hf = footer(text);
         assert_eq!(hf.first_undrawable(), refused, "{text:?}");
@@ -8617,6 +8621,112 @@ fn thai_headers_footers_and_watermarks_are_drawn_from_the_thai_face() {
     assert_eq!(shared[0], shared[1], "every page draws with the same fonts");
 }
 
+/// The text lines of `page` of `doc` with a Han character in them.
+fn han_lines(doc: &Document, page: usize) -> Vec<String> {
+    text::text_lines(doc, page).unwrap().into_iter().map(|l| l.text).filter(|l| l.chars().any(pdfcraft_fonts::chain::is_han)).collect()
+}
+
+/// The subsets written for marks on `page`, by resource name.
+fn mark_fonts(doc: &Document, page: usize) -> Vec<(String, Dict)> {
+    page_fonts_of(doc, page).into_iter().filter(|(k, _)| k.starts_with("PCMk")).collect()
+}
+
+fn in_boxes(header: &str, footer: &str) -> HeaderFooter {
+    HeaderFooter { text: ["".into(), header.into(), "".into(), "".into(), footer.into(), "".into()], ..HeaderFooter::default() }
+}
+
+/// Chinese in a header, footer and watermark comes from the fallback chain Add text draws with:
+/// one subset a mark, shared by its pages, that reads back as typed after saving and reopening.
+#[test]
+fn chinese_headers_footers_and_watermarks_are_subset_and_read_back() {
+    const HAN: &str = "維修報告第頁共機密文件";
+    let bytes = pdfcraft_fonts::testing::inter_as_han_of(pdfcraft_fonts::testing::INTER, HAN).unwrap();
+    let restricted = test_face(pdfcraft_fonts::testing::with_fs_type(&bytes, 0x0002).unwrap(), "TestRestricted");
+    let han = test_face(bytes, "TestHan-Regular");
+    let hf = in_boxes("維修報告", "第 <<1>> 頁，共 <<n>> 頁 ABC");
+    let wm = Watermark { text: "機密文件".into(), rotation: 0.0, ..Watermark::default() };
+    let mut doc = fixture();
+    // A face whose licence forbids embedding is passed over, alone or with others.
+    let forbidden = TestFaces(vec![restricted.clone()]);
+    assert_eq!((hf.first_undrawable_with(&forbidden), wm.first_undrawable_with(&forbidden)), (Some('維'), Some('機')));
+    assert!(add_header_footer_with(&mut doc, &[0, 1], &hf, false, &cx(), &forbidden).is_err());
+    assert!(add_watermark_with(&mut doc, &[0, 1], &wm, false, &forbidden).is_err());
+    assert!(!doc.is_modified(), "nothing is written when no face may draw it");
+
+    let faces = TestFaces(vec![restricted, han]);
+    assert_eq!((hf.first_undrawable_with(&faces), wm.first_undrawable_with(&faces)), (None, None));
+    add_header_footer_with(&mut doc, &[0, 1], &hf, false, &cx(), &faces).unwrap();
+    add_watermark_with(&mut doc, &[0, 1], &wm, false, &faces).unwrap();
+    let doc = reopen(&doc);
+    for page in 0..2 {
+        let lines = han_lines(&doc, page);
+        for wanted in ["維修報告".to_owned(), format!("第 {} 頁，共 3 頁", page + 1), "機密文件".to_owned()] {
+            assert!(lines.iter().any(|l| l.trim_end() == wanted), "page {page}: {wanted} in {lines:?}");
+        }
+        assert!(text::text_lines(&doc, page).unwrap().iter().any(|l| l.text == "ABC"), "page {page}: the Latin after the Chinese");
+        let fonts = mark_fonts(&doc, page);
+        assert_eq!(fonts.len(), 2, "the header and footer's subset and the watermark's: {fonts:?}");
+        for (name, font) in &fonts {
+            assert!(String::from_utf8_lossy(font.name(b"BaseFont").unwrap()).ends_with("+TestHan-Regular"), "/{name}");
+            let program = pdfcraft_fonts::pdf::embedded_sfnt(&doc, font).expect("the glyphs are embedded");
+            assert!(program.len() * 10 < pdfcraft_fonts::testing::INTER.len(), "/{name} is a subset: {} bytes", program.len());
+        }
+    }
+    let refs = |page| -> Vec<Object> {
+        let p = &pdfcraft_model::pages(&doc)[page];
+        crate::page_fonts(&doc, p).iter().filter(|(k, _)| k.starts_with(b"PCMk")).map(|(_, f)| f.clone()).collect()
+    };
+    assert_eq!(refs(0), refs(1), "every page draws with the same fonts");
+    assert!(font_substitutions(&doc).is_empty(), "the dialogs offer no Chinese font to stand in for");
+}
+
+/// Centred and right-aligned Chinese is placed by the width it is drawn at.
+#[test]
+fn chinese_headers_are_aligned_by_the_width_of_the_face_that_draws_them() {
+    let mut doc = fixture();
+    let text = "中文 header";
+    let hf =
+        HeaderFooter { text: [text.into(), text.into(), text.into(), "".into(), "".into(), "".into()], font_size: 12.0, ..HeaderFooter::default() };
+    add_header_footer_with(&mut doc, &[0], &hf, false, &cx(), &TestFaces(vec![han_face()])).unwrap();
+    let doc = reopen(&doc);
+    let width = pdfcraft_model::pages(&doc)[0].display_size(&doc).0;
+    // Each box reads as two lines, one a font: where its Chinese starts and where its Latin ends.
+    let lines = text::text_lines(&doc, 0).unwrap();
+    let edges = |wanted: &str, side: usize| {
+        let mut at: Vec<f64> = lines.iter().filter(|l| l.text.trim_end() == wanted).map(|l| l.rect[side]).collect();
+        at.sort_by(f64::total_cmp);
+        at
+    };
+    let (starts, ends) = (edges("中文", 0), edges("header", 2));
+    assert_eq!((starts.len(), ends.len()), (3, 3), "{lines:?}");
+    assert!((starts[0] - hf.margins[2]).abs() < 1.0, "left: {starts:?}");
+    assert!((f64::midpoint(starts[1], ends[1]) - width / 2.0).abs() < 1.0, "centre: {starts:?} {ends:?} on {width}");
+    assert!((ends[2] - (width - hf.margins[3])).abs() < 1.0, "right: {ends:?} on {width}");
+}
+
+/// A Chinese header and footer is listed on a computer with no Chinese face too, so it can still
+/// be removed or reworded there; each change takes the fonts it no longer needs off the page.
+#[test]
+fn changing_or_removing_a_chinese_mark_takes_its_fonts_along() {
+    let faces = TestFaces(vec![han_face_of("初定稿機密")]);
+    let mut doc = fixture();
+    let (first, second) = (in_boxes("初稿", ""), in_boxes("定稿", ""));
+    add_header_footer_with(&mut doc, &[0, 1], &first, false, &cx(), &faces).unwrap();
+    add_watermark_with(&mut doc, &[0], &Watermark { text: "機密".into(), rotation: 0.0, ..Watermark::default() }, false, &faces).unwrap();
+    let mut doc = reopen(&doc);
+    let listed: Vec<_> = header_footers(&doc).into_iter().map(|m| (m.settings, m.pages)).collect();
+    assert_eq!(listed, [(first.clone(), vec![0, 1])]);
+    update_header_footer_with(&mut doc, &first, &[0], &second, &cx(), &faces).unwrap();
+    assert_eq!((han_lines(&doc, 0).len(), mark_fonts(&doc, 0).len()), (2, 2), "the new header and the watermark");
+    assert!(han_lines(&doc, 0).contains(&"定稿".to_owned()));
+    assert_eq!(mark_fonts(&doc, 1).len(), 0, "page 2's header went");
+    // Removing the header leaves the watermark its font.
+    remove_marks(&mut doc, &[0, 1], MarkKind::HeaderFooter).unwrap();
+    assert_eq!((han_lines(&doc, 0), mark_fonts(&doc, 0).len()), (vec!["機密".to_owned()], 1));
+    remove_marks(&mut doc, &[0], MarkKind::Watermark).unwrap();
+    assert_eq!(mark_fonts(&doc, 0).len(), 0);
+}
+
 /// #125: page-content tools refuse text the standard fonts can't draw instead of writing `?`,
 /// and leave the document untouched.
 #[test]
@@ -8647,13 +8757,11 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
     let text = AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: undrawn.to_string(), ..AddedText::default() };
     let err = add_content(&mut doc, 0, &Content::Text(text)).unwrap_err().to_string();
     assert!(err.contains(&format!("\"{undrawn}\" ({})", code(undrawn))), "{err}");
-    let hf = HeaderFooter {
-        text: ["Ελληνικά".into(), String::new(), String::new(), String::new(), String::new(), String::new()],
-        ..HeaderFooter::default()
-    };
-    assert!(add_header_footer(&mut doc, &[0, 1], &hf, true, &cx()).unwrap_err().to_string().contains("U+0395"));
-    let wm = Watermark { text: "机密".into(), ..Watermark::default() };
-    assert!(add_watermark(&mut doc, &[0], &wm, true).unwrap_err().to_string().contains("U+673A"));
+    let hf =
+        HeaderFooter { text: [undrawn.into(), String::new(), String::new(), String::new(), String::new(), String::new()], ..HeaderFooter::default() };
+    assert!(add_header_footer(&mut doc, &[0, 1], &hf, true, &cx()).unwrap_err().to_string().contains(&code(undrawn)));
+    let wm = Watermark { text: undrawn.into(), ..Watermark::default() };
+    assert!(add_watermark(&mut doc, &[0], &wm, true).unwrap_err().to_string().contains(&code(undrawn)));
     let after: Vec<Vec<String>> = (0..3).map(|p| streams(&reopen(&doc), p)).collect();
     assert_eq!(before, after, "a refused edit changes nothing");
     // Western European text, including what only WinAnsi (not Latin-1) has, still works.
@@ -18127,6 +18235,11 @@ fn test_face(bytes: Vec<u8>, postscript: &str) -> Arc<pdfcraft_fonts::FaceData> 
     face.postscript = postscript.into();
     face.family = postscript.into();
     Arc::new(face)
+}
+
+/// A stand-in Han face with the ideographs and CJK punctuation of `chars`.
+fn han_face_of(chars: &str) -> Arc<pdfcraft_fonts::FaceData> {
+    test_face(pdfcraft_fonts::testing::inter_as_han_of(pdfcraft_fonts::testing::INTER, chars).unwrap(), "TestHan-Regular")
 }
 
 /// The stand-in Han face as an installed fallback.

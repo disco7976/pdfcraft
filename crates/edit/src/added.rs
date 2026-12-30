@@ -20,6 +20,7 @@ mod layout;
 mod store;
 mod types;
 
+pub(crate) use chained::StandardChain;
 pub use chained::{AddedRun, ProgramFace};
 pub(crate) use draw::thai_glyph_resources;
 #[cfg(test)]
