@@ -504,15 +504,15 @@ impl Component for PrepareOverlay {
         PrepareOverlayStyle {
             metrics: Metrics::new(),
             // Production tints a field over the page with the accent at about a third, not the soft surface (dark navy).
-            fill: cx.color(colors.accent.solid),
+            fill: cx.color(colors.accent.strong),
             outline: cx.color(colors.line.control_edge),
-            selected: cx.color(colors.accent.solid),
+            selected: cx.color(colors.accent.strong),
             // Production's name tag: light text on a dark plate, over the light page.
             tag: cx.color(colors.surface.sunken),
             tag_text: cx.color(colors.text.normal),
-            selected_tag: cx.color(colors.accent.solid),
+            selected_tag: cx.color(colors.accent.strong),
             selected_tag_text: cx.color(colors.text.on_strong),
-            badge: cx.color(colors.accent.solid),
+            badge: cx.color(colors.accent.strong),
         }
     }
 
@@ -546,7 +546,7 @@ impl Component for PrepareOverlay {
         }
         let mut placed: Vec<Rect> = Vec::new();
         for (rect, number) in &self.tabs {
-            let run = TextRun::new(number.to_string()).role(TypeRole::Caption).color(style.tag_text);
+            let run = TextRun::new(number.to_string()).role(TypeRole::Caption).color(style.selected_tag_text);
             let layout = draw.layout(&run, f32::INFINITY);
             let size = layout.galley.size() + vec2(8.0, 5.0);
             let Some(badge) = place_tab_badge(*rect, self.page, size, &placed) else { continue };
@@ -565,7 +565,7 @@ impl Component for PrepareOverlay {
 pub(crate) fn marquee_fill(draw: &Draw<'_>, cx: &ToolContext<'_>, r: Rect) {
     let Some(style) = cx.style() else { return };
     let shape = PaintShape::Rect(r, CornerRadius::ZERO);
-    let accent = style.color(style.tokens.color.accent.solid);
+    let accent = style.color(style.tokens.color.accent.strong);
     draw.faded(0.3, |draw| draw.fill(&shape, accent));
     draw.stroke(&shape, StrokeWidth::Thin, accent);
 }

@@ -600,26 +600,6 @@ impl PdfCraftApp {
     /// The app's root values for this frame: appearance mode, motion, interface scale and the
     /// interface language's direction. The one place the app's `RootEnv` is built.
     pub(crate) fn root_env(&self, ctx: &egui::Context) -> RootEnv {
-        static SIZES: std::sync::OnceLock<Arc<craft::theme::AppSizes>> = std::sync::OnceLock::new();
-        let sizes = SIZES.get_or_init(|| {
-            let mut sizes = craft::theme::AppSizes::default();
-            // PdfCraft's shapes and sizes from before the framework port (v0.22.0's `theme.rs`), over the
-            // framework's Comfortable set: buttons with 6-point corners rather than pills, windows with 10-point
-            // corners, 13-point button labels, 11-point small text and 8 points between neighbouring controls.
-            // They go in the Comfortable section only, so Compact keeps the framework's own tighter set.
-            for (path, value) in [
-                ("typography.display.size", 24.0),
-                ("typography.display.line_height", 29.0),
-                ("radius.button", 6.0),
-                ("radius.window", 10.0),
-                ("typography.label.size", 13.0),
-                ("typography.caption.size", 11.0),
-                ("space.gap.item", 8.0),
-            ] {
-                sizes.comfortable.insert(path.into(), craft::theme::SizeValue::Number(value));
-            }
-            Arc::new(sizes)
-        });
         let lang = i18n::Lang::from_pref(&self.language);
         let direction = if lang.rtl() { craft_i18n::Direction::Rtl } else { craft_i18n::Direction::Ltr };
         let system = craft::ui::runtime::env::system_text_scale(ctx).unwrap_or(1.0);
@@ -631,10 +611,10 @@ impl PdfCraftApp {
             .scale(Scale::new(crate::ui_scale::zoom(self.ui_scale, system, native)))
             // Wheel notches scale through the canvas's wheel line; touchpad points through this gain (#1904).
             .wheel_speed(WheelSpeed::new(1.0, self.scroll_speed.touchpad_gain()));
-        if let Ok(theme) = craft::theme::ThemeId::parse("craft.graphite") {
-            root.set_theme(theme);
+        if let Some(theme) = crate::theme::sx() {
+            root = root.library_theme(theme);
         }
-        root.sizes = Arc::clone(sizes);
+        root.sizes = crate::theme::sizes();
         // Windows caption buttons and the free title band keep the normal arrow while remaining draggable.
         #[cfg(windows)]
         root.values.set(craft::ui::contract::MoveBandCursor::Arrow);
